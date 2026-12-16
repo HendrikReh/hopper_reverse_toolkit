@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 try:
     HAS_HOPPER = Document is not None
 except NameError:

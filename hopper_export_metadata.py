@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared exporter helpers (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 
 # Hopper injects Document and can run a script without __file__ or __main__.
 try:

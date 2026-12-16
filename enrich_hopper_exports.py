@@ -17,7 +17,7 @@ from _hopper_utils import (
 from hopper_export_callgraph import write_json
 from hopper_export_rust_analysis import demangle_symbols
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 INTERESTING_TOKENS = (
     "auth",
     "token",

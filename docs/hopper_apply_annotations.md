@@ -1,6 +1,6 @@
 # hopper_apply_annotations.py
 
-**Version**: 1.6.0
+**Version**: 1.6.1
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose

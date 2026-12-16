@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.6.1
+
+### Hopper exports
+
+- Basic block ranges now include the final instruction when Hopper reports its start as the block end. When procedure bounds are missing, Rust function sizes include those instructions and exclude gaps between blocks.
+- The Rust exporter and enrichment tool strip the extra Mach-O linker underscore before passing Rust symbols to `rustfilt`. They preserve the original symbol in `name_mangled` and use it as the display name if demangling fails.
+
+### Architecture diagrams
+
+- Mermaid and PlantUML now connect the runtime to each subsystem containing representative functions. Dotted arrows show membership. Solid arrows between subsystems show call counts.
+
+### Project assets
+
+- Added the transparent Hopper Current logo, a GitHub social preview image, and SVG and ICO favicons under `docs/assets/`.
+
 ## v1.6.0
 
 ### Hopper exports and annotations
