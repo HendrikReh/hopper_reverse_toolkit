@@ -19,12 +19,6 @@
 - The toolkit escapes symbol text in diagrams, GraphML and Markdown summaries.
 - Each output replaces its destination only after a successful write. If the destination is a symlink, the toolkit replaces the link and leaves its target unchanged.
 
-## v1.5.3
-
-This [maintenance release for the 1.5 series](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v1.5.3) includes the same export, annotation, diagram and file handling fixes as v1.6.0.
-
-The README now features the grasshopper banner and logo. The expanded tests cover standalone Hopper scripts and the command-line tools.
-
 ## v1.5.2
 - Fixed deadlock in batch export: replaced `waitForBackgroundProcessToEnd()` with a non-blocking warning log to avoid deadlocking against the main-thread GIL.
 - Removed `proc.decompile()` from batch metadata export to prevent the same main-thread deadlock; use the MCP server's `decompile_procedure()` for individual procedures instead.
