@@ -26,7 +26,8 @@ The script recognizes these crate tokens: `tokio`, `axum`, `hyper`, `serde`, `tr
 
 - Logs a warning and continues if background analysis is active. For complete results, rerun after analysis finishes.
 - Sends unique single-line symbols to `rustfilt` on standard input in batches of up to 4,096. A missing tool, failure or timeout leaves unprocessed names unchanged.
-- Calculates size from basic block lengths when procedure bounds are unavailable.
+- Removes the extra Mach-O linker underscore from Rust v0 and legacy symbols before demangling. The original symbol stays in `name_mangled` and is also used when `rustfilt` cannot decode it.
+- When procedure bounds are unavailable, sums basic block lengths including each final instruction and excluding gaps between blocks.
 - Deduplicates call edges by (source, target, call_site, call_type).
 
 ## Usage

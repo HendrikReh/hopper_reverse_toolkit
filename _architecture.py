@@ -80,8 +80,7 @@ class Architecture:
             root = "Runtime"
 
         for group in self.groups:
-            lines.append(f'    {root} --> {group.id}["{group.label} · functions={group.count}"]')
-            lines.append(f'    subgraph {group.id}_detail ["{group.label}"]')
+            lines.append(f'    subgraph {group.id} ["{group.label} · functions={group.count}"]')
             for index, function in enumerate(group.representatives):
                 label = short_label(label_for(function), 36 if c4 else 42)
                 if not c4:
@@ -89,6 +88,7 @@ class Architecture:
                 lines.append(f'        {group.id}_{index}["{label}"]')
             lines.append("    end")
 
+        lines.extend(f"    {root} -.-> {group.id}" for group in self.groups)
         for (source, target), weight in self.edges:
             lines.append(f"    {source} -->|calls={weight}| {target}")
         return "\n".join(lines) + "\n"
@@ -110,6 +110,7 @@ class Architecture:
                 label = short_label(label_for(function))
                 lines.append(f'  component "{label}" as {group.id}_{index}')
             lines.append("}")
+        lines.extend(f"System ..> {group.id}" for group in self.groups)
         for (source, target), weight in self.edges:
             lines.append(f"{source} --> {target} : calls={weight}")
         lines.append("@enduml")

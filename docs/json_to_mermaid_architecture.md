@@ -11,8 +11,8 @@ Synthesizes a high-level Mermaid architecture diagram from the enriched Hopper J
 
 A single `.mmd` file (default: `architecture_synthesized.mmd`) containing a `flowchart TD` diagram with:
 
-- A top-level node per subsystem (up to `--max-groups`, default 8) showing function count
-- Subgraph detail panels with up to 3 representative functions per subsystem (ranked by interestingness score)
+- One subgraph per subsystem (up to `--max-groups`, default 8) showing the function count and up to 3 representative functions ranked by interestingness score
+- Dotted arrows from the runtime to each subsystem to show membership
 - Weighted edges between subsystems labeled with call counts (up to `--max-edges`, default 16)
 
 Call relationships come from the full `calls` array when present. Files without that array use the available `callees` previews.

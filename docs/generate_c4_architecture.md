@@ -19,6 +19,7 @@ Two files (defaults shown):
 Both diagrams show:
 - Up to `--max-groups` (default 8) subsystems ranked by function count
 - Up to 3 representative functions per subsystem (ranked by interestingness score)
+- Dotted arrows from the runtime to its subsystems to show membership
 - Up to `--max-edges` (default 14) weighted edges between subsystems
 
 Call relationships come from the full `calls` array when present. Files without that array use the available `callees` previews.
@@ -31,6 +32,15 @@ python generate_c4_architecture.py <enriched_analysis.json> \
     --plantuml-out c4_architecture.puml \
     --max-groups 8 \
     --max-edges 14
+```
+
+### Render the diagrams
+
+With Mermaid CLI and the PlantUML JAR installed, render both views locally. The PlantUML command uses its built-in Smetana layout engine so Graphviz is optional.
+
+```bash
+mmdc -i c4_architecture.mmd -o c4_architecture.mmd.png
+java -jar plantuml.jar -Playout=smetana -tpng c4_architecture.puml
 ```
 
 ### Arguments

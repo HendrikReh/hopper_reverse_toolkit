@@ -403,6 +403,21 @@ class MermaidRendererTests(unittest.TestCase):
 
 
 class ArchitectureRendererTests(unittest.TestCase):
+    def test_runtime_and_calls_connect_to_the_actual_function_groups(self):
+        from generate_c4_architecture import render_mermaid, render_plantuml
+        from json_to_mermaid_architecture import render_architecture
+
+        functions = sample_functions()
+        for root, render in (("System", render_mermaid), ("Runtime", render_architecture)):
+            diagram = render(functions)
+            for index in range(3):
+                self.assertIn(f"subgraph group_{index} [", diagram)
+                self.assertIn(f"{root} -.-> group_{index}\n", diagram)
+            self.assertIn("group_0 -->|calls=1| group_1", diagram)
+        plantuml = render_plantuml(functions)
+        for index in range(3):
+            self.assertIn(f"System ..> group_{index}\n", plantuml)
+
     def test_json_architecture_module_renders_mermaid(self) -> None:
         module = importlib.import_module("json_to_mermaid_architecture")
 
@@ -425,6 +440,27 @@ class ArchitectureRendererTests(unittest.TestCase):
 
 
 class HopperExporterTests(unittest.TestCase):
+    def test_inclusive_block_ends_count_final_instructions_but_exclude_gaps(self):
+        from hopper_export_metadata import collect_metadata
+        from hopper_export_rust_analysis import collect_analysis
+
+        # A single-instruction block, a longer block and an already exclusive end.
+        blocks = [
+            FakeBasicBlock(0x1000, 0x1000),
+            FakeBasicBlock(0x1010, 0x1014),
+            FakeBasicBlock(0x1016, 0x1019),
+        ]
+        proc = FakeProcedure(0x1000, basic_blocks=blocks)
+        segment = FakeSegment("TEXT", 0x1000, 0x100, 0, procedures=[proc])
+        document = FakeDocument("sample", segments=[segment])
+        proc.getBasicBlockAtAddress = {0x1000: blocks[0], 0x1014: blocks[1]}.get
+        segment.getObjectLength = {0x1000: 4, 0x1014: 2}.__getitem__
+
+        info = collect_metadata(document)["procedures"][0]
+        ends = [block["end"] for block in info["basic_blocks"]]
+        self.assertEqual(ends, ["0x1004", "0x1016", "0x1019"])
+        self.assertEqual(collect_analysis(document)["functions"][0]["size"], 4 + 6 + 3)
+
     def test_collect_metadata_exports_sections_cfg_and_locals(self) -> None:
         module = importlib.import_module("hopper_export_metadata")
 
@@ -705,6 +741,22 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(demangle_symbols(names), {})
         run.side_effect = subprocess.TimeoutExpired("rustfilt", 10)
         self.assertEqual(demangle_symbols(names), {})
+
+    @patch("shutil.which", return_value="/tools/rustfilt")
+    @patch("subprocess.run")
+    def test_macho_rust_symbols_drop_only_the_linker_prefix(self, run, which):
+        from hopper_export_rust_analysis import demangle_symbols
+
+        names = ["__RNvCsfvSlprO6dyx_7orchard9calculate", "__ZN4test4mainE", "__Random", "_main"]
+        run.return_value.stdout = "orchard::calculate\ntest::main\n_Random\n_main\n"
+        result = demangle_symbols(names)
+        self.assertEqual(
+            run.call_args.kwargs["input"],
+            "_RNvCsfvSlprO6dyx_7orchard9calculate\n_ZN4test4mainE\n_Random\n_main\n",
+        )
+        self.assertEqual(
+            list(result.values()), ["orchard::calculate", "test::main", "__Random", "_main"]
+        )
 
     def test_metadata_joins_by_entry_point_and_graph_uses_full_calls(self):
         from enrich_hopper_exports import MAX_NEIGHBORS, normalize

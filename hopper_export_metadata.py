@@ -139,13 +139,26 @@ def export(
 # End shared exporter helpers.
 
 
-def basic_block_details(proc: Any, count: int, warnings: list[str]) -> list[dict]:
+# Shared block bounds (edit in hopper_export_metadata.py, then run tools/sync_hopper.py).
+def block_end(segment: Any, proc: Any, block: Any) -> int:
+    """Return the first address past the block, including its final instruction."""
+    end = block.getEndingAddress()
+    # Hopper 6.6.3 reports the last instruction's start despite the API docstring.
+    if optional(proc, "getBasicBlockAtAddress", end) == block:
+        end += segment.getObjectLength(end)
+    return end
+
+
+# End shared block bounds.
+
+
+def basic_block_details(segment: Any, proc: Any, count: int, warnings: list[str]) -> list[dict]:
     blocks = []
     for index in range(count):
         try:
             block = proc.getBasicBlock(index)
             start = to_hex(block.getStartingAddress())
-            end = to_hex(block.getEndingAddress())
+            end = to_hex(block_end(segment, proc, block))
         except HOPPER_ERRORS as error:
             warnings.append(f"Skipping basic block {index}: {error}")
             continue
@@ -250,7 +263,7 @@ def collect_metadata(document: Any) -> dict[str, Any]:
     for segment in document.getSegmentsList():
         segment_details(segment, result, warnings)
         for proc, info in procedures(segment, warnings):
-            blocks = basic_block_details(proc, info["basic_block_count"], warnings)
+            blocks = basic_block_details(segment, proc, info["basic_block_count"], warnings)
             info.update(
                 heap_size=optional(proc, "getHeapSize", default=0),
                 local_variables=local_variable_details(proc, warnings),

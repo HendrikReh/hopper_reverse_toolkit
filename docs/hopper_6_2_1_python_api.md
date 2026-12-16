@@ -948,7 +948,7 @@ Important warning: the Hopper docs note that modifying the document structure ca
 |---|---|
 | `getProcedure()` | Parent procedure |
 | `getStartingAddress()` | Block start address |
-| `getEndingAddress()` | Address after the last instruction |
+| `getEndingAddress()` | Documented as the address after the last instruction. Hopper 6.6.3 returned the start of the final instruction on ARM64. If `proc.getBasicBlockAtAddress(end)` still identifies this block, add `segment.getObjectLength(end)` to get the exclusive end. |
 | `getSuccessorCount()` | Number of successors |
 | `getSuccessorIndexAtIndex(index)` | Successor block index |
 | `getSuccessorAddressAtIndex(index)` | Successor block address |
