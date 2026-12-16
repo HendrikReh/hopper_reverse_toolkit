@@ -1,32 +1,21 @@
-# _hopper_utils.py
+# Shared helpers
 
-**Version**: 1.5.0
-**Type**: Internal shared library
+## Command-line modules
 
-## Purpose
-
-Shared utility functions used by all scripts in the toolkit. Not intended to be run directly.
-
-## Functions
-
-| Function | Description |
+| Module | Responsibility |
 |---|---|
-| `load_json(path)` | Load and parse a JSON file |
-| `write_json(path, payload)` | Write a Python object as indented JSON |
-| `write_text(path, content)` | Write a string to a file (UTF-8) |
-| `demangle_rust_symbol(name)` | Demangle a Rust symbol via `rustfilt` (cached, falls back to original name) |
-| `guess_subsystem(name)` | Map a function name to a subsystem label based on known crate/library tokens |
-| `sanitize_id(value)` | Convert a value to an alphanumeric-only identifier (for Mermaid/GraphML) |
-| `sanitize_label(value)` | Escape double quotes in a label string |
-| `short_label(value, limit=36)` | Truncate a label to a maximum length with `...` |
-| `default_output_path(executable_path, suffix, fallback_name)` | Derive an output path next to the binary, or fall back to `~/fallback_name` |
-| `to_hex(value)` | Convert an integer-like value to a `0x...` hex string |
-| `parse_address(value)` | Parse a hex or decimal address string to `int` |
-| `parse_color(value)` | Parse a `#AARRGGBB` or `0x...` color string to `int` |
-| `call_type_name(value)` | Map a numeric call type to a human-readable name |
-| `ensure_document_ready(document)` | Wait for Hopper background analysis to complete |
-| `iter_document_procedures(document)` | Collect all procedures across all segments in a Hopper document |
-| `tag_names(owner)` | Extract tag name strings from a Hopper object's tag list |
+| `_hopper_utils.py` | Read and validate JSON, write text, classify subsystems and prepare labels and links for diagrams |
+| `_architecture.py` | Rank subsystems, select representative functions and count cross-subsystem calls for Mermaid and PlantUML |
+| `hopper_export_callgraph.py` | Provide `atomic_output` and `write_json` for all output formats |
+| `hopper_export_rust_analysis.py` | Provide `demangle_symbols` and `guess_crate` for enrichment and Rust analysis |
+
+The generators prefer the full `calls` array, even when it is empty. If it is absent, they use the available `callees` previews. Labels are rendered on a single line with full-width forms of syntax characters. The original symbols remain in the JSON.
+
+## Standalone Hopper scripts
+
+Hopper provides `Document` at runtime. The four scripts can run without sibling files or a module search path. The exporters share procedure traversal, optional property access, nonblocking background checks and output handling. The call graph and Rust exporters also share call collection.
+
+Edit the marked shared sections of `hopper_export_callgraph.py` and run `python3 tools/sync_hopper.py` from the repository root. Run `python3 -m unittest` to verify the copies. The annotation parsers live in `hopper_apply_annotations.py`.
 
 ## Subsystem tokens
 

@@ -11,7 +11,6 @@ If you only need working examples, start with these repository scripts:
 - `hopper_export_callgraph.py`
 - `hopper_export_rust_analysis.py`
 - `hopper_apply_annotations.py`
-- `_hopper_utils.py`
 
 ## 1. Hopper's scripting model
 
@@ -25,7 +24,7 @@ The most important consequence is this:
 
 ## 2. Safe script bootstrap
 
-Inside Hopper, scripts normally import directly from `hopper`:
+Hopper makes `Document` available to scripts at runtime.
 
 ```python
 document = Document.getCurrentDocument()
@@ -34,26 +33,12 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 print("Loaded:", document.getDocumentName())
 ```
 
-If you want the same script to fail cleanly outside Hopper, guard the import:
-
-```python
-try:
-    from hopper import Document
-except ModuleNotFoundError:
-    Document = None
-
-
-def main() -> int:
-    if Document is None:
-        print("Hopper Python API is unavailable. Run this script inside Hopper.")
-        return 1
-    ...
-```
+The toolkit guards its script entry points so the collection functions can also be imported in tests without an active Hopper session.
 
 ## 3. Working with the current document
 
@@ -72,15 +57,7 @@ Useful starting calls:
 - `document.getEntryPoint()`
 - `document.is64Bits()`
 
-Before exporting or mining analysis, wait for background analysis to finish:
-
-```python
-document = Document.getCurrentDocument()
-if document and document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
-```
-
-That pattern matters. Exporting too early can silently miss procedures, labels, strings, or cross-references.
+Check that analysis has finished before exporting. An early export can miss procedures, labels, strings or cross-references. The examples below exit when analysis is still active. The toolkit exporters log a warning and continue so you can capture partial results.
 
 ## 4. Practical scripting patterns
 
@@ -93,7 +70,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 for segment in document.getSegmentsList():
     print(
@@ -141,7 +118,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 for procedure in iter_procedures(document):
     entry = procedure.getEntryPoint()
@@ -160,7 +137,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 entry = document.getEntryPoint()
 segment = document.getSegmentAtAddress(entry)
@@ -199,7 +176,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 for procedure in iter_procedures(document):
     caller_entry = procedure.getEntryPoint()
@@ -236,7 +213,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 address = document.getEntryPoint()
 segment = document.getSegmentAtAddress(address)
@@ -271,7 +248,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 segment = document.getCurrentSegment()
 address = document.getCurrentAddress()
@@ -297,7 +274,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 segment = document.getCurrentSegment()
 address = document.getCurrentAddress()
@@ -331,7 +308,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 address = document.getCurrentAddress()
 bytes_out = document.assemble("nop", address, 0)
@@ -355,7 +332,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 document.saveDocument()
 output = document.produceNewExecutable(remove_sig=False)
@@ -377,7 +354,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 output_path = Path(document.getExecutableFilePath() + ".procedures.txt")
 
@@ -409,7 +386,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 output_path = Path(document.getExecutableFilePath() + ".strings.csv")
 
@@ -442,7 +419,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 output_path = Path(document.getExecutableFilePath() + ".proc_meta.json")
 
@@ -479,7 +456,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 procedure = document.getCurrentProcedure()
 if procedure is None:
@@ -531,7 +508,7 @@ if document is None:
     raise SystemExit(1)
 
 if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
+    raise SystemExit("Analysis is still running. Try again when it finishes.")
 
 output_path = Path(document.getExecutableFilePath() + ".segments.json")
 
@@ -608,7 +585,7 @@ Use this when you need to branch on Hopper version:
 |---|---|
 | `backgroundProcessActive()` | Whether Hopper analysis is still running |
 | `requestBackgroundProcessStop()` | Ask the background analysis to stop and wait |
-| `waitForBackgroundProcessToEnd()` | Block until analysis finishes |
+| `waitForBackgroundProcessToEnd()` | Blocks until analysis finishes. Avoid this call in batch scripts. |
 | `log(msg)` | Write a line to Hopper's log window |
 
 #### UI prompts
@@ -1014,16 +991,9 @@ Documented call-type values:
 
 ## 6. Common pitfalls and defensive habits
 
-### Wait for analysis
+### Avoid blocking the main thread
 
-Always use:
-
-```python
-if document.backgroundProcessActive():
-    document.waitForBackgroundProcessToEnd()
-```
-
-before exporting procedures, strings, or xrefs.
+Let analysis finish in Hopper before running batch scripts. Calling `waitForBackgroundProcessToEnd()` or `Procedure.decompile()` from a batch script can deadlock the application. Use `backgroundProcessActive()` to detect incomplete analysis.
 
 ### Prefer the documented public API
 
@@ -1062,21 +1032,18 @@ These scripts are the best local examples of Hopper 6.2.1 scripting style in thi
 
 | File | What it demonstrates |
 |---|---|
-| `scripts/hopper/_hopper_utils.py` | Analysis wait pattern, procedure iteration, address and tag helpers |
-| `scripts/hopper/hopper_export_metadata.py` | Segment, section, string, procedure, local-variable, and basic-block export |
-| `scripts/hopper/hopper_export_callgraph.py` | Call graph extraction through `Procedure` and `CallReference` |
-| `scripts/hopper/hopper_export_rust_analysis.py` | Symbol-oriented export and demangling workflow |
-| `scripts/hopper/hopper_apply_annotations.py` | Name, comment, tag, color, and bookmark write-back |
+| `hopper_export_metadata.py` | Segment, section, string, procedure, local-variable, and basic-block export |
+| `hopper_export_callgraph.py` | Call graph extraction through `Procedure` and `CallReference` |
+| `hopper_export_rust_analysis.py` | Symbol-oriented export and demangling workflow |
+| `hopper_apply_annotations.py` | Name, comment, tag, color, and bookmark write-back |
 
 ## 8. Suggested starting point
 
 If you are new to Hopper scripting, start with this sequence:
 1. Get the current document.
-2. Wait for background analysis to finish.
+2. Check whether background analysis is still active.
 3. Enumerate segments.
 4. Enumerate procedures through segments.
 5. Use entry-point addresses as stable identifiers.
 6. Export or annotate.
 7. Refresh the UI after write-back.
-
-That sequence matches the approach used by the maintained Hopper scripts in this repository.

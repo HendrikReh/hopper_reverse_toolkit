@@ -15,6 +15,8 @@ A single `.mmd` file (default: `architecture_synthesized.mmd`) containing a `flo
 - Subgraph detail panels with up to 3 representative functions per subsystem (ranked by interestingness score)
 - Weighted edges between subsystems labeled with call counts (up to `--max-edges`, default 16)
 
+Call relationships come from the full `calls` array when present. Files without that array use the available `callees` previews.
+
 ## Usage
 
 ```bash
@@ -43,4 +45,4 @@ rendered = synthesize("enriched_analysis.json", "architecture.mmd", max_groups=8
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
+- The bundled Python modules in the repository root

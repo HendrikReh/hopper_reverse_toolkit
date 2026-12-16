@@ -1,262 +1,282 @@
-# hopper_export_rust_analysis.py — run inside Hopper's script engine
-# Exports Rust-specific analysis (functions + call edges with crate attribution) to JSON.
+"""Export Rust-oriented function and call data from Hopper."""
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
-from functools import lru_cache
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from tempfile import NamedTemporaryFile
+from typing import Any, TextIO
 
-
-Document: Any  # provided by Hopper's script engine at runtime
-
+# Shared exporter helpers (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
 VERSION = "1.5.2"
 
-CRATE_TOKENS = ("tokio", "axum", "hyper", "serde", "tracing", "rustls", "ring")
-
-CALL_TYPE_NAMES: dict[int, str] = {
-    0: "none",
-    1: "unknown",
-    2: "direct",
-    3: "objc",
-}
+# Hopper injects Document and can run a script without __file__ or __main__.
+try:
+    HAS_HOPPER = Document is not None
+except NameError:
+    Document = None
+    HAS_HOPPER = False
 
 
-# ---------------------------------------------------------------------------
-# Utility helpers (inlined — no external module dependencies)
-# ---------------------------------------------------------------------------
-
-def to_hex(value: object) -> str | None:
+@contextmanager
+def atomic_output(path: str | Path) -> Iterator[TextIO]:
+    """Publish a complete file without following a pre-existing output symlink."""
+    path = Path(path)
+    temp = None
     try:
-        return f"0x{int(value):x}"
-    except (TypeError, ValueError):
-        return None
+        with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            yield stream
+        temp.replace(path)
+    except BaseException:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+        raise
 
 
 def write_json(path: str | Path, payload: Any) -> None:
-    Path(path).write_text(f"{json.dumps(payload, indent=2)}\n", encoding="utf-8")
+    with atomic_output(path) as stream:
+        stream.write(json.dumps(payload, indent=2, allow_nan=False))
+        stream.write("\n")
 
 
-def default_output_path(
-    executable_path: str | None,
-    suffix: str,
-    fallback_name: str,
-) -> Path:
-    if executable_path:
-        return Path(f"{executable_path}{suffix}")
-    return Path.home() / fallback_name
+HOPPER_ERRORS = (
+    AttributeError,
+    LookupError,
+    TypeError,
+    ValueError,
+    RuntimeError,
+    OverflowError,
+    OSError,
+)
 
 
-def ensure_document_ready(document: Any) -> None:
-    """Check that background analysis has finished.
-
-    NOTE: waitForBackgroundProcessToEnd() dispatches to the main thread.
-    If analysis is still running, log a warning instead of blocking
-    (which would deadlock the Python thread against the main thread GIL).
-    """
+def optional(owner: Any, method: str, *args, default: Any = None) -> Any:
+    """Read an optional property across Hopper API versions."""
+    getter = getattr(owner, method, None)
+    if getter is None:
+        return default
     try:
-        if document.backgroundProcessActive():
-            document.log(
-                "[hopper_export_rust_analysis] Warning: background analysis still active — "
-                "export may be incomplete. Wait for analysis to finish, then re-run."
-            )
-    except AttributeError:
-        return
+        value = getter(*args)
+    except HOPPER_ERRORS:
+        return default
+    return default if value is None else value
 
 
-def call_type_name(value: object) -> str:
+def to_hex(value: object) -> str | None:
+    if isinstance(value, bool):
+        return None
     try:
-        return CALL_TYPE_NAMES.get(int(value), f"unknown-{value}")
-    except (TypeError, ValueError):
-        return "unknown"
-
-
-def iter_document_procedures(document: Any) -> list[tuple[Any, Any]]:
-    """Return (segment, procedure) pairs for all procedures in the document."""
-    results: list[tuple[Any, Any]] = []
-    for segment in document.getSegmentsList():
-        try:
-            count = int(segment.getProcedureCount())
-        except Exception:
-            continue
-        for index in range(count):
-            try:
-                procedure = segment.getProcedureAtIndex(index)
-            except Exception:
-                continue
-            if procedure is not None:
-                results.append((segment, procedure))
-    return results
-
-
-def procedure_name(segment: Any, procedure: Any) -> str:
-    """Get the name of a procedure via segment name lookup at its entry point."""
-    try:
-        entry = procedure.getEntryPoint()
-        name = segment.getNameAtAddress(entry)
-        if name:
-            return str(name)
-    except Exception:
-        pass
-    return ""
+        address = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return hex(address) if address >= 0 else None
 
 
 def tag_names(owner: Any) -> list[str]:
+    return [
+        str(name)
+        for tag in optional(owner, "getTagList", default=())
+        if tag is not None and (name := optional(tag, "getName"))
+    ]
+
+
+def procedures(segment: Any, warnings: list[str]) -> Iterator[tuple[Any, dict[str, Any]]]:
+    """Read each procedure once. Hopper 6 exposes bounds on basic blocks."""
     try:
-        tags = owner.getTagList()
-    except Exception:
-        return []
-    names: list[str] = []
-    for tag in tags:
+        indices = range(segment.getProcedureCount())
+    except HOPPER_ERRORS as error:
+        warnings.append(f"Procedure count unavailable: {error}")
+        return
+    for index in indices:
         try:
-            names.append(str(tag.getName()))
-        except Exception:
+            proc = segment.getProcedureAtIndex(index)
+            entry = proc.getEntryPoint()
+            address = to_hex(entry)
+            if address is None:
+                raise ValueError("invalid entry point")
+        except HOPPER_ERRORS as error:
+            warnings.append(f"Skipping procedure {index}: {error}")
             continue
-    return names
+
+        info = {
+            "entry_point": address,
+            "start": to_hex(optional(proc, "getStartingAddress")) or address,
+            "end": to_hex(optional(proc, "getEndingAddress")),
+            "name": str(optional(segment, "getNameAtAddress", entry, default="")),
+            "signature": str(optional(proc, "signatureString", default="")),
+            "basic_block_count": optional(proc, "getBasicBlockCount", default=0),
+            "tags": tag_names(proc),
+        }
+        yield proc, info
 
 
-@lru_cache(maxsize=4096)
-def demangle_rust_symbol(name: str) -> str:
-    if not name:
-        return ""
-    if shutil.which("rustfilt") is None:
-        return name
+def export(
+    document: Any, collect: Callable, suffix: str, fallback: str
+) -> tuple[Path, dict[str, Any]]:
+    if document is None and HAS_HOPPER:
+        document = Document.getCurrentDocument()
+    if document is None:
+        raise RuntimeError("No active Hopper document.")
+
+    # Waiting or decompiling in a batch script can deadlock Hopper's main thread.
+    log = getattr(document, "log", print)
+    if optional(document, "backgroundProcessActive", default=False):
+        log("Warning: background analysis still active. Export may be incomplete.")
+
+    executable = optional(document, "getExecutableFilePath")
+    path = Path(f"{executable}{suffix}") if executable else Path.home() / fallback
+    result = collect(document)
+    write_json(path, result)
+    for warning in result.get("warnings", []):
+        log(f"Warning: {warning}")
+    log(f"Export complete: {path}")
+    return path, result
+
+
+# End shared exporter helpers.
+
+
+# Shared call collection (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
+CALL_TYPE_NAMES = {0: "none", 1: "unknown", 2: "direct", 3: "objc"}
+
+
+def collect_calls(proc: Any, source: str, seen: set, warnings: list[str]) -> Iterator[dict]:
     try:
-        completed = subprocess.run(
-            ["rustfilt", name],
-            capture_output=True,
-            check=False,
-            text=True,
-        )
-    except OSError:
-        return name
-    if completed.returncode != 0:
-        return name
-    return completed.stdout.strip() or name
+        calls = proc.getAllCallees()
+    except HOPPER_ERRORS as error:
+        warnings.append(f"Calls unavailable at {source}: {error}")
+        return
+    for call in calls or ():
+        try:
+            target = to_hex(call.toAddress())
+            site = to_hex(call.fromAddress())
+            kind = int(call.type())
+        except HOPPER_ERRORS as error:
+            warnings.append(f"Skipping call at {source}: {error}")
+            continue
+        key = source, target, site, kind
+        if target is None or key in seen:
+            continue
+        seen.add(key)
+        yield {
+            "source": source,
+            "target": target,
+            "call_site": site,
+            "call_type": kind,
+            "call_type_name": CALL_TYPE_NAMES.get(kind, f"unknown-{kind}"),
+        }
+
+
+# End shared call collection.
+
+
+# Allow crate suffixes (serde_json) and length-prefixed Rust symbols (4ring).
+# Matching inside a word would classify String as ring.
+CRATE = re.compile(
+    r"(?<![a-z])(?:tokio|axum|hyper|serde|tracing|rustls|ring|sqlx|reqwest|tower)(?![a-z])"
+)
 
 
 def guess_crate(name: str) -> str:
     normalized = name.lower()
-    for token in CRATE_TOKENS:
-        if token in normalized:
-            return token
-    if "std::" in normalized:
-        return "std"
-    return "unknown"
+    match = CRATE.search(normalized)
+    if match:
+        return match.group()
+    return "std" if "std::" in normalized else "unknown"
 
 
-# ---------------------------------------------------------------------------
-# Analysis collection
-# ---------------------------------------------------------------------------
+def demangle_symbols(names: Iterable[str]) -> dict[str, str]:
+    """Pass distinct single-line names as data, never as rustfilt command options."""
+    executable = shutil.which("rustfilt")
+    if not executable or not Path(executable).is_absolute():
+        return {}
+    unique = list(
+        dict.fromkeys(name for name in names if name and "\n" not in name and "\r" not in name)
+    )
+    results = {}
+    for offset in range(0, len(unique), 4096):
+        batch = unique[offset : offset + 4096]
+        try:
+            output = subprocess.run(
+                [executable],
+                input="\n".join(batch) + "\n",
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                encoding="utf-8",
+                check=True,
+                timeout=10,
+            ).stdout
+        except (OSError, UnicodeError, subprocess.SubprocessError):
+            break
+        lines = output.removesuffix("\n").split("\n")
+        if len(lines) == len(batch):
+            results.update((name, text) for name, text in zip(batch, lines) if text)
+    return results
+
+
+def procedure_size(proc: Any, info: dict[str, Any], warnings: list[str]) -> int:
+    start = int(info["start"], 16)
+    if info["end"] is not None:
+        return max(0, int(info["end"], 16) - start)
+    # Hopper 6 has no procedure bounds. Count block bytes without including gaps.
+    size = 0
+    for index in range(info["basic_block_count"]):
+        try:
+            block = proc.getBasicBlock(index)
+            size += max(0, block.getEndingAddress() - block.getStartingAddress())
+        except HOPPER_ERRORS as error:
+            warnings.append(f"Skipping block {index} at {start:#x}: {error}")
+    return size
+
 
 def collect_analysis(document: Any) -> dict[str, Any]:
-    functions: list[dict[str, Any]] = []
-    calls: list[dict[str, Any]] = []
-    seen_edges: set[tuple[str, str, str | None, int]] = set()
-    pairs = iter_document_procedures(document)
-
-    for seg, proc in pairs:
-        try:
-            start = proc.getStartingAddress()
-        except Exception:
-            continue
-        try:
-            end = proc.getEndingAddress()
-        except Exception:
-            end = start
-
-        mangled_name = procedure_name(seg, proc)
-        demangled_name = demangle_rust_symbol(mangled_name)
-
-        try:
-            local_variable_count = len(proc.getLocalVariableList())
-        except Exception:
-            local_variable_count = 0
-        try:
-            signature = str(proc.signatureString() or "")
-        except Exception:
-            signature = ""
-        try:
-            bb_count = int(proc.getBasicBlockCount())
-        except Exception:
-            bb_count = 0
-
-        functions.append(
-            {
-                "address": to_hex(start),
-                "name_mangled": mangled_name,
-                "name_demangled": demangled_name,
-                "crate": guess_crate(demangled_name),
-                "size": int(end - start),
-                "entry_point": to_hex(proc.getEntryPoint()),
-                "signature": signature,
-                "basic_block_count": bb_count,
-                "local_variable_count": local_variable_count,
-                "tags": tag_names(proc),
-            },
-        )
-
-    for _seg, proc in pairs:
-        source = to_hex(proc.getEntryPoint())
-        if not source:
-            continue
-        try:
-            callees = proc.getAllCallees()
-        except Exception:
-            continue
-
-        for call_reference in callees:
-            target = to_hex(call_reference.toAddress())
-            if not target:
-                continue
-            call_site = to_hex(call_reference.fromAddress())
-            type_value = int(call_reference.type())
-            edge_key = (source, target, call_site, type_value)
-            if edge_key in seen_edges:
-                continue
-            seen_edges.add(edge_key)
-            calls.append(
+    functions, calls = [], []
+    warnings = []
+    seen = set()
+    for segment in document.getSegmentsList():
+        for proc, info in procedures(segment, warnings):
+            entry = info["entry_point"]
+            functions.append(
                 {
-                    "source": source,
-                    "target": target,
-                    "call_site": call_site,
-                    "call_type": type_value,
-                    "call_type_name": call_type_name(type_value),
-                },
+                    "address": info["start"],
+                    "name_mangled": info["name"],
+                    "size": procedure_size(proc, info, warnings),
+                    "entry_point": entry,
+                    "signature": info["signature"],
+                    "basic_block_count": info["basic_block_count"],
+                    "local_variable_count": len(optional(proc, "getLocalVariableList", default=())),
+                    "tags": info["tags"],
+                }
             )
+            calls.extend(collect_calls(proc, entry, seen, warnings))
 
-    return {
+    demangled = demangle_symbols(f["name_mangled"] for f in functions)
+    for function in functions:
+        name = function["name_mangled"]
+        function["name_demangled"] = demangled.get(name, name)
+        function["crate"] = guess_crate(function["name_demangled"])
+
+    result = {
         "tool": "hopper_export_rust_analysis.py",
         "version": VERSION,
         "functions": functions,
         "calls": calls,
     }
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
-# ---------------------------------------------------------------------------
-# Script entry — runs immediately inside Hopper
-# ---------------------------------------------------------------------------
+def export_analysis(document: Any = None) -> Path:
+    path, _ = export(document, collect_analysis, ".analysis.json", "hopper_analysis.json")
+    return path
 
-doc = Document.getCurrentDocument()
-if doc is None:
-    raise RuntimeError("No active Hopper document.")
 
-ensure_document_ready(doc)
-
-try:
-    executable_path = doc.getExecutableFilePath()
-except Exception:
-    executable_path = None
-
-result = collect_analysis(doc)
-output_path = default_output_path(
-    executable_path,
-    ".analysis.json",
-    "hopper_analysis.json",
-)
-write_json(output_path, result)
-
-doc.log(f"[hopper_export_rust_analysis] Export complete: {output_path}")
+if HAS_HOPPER:
+    export_analysis()

@@ -1,6 +1,6 @@
 # hopper_export_callgraph.py
 
-**Version**: 1.5.0
+**Version**: 1.5.2
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -22,7 +22,7 @@ Call types: `none` (0), `unknown` (1), `direct` (2), `objc` (3).
 
 ## Behavior
 
-- Waits for Hopper background analysis to complete before collecting data.
+- Logs a warning and continues if background analysis is active. For complete results, rerun after analysis finishes.
 - Deduplicates edges by (source, target, call_site, call_type).
 - Iterates all segments and their procedures to build the graph.
 
@@ -30,10 +30,12 @@ Call types: `none` (0), `unknown` (1), `direct` (2), `objc` (3).
 
 Run inside Hopper via **Scripts > Run Script**. No arguments needed.
 
+For programmatic use, pass an existing Hopper document to the export function.
+
 ```python
 from hopper_export_callgraph import export_callgraph
 
-output_path = export_callgraph()
+output_path = export_callgraph(document)
 ```
 
 ## Output schema (abbreviated)
@@ -41,7 +43,7 @@ output_path = export_callgraph()
 ```json
 {
   "tool": "hopper_export_callgraph.py",
-  "version": "1.5.0",
+  "version": "1.5.2",
   "nodes": [
     {
       "id": "0x...",
@@ -68,5 +70,4 @@ output_path = export_callgraph()
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
-- Hopper Python API (`hopper` module)
+- Hopper’s built-in `Document` API. This script can run on its own.

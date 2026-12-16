@@ -1,88 +1,74 @@
-
 from __future__ import annotations
 
 import argparse
-import json
+import re
+from collections.abc import Iterator
 from typing import Any
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
-from _hopper_utils import load_json, write_text
-
+from _hopper_utils import atomic_output, identifier, links, load_json
 
 VERSION = "1.4.0"
+INVALID_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Convert a Hopper callgraph JSON export into GraphML.",
+        description="Convert a Hopper callgraph JSON export into GraphML."
     )
     parser.add_argument("input_json", help="Path to *.callgraph.json")
     parser.add_argument("output_graphml", help="Destination GraphML file")
     return parser.parse_args()
 
 
+def attribute(value: str) -> str:
+    if INVALID_XML.search(value):
+        raise ValueError("Invalid XML character in a GraphML identifier")
+    return quoteattr(value)
+
+
+def graphml_lines(data: dict[str, Any]) -> Iterator[str]:
+    seen_nodes = set()
+    seen_edges = set()
+
+    yield '<?xml version="1.0" encoding="UTF-8"?>\n'
+    yield '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n'
+    yield '  <key id="name" for="node" attr.name="name" attr.type="string"/>\n'
+    yield '  <graph id="G" edgedefault="directed">\n'
+
+    for node in data.get("nodes", []):
+        node_id = identifier(node, "id", "entry_point", "start")
+        if not node_id or node_id in seen_nodes:
+            continue
+        seen_nodes.add(node_id)
+        name = escape(INVALID_XML.sub("\ufffd", str(node.get("name") or "")))
+        yield f'    <node id={attribute(node_id)}><data key="name">{name}</data></node>\n'
+
+    for source, target in links([], data.get("edges", [])):
+        if not source or not target or (source, target) in seen_edges:
+            continue
+        seen_edges.add((source, target))
+        for endpoint in (source, target):
+            if endpoint not in seen_nodes:
+                yield f"    <node id={attribute(endpoint)}/>\n"
+                seen_nodes.add(endpoint)
+        yield f"    <edge source={attribute(source)} target={attribute(target)}/>\n"
+
+    yield "  </graph>\n</graphml>\n"
+
+
 def render_graphml(data: dict[str, Any]) -> str:
-    nodes = data.get("nodes", [])
-    edges = data.get("edges", [])
-    seen_nodes: set[str] = set()
-    seen_edges: set[tuple[str, str]] = set()
-
-    lines = [
-        '<?xml version="1.0" encoding="UTF-8"?>\n',
-        '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n',
-        '  <key id="name" for="node" attr.name="name" attr.type="string"/>\n',
-        '  <graph id="G" edgedefault="directed">\n',
-    ]
-
-    for node in nodes:
-        node_id = node.get("id") or node.get("start")
-        if not node_id:
-            continue
-        node_text = str(node_id)
-        seen_nodes.add(node_text)
-        name = escape(str(node.get("name", "")))
-        lines.append(
-            f'    <node id="{escape(node_text)}"><data key="name">{name}</data></node>\n',
-        )
-
-    for edge in edges:
-        source = edge.get("source")
-        target = edge.get("target")
-        if not source or not target:
-            continue
-
-        source_id = str(source)
-        target_id = str(target)
-
-        if source_id not in seen_nodes:
-            lines.append(f'    <node id="{escape(source_id)}"/>\n')
-            seen_nodes.add(source_id)
-        if target_id not in seen_nodes:
-            lines.append(f'    <node id="{escape(target_id)}"/>\n')
-            seen_nodes.add(target_id)
-
-        edge_key = (source_id, target_id)
-        if edge_key in seen_edges:
-            continue
-        seen_edges.add(edge_key)
-        lines.append(
-            f'    <edge source="{escape(source_id)}" target="{escape(target_id)}"/>\n',
-        )
-
-    lines.append("  </graph>\n")
-    lines.append("</graphml>\n")
-    return "".join(lines)
+    return "".join(graphml_lines(data))
 
 
 def main() -> int:
     args = parse_args()
-
     try:
-        data = load_json(args.input_json)
-    except (OSError, json.JSONDecodeError, ValueError) as error:
-        raise SystemExit(f"Failed to load callgraph JSON: {error}") from error
-
-    write_text(args.output_graphml, render_graphml(data))
+        data = load_json(args.input_json, "nodes", "edges")
+        with atomic_output(args.output_graphml) as stream:
+            stream.writelines(graphml_lines(data))
+    except (OSError, TypeError, ValueError) as error:
+        raise SystemExit(f"Failed to export GraphML: {error}") from error
     print("GraphML written:", args.output_graphml)
     return 0
 

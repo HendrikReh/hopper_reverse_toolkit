@@ -16,7 +16,8 @@ A `.graphml` file containing the call graph as a directed graph with named nodes
 - Nodes include a `name` data attribute from the callgraph export.
 - Edges are deduplicated by (source, target) pair.
 - Nodes referenced in edges but missing from the node list are auto-created without a name attribute.
-- All IDs and names are XML-escaped.
+- IDs are quoted as XML attributes. Names are XML-escaped and invalid XML characters in names become `�`. Invalid identifier characters cause an error before the output file is replaced.
+- Repeated node IDs retain the first node, and the command-line exporter writes the graph incrementally.
 
 ## Usage
 
@@ -52,4 +53,4 @@ python export_graphml.py myapp.callgraph.json myapp.graphml
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
+- The bundled Python modules in the repository root

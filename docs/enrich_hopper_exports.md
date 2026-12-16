@@ -1,6 +1,6 @@
 # enrich_hopper_exports.py
 
-**Version**: 1.5.0
+**Version**: 1.5.2
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose
@@ -20,11 +20,11 @@ Merges the metadata export (`*.hopper_export.json`) and callgraph export (`*.cal
 | `name_mangled` | Original symbol name |
 | `name_demangled` | Demangled name (via `rustfilt` if available) |
 | `subsystem` | Heuristic subsystem label based on known crate/library tokens |
-| `in_degree` / `out_degree` | Number of callers / callees |
+| `in_degree` / `out_degree` | Incoming and outgoing call counts, including distinct call sites |
 | `callers` / `callees` | Up to 25 neighbor addresses |
 | `interesting_score` | Weighted score combining degree, subsystem, and name tokens |
 
-Additional fields from the source exports (entry_point, signature, basic_blocks, tags, etc.) are preserved when available.
+Records join on the procedure entry point, with the start address as a fallback. Additional fields from the source exports (entry_point, signature, basic_blocks, tags, etc.) are preserved when available.
 
 ### Interestingness scoring
 
@@ -57,5 +57,5 @@ python enrich_hopper_exports.py <metadata.json> <callgraph.json> \
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
+- The bundled Python modules in the repository root
 - `rustfilt` (optional, for Rust symbol demangling)

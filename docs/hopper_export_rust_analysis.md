@@ -1,6 +1,6 @@
 # hopper_export_rust_analysis.py
 
-**Version**: 1.5.0
+**Version**: 1.5.2
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -20,22 +20,25 @@ Exports Rust-oriented function metadata from the active Hopper document. Demangl
 
 ### Crate inference
 
-The script recognizes these crate tokens: `tokio`, `axum`, `hyper`, `serde`, `tracing`, `rustls`, `ring`, and `std`. Unrecognized symbols are labeled `unknown`.
+The script recognizes these crate tokens: `tokio`, `axum`, `hyper`, `serde`, `tracing`, `rustls`, `ring`, `sqlx`, `reqwest`, `tower`, and `std`. Unrecognized symbols are labeled `unknown`.
 
 ## Behavior
 
-- Waits for Hopper background analysis to complete before collecting data.
-- Uses `rustfilt` for demangling when available; falls back to the mangled name if `rustfilt` is not installed.
+- Logs a warning and continues if background analysis is active. For complete results, rerun after analysis finishes.
+- Sends unique single-line symbols to `rustfilt` on standard input in batches of up to 4,096. A missing tool, failure or timeout leaves unprocessed names unchanged.
+- Calculates size from basic block lengths when procedure bounds are unavailable.
 - Deduplicates call edges by (source, target, call_site, call_type).
 
 ## Usage
 
 Run inside Hopper via **Scripts > Run Script**. No arguments needed.
 
+For programmatic use, pass an existing Hopper document to the export function.
+
 ```python
 from hopper_export_rust_analysis import export_analysis
 
-output_path = export_analysis()
+output_path = export_analysis(document)
 ```
 
 ## Output schema (abbreviated)
@@ -43,7 +46,7 @@ output_path = export_analysis()
 ```json
 {
   "tool": "hopper_export_rust_analysis.py",
-  "version": "1.5.0",
+  "version": "1.5.2",
   "functions": [
     {
       "address": "0x...",
@@ -64,6 +67,5 @@ output_path = export_analysis()
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
-- Hopper Python API (`hopper` module)
+- Hopper’s built-in `Document` API. This script can run on its own.
 - `rustfilt` (optional, recommended)

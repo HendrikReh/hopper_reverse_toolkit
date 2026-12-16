@@ -1,6 +1,6 @@
 # hopper_apply_annotations.py
 
-**Version**: 1.5.0
+**Version**: 1.5.2
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -14,8 +14,8 @@ A JSON file with any combination of these top-level keys:
 | Key | Record fields | Hopper API |
 |---|---|---|
 | `labels` | `address`, `name` | `setNameAtAddress` |
-| `comments` | `address`, `comment` | `setCommentAtAddress` |
-| `inline_comments` | `address`, `comment` | `setInlineCommentAtAddress` |
+| `comments` | `address`, `comment` | `Segment.setCommentAtAddress` |
+| `inline_comments` | `address`, `comment` | `Segment.setInlineCommentAtAddress` |
 | `tags` | `address`, `tag` | `buildTag` + `addTagAtAddress` |
 | `colors` | `address`, `color` | `setColorAtAddress` |
 | `bookmarks` | `address`, `name` (optional) | `setBookmarkAtAddress` |
@@ -35,21 +35,16 @@ A JSON file with any combination of these top-level keys:
 
 ## Behavior
 
-- If no file path argument is given, opens a Hopper file picker dialog.
-- Addresses accept hex (`0x...`) or decimal strings.
-- Colors accept `#AARRGGBB` hex strings or integer values.
+- Opens a file picker when run from Hopper. Canceling leaves the document unchanged.
+- Addresses accept unsigned integers or decimal or `0x` strings and must belong to a segment in the current document.
+- Colors accept 32-bit unsigned integers or hexadecimal strings such as `#FF112233` and `0xFF112233`.
+- Validates all records before writing. Unknown categories, invalid addresses and empty required text reject the batch. If Hopper rejects an operation during application, earlier changes may remain.
 - Refreshes the Hopper view after applying annotations.
-- Prints a summary of how many items were applied per category.
+- Logs a summary of how many items were applied per category.
 
 ## Usage
 
-### With a file path argument
-
-```
-Scripts > Run Script > hopper_apply_annotations.py /path/to/annotations.json
-```
-
-### Without arguments (file picker)
+### File picker
 
 ```
 Scripts > Run Script > hopper_apply_annotations.py
@@ -66,5 +61,4 @@ summary = apply_annotations(document, payload)
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
-- Hopper Python API (`hopper` module)
+- Hopper’s built-in `Document` API. This script can run on its own.
