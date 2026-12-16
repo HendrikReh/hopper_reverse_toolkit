@@ -1,6 +1,6 @@
 # hopper_export_rust_analysis.py
 
-**Version**: 1.5.2
+**Version**: 1.6.0
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -46,7 +46,7 @@ output_path = export_analysis(document)
 ```json
 {
   "tool": "hopper_export_rust_analysis.py",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "functions": [
     {
       "address": "0x...",

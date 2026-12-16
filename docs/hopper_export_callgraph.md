@@ -1,6 +1,6 @@
 # hopper_export_callgraph.py
 
-**Version**: 1.5.2
+**Version**: 1.6.0
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -43,7 +43,7 @@ output_path = export_callgraph(document)
 ```json
 {
   "tool": "hopper_export_callgraph.py",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "nodes": [
     {
       "id": "0x...",

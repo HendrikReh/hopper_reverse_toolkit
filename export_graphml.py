@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from _hopper_utils import atomic_output, identifier, links, load_json
 
-VERSION = "1.4.0"
+VERSION = "1.6.0"
 INVALID_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 

@@ -1,6 +1,6 @@
 # generate_mermaid.py
 
-**Version**: 1.4.0
+**Version**: 1.6.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose

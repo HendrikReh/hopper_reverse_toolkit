@@ -1,6 +1,6 @@
 # hopper_export_metadata.py
 
-**Version**: 1.5.2
+**Version**: 1.6.0
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -44,7 +44,7 @@ output_path, result = export_hopper_metadata(document)
 ```json
 {
   "tool": "hopper_export_metadata.py",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "document": {
     "name": "...",
     "database_path": "...",

@@ -1,5 +1,23 @@
-
 # Changelog
+
+## v1.6.0
+
+### Hopper exports and annotations
+
+- Hopper scripts still run as standalone files. You can now import their collection and annotation functions in Python without opening a Hopper document.
+- Rust exports retain procedures when Hopper provides address ranges only for basic blocks. The exporter sums block lengths to calculate function size.
+- Annotation import checks all records and mapped addresses before writing. Comments and inline comments now go to the correct Hopper segment. If Hopper rejects an operation after validation, earlier edits may remain.
+
+### Analysis and diagrams
+
+- Enrichment matches procedures by entry point and preserves address zero. Caller and callee previews stay capped at 25 entries while diagrams use the full call list when available.
+- Rust demangling sends unique symbols to `rustfilt` in batches over standard input. Ordinary `String` symbols no longer match the `ring` crypto crate.
+- Mermaid and PlantUML now share subsystem rankings and call counts. GraphML output skips duplicate nodes and edges.
+
+### Output safety
+
+- The toolkit escapes symbol text in diagrams, GraphML and Markdown summaries.
+- Each output replaces its destination only after a successful write. If the destination is a symlink, the toolkit replaces the link and leaves its target unchanged.
 
 ## v1.5.2
 - Fixed deadlock in batch export: replaced `waitForBackgroundProcessToEnd()` with a non-blocking warning log to avoid deadlocking against the main-thread GIL.
