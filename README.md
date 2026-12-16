@@ -26,6 +26,7 @@ This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable a
 - [Documentation](#documentation)
 - [Development](#development)
 - [Notes](#notes)
+- [License](#license)
 
 ## About Hopper
 
@@ -193,6 +194,10 @@ Each Hopper script works as a standalone file. Edit shared exporter helpers and 
 - Diagrams use the complete call list when available. They fall back to callee previews for older files. Treat subsystem labels as estimates.
 - The toolkit writes each output to a private temporary file, then replaces the destination. If the destination is a symlink, the linked file remains unchanged.
 - The richer exports preserve call-site metadata, local variables, strings, tags, and basic-block relationships for downstream automation.
+
+## License
+
+You may use, modify and share this toolkit for noncommercial purposes under the [Hopper Reverse Toolkit Noncommercial License](LICENSE). Paid consulting and use in commercial products or services require separate permission. Hopper itself has its own license.
 
 <p align="center">
   <a href="#top">
