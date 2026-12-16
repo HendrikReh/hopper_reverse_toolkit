@@ -6,14 +6,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def updated_scripts():
-    source = (ROOT / "hopper_export_callgraph.py").read_text(encoding="utf-8")
-    for filename in ("hopper_export_metadata.py", "hopper_export_rust_analysis.py"):
+    graph = (ROOT / "hopper_export_callgraph.py").read_text(encoding="utf-8")
+    metadata = (ROOT / "hopper_export_metadata.py").read_text(encoding="utf-8")
+    for filename, sections in (
+        ("hopper_export_metadata.py", {"exporter helpers": graph}),
+        (
+            "hopper_export_rust_analysis.py",
+            {
+                "exporter helpers": graph,
+                "call collection": graph,
+                "block bounds": metadata,
+            },
+        ),
+    ):
         path = ROOT / filename
         text = path.read_text(encoding="utf-8")
         updated = text
-        for section in ("exporter helpers", "call collection"):
-            if section == "call collection" and filename == "hopper_export_metadata.py":
-                continue
+        for section, source in sections.items():
             start = f"# Shared {section} ("
             end = f"# End shared {section}."
             shared = source[source.index(start) : source.index(end)]

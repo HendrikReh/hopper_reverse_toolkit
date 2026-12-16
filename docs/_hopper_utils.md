@@ -15,7 +15,7 @@ The generators prefer the full `calls` array, even when it is empty. If it is ab
 
 Hopper provides `Document` at runtime. The four scripts can run without sibling files or a module search path. The exporters share procedure traversal, optional property access, nonblocking background checks and output handling. The call graph and Rust exporters also share call collection.
 
-Edit the marked shared sections of `hopper_export_callgraph.py` and run `python3 tools/sync_hopper.py` from the repository root. Run `python3 -m unittest` to verify the copies. The annotation parsers live in `hopper_apply_annotations.py`.
+Edit shared exporter helpers and call collection in `hopper_export_callgraph.py`. Edit the block bounds shared by the metadata and Rust exporters in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` from the repository root, then `python3 -m unittest` to verify the copies. The annotation parsers live in `hopper_apply_annotations.py`.
 
 ## Subsystem tokens
 

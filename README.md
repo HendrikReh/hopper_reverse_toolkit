@@ -184,7 +184,7 @@ The `docs/` directory contains detailed documentation for every script and modul
 
 Run `python3 -m unittest` from the repository root. Tests use a simulated Hopper document and require no third-party packages.
 
-Each Hopper script works as a standalone file. Edit the marked shared sections in `hopper_export_callgraph.py` and run `python3 tools/sync_hopper.py` to update the metadata and Rust exporters. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
+Each Hopper script works as a standalone file. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
 
 ## Notes
 

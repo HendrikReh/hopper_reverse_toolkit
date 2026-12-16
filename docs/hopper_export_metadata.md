@@ -25,6 +25,7 @@ Exports comprehensive structural metadata from the active Hopper document into a
 
 - Logs a warning and continues if background analysis is active. For complete results, rerun after analysis finishes.
 - Skips batch decompilation because it can deadlock Hopper’s scripting engine.
+- Each basic block spans `start` up to but excluding `end`. The exporter includes the final instruction even when Hopper reports its start as the block end. A procedure's own `end` can be `null` when Hopper omits procedure bounds.
 - Collects warnings for segment or procedure parsing failures without aborting.
 
 ## Usage

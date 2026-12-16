@@ -176,6 +176,19 @@ def collect_calls(proc: Any, source: str, seen: set, warnings: list[str]) -> Ite
 # End shared call collection.
 
 
+# Shared block bounds (edit in hopper_export_metadata.py, then run tools/sync_hopper.py).
+def block_end(segment: Any, proc: Any, block: Any) -> int:
+    """Return the first address past the block, including its final instruction."""
+    end = block.getEndingAddress()
+    # Hopper 6.6.3 reports the last instruction's start despite the API docstring.
+    if optional(proc, "getBasicBlockAtAddress", end) == block:
+        end += segment.getObjectLength(end)
+    return end
+
+
+# End shared block bounds.
+
+
 # Allow crate suffixes (serde_json) and length-prefixed Rust symbols (4ring).
 # Matching inside a word would classify String as ring.
 CRATE = re.compile(
@@ -202,10 +215,12 @@ def demangle_symbols(names: Iterable[str]) -> dict[str, str]:
     results = {}
     for offset in range(0, len(unique), 4096):
         batch = unique[offset : offset + 4096]
+        # Mach-O adds one linker underscore to both Rust v0 and legacy symbols.
+        symbols = [name[1:] if name.startswith(("__R", "__ZN")) else name for name in batch]
         try:
             output = subprocess.run(
                 [executable],
-                input="\n".join(batch) + "\n",
+                input="\n".join(symbols) + "\n",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 encoding="utf-8",
@@ -216,11 +231,12 @@ def demangle_symbols(names: Iterable[str]) -> dict[str, str]:
             break
         lines = output.removesuffix("\n").split("\n")
         if len(lines) == len(batch):
-            results.update((name, text) for name, text in zip(batch, lines) if text)
+            for name, symbol, text in zip(batch, symbols, lines):
+                results[name] = text if text and text != symbol else name
     return results
 
 
-def procedure_size(proc: Any, info: dict[str, Any], warnings: list[str]) -> int:
+def procedure_size(segment: Any, proc: Any, info: dict[str, Any], warnings: list[str]) -> int:
     start = int(info["start"], 16)
     if info["end"] is not None:
         return max(0, int(info["end"], 16) - start)
@@ -229,7 +245,7 @@ def procedure_size(proc: Any, info: dict[str, Any], warnings: list[str]) -> int:
     for index in range(info["basic_block_count"]):
         try:
             block = proc.getBasicBlock(index)
-            size += max(0, block.getEndingAddress() - block.getStartingAddress())
+            size += max(0, block_end(segment, proc, block) - block.getStartingAddress())
         except HOPPER_ERRORS as error:
             warnings.append(f"Skipping block {index} at {start:#x}: {error}")
     return size
@@ -246,7 +262,7 @@ def collect_analysis(document: Any) -> dict[str, Any]:
                 {
                     "address": info["start"],
                     "name_mangled": info["name"],
-                    "size": procedure_size(proc, info, warnings),
+                    "size": procedure_size(segment, proc, info, warnings),
                     "entry_point": entry,
                     "signature": info["signature"],
                     "basic_block_count": info["basic_block_count"],
