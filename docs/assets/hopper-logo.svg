@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 500 500" role="img" aria-labelledby="title">
+  <title id="title">Hopper — Grasshopper</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      g { fill: #B5E655 }
+    }
+  </style>
+  <g fill="#0D3917" transform="translate(24 -99)">
+    <path d="M36 468L78 453L95 419L52 424L107 396L187 244Q189 240 192 244L300 366L353 399L373 454L364 452L340 410H253Q250 410 248 406L190 284L88 468Z"/>
+    <path d="M123 416L143 381L213 348L239 405Z"/>
+    <path fill-rule="evenodd" d="M273 323L388 286L382 254L361 228L389 250L397 290L402 295L406 266L395 241L413 265L407 301L416 310L393 357Q391 362 383 361L363 346L336 381L305 362Z
+      M379 312L388 303L397 312L388 321Z"/>
+    <path d="M342 385L351 373L382 393L402 444L393 440L370 402Z"/>
+  </g>
+</svg>

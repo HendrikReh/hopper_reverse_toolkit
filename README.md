@@ -1,4 +1,6 @@
-# Hopper Reverse Toolkit
+<a name="top"></a>
+
+# ![Hopper Reverse Toolkit](docs/assets/hopper-banner.png)
 
 [![GitHub release](https://img.shields.io/github/v/release/HendrikReh/hopper_reverse_toolkit)](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v1.5.2)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org)
@@ -179,3 +181,10 @@ The `docs/` directory contains detailed documentation for every script and modul
 - `rustfilt` is optional but recommended for Rust binaries.
 - Diagram outputs are heuristic starting points, not ground truth.
 - The richer exports preserve call-site metadata, local variables, strings, tags, and basic-block relationships for downstream automation.
+
+<p align="center">
+  <a href="#top">
+    <img src="docs/assets/hopper-logo.svg" width="96" alt=""><br>
+    Back to top
+  </a>
+</p>
