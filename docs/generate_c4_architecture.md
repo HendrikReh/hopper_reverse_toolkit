@@ -21,6 +21,8 @@ Both diagrams show:
 - Up to 3 representative functions per subsystem (ranked by interestingness score)
 - Up to `--max-edges` (default 14) weighted edges between subsystems
 
+Call relationships come from the full `calls` array when present. Files without that array use the available `callees` previews.
+
 ## Usage
 
 ```bash
@@ -43,4 +45,4 @@ python generate_c4_architecture.py <enriched_analysis.json> \
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
+- The bundled Python modules in the repository root

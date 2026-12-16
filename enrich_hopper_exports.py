@@ -1,13 +1,21 @@
-
 from __future__ import annotations
 
 import argparse
-import json
-from collections import Counter, defaultdict
-from typing import Any, Callable
+from collections import Counter
+from collections.abc import Callable
+from heapq import nlargest
+from typing import Any
 
-from _hopper_utils import demangle_rust_symbol, guess_subsystem, load_json, write_json, write_text
-
+from _hopper_utils import (
+    guess_subsystem,
+    identifier,
+    label_for,
+    load_json,
+    single_line,
+    write_text,
+)
+from hopper_export_callgraph import write_json
+from hopper_export_rust_analysis import demangle_symbols
 
 VERSION = "1.5.2"
 INTERESTING_TOKENS = (
@@ -37,103 +45,94 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+FUNCTION_FIELDS = (
+    "entry_point",
+    "start",
+    "end",
+    "signature",
+    "heap_size",
+    "local_variables",
+    "basic_block_count",
+    "basic_blocks",
+    "tags",
+    "size",
+    "crate",
+    "local_variable_count",
+)
+CALL_FIELDS = ("call_site", "call_type", "call_type_name", "target_name")
+
+
 def normalize(
     metadata: dict[str, Any],
     callgraph: dict[str, Any],
-    demangle_fn: Callable[[str], str] = demangle_rust_symbol,
+    demangle_fn: Callable[[str], str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    procedures = metadata.get("procedures", [])
-    nodes = callgraph.get("nodes", [])
-    edges = callgraph.get("edges", [])
+    # Calls use entry points. A procedure's first block can start elsewhere.
+    records = {}
+    for items, keys in (
+        (metadata.get("procedures", []), ("entry_point", "start")),
+        (callgraph.get("nodes", []), ("id", "entry_point", "start")),
+    ):
+        for item in items:
+            address = identifier(item, *keys)
+            if not address:
+                continue
+            if address not in records:
+                records[address] = {
+                    "address": address,
+                    "name_mangled": "",
+                    "in_degree": 0,
+                    "out_degree": 0,
+                    "callers": [],
+                    "callees": [],
+                }
+            record = records[address]
+            if item.get("name"):
+                record["name_mangled"] = str(item["name"])
+            for key in FUNCTION_FIELDS:
+                if key in item and record.get(key) is None:
+                    record[key] = item[key]
 
-    name_by_addr: dict[str, str] = {}
-    procedure_by_addr: dict[str, dict[str, Any]] = {}
-    for procedure in procedures:
-        address = procedure.get("start") or procedure.get("entry_point")
-        if address:
-            address_text = str(address)
-            name_by_addr[address_text] = str(procedure.get("name", ""))
-            procedure_by_addr[address_text] = procedure
-
-    graph_nodes: dict[str, str] = {}
-    node_by_addr: dict[str, dict[str, Any]] = {}
-    for node in nodes:
-        address = node.get("id") or node.get("start")
-        if address:
-            address_text = str(address)
-            graph_nodes[address_text] = str(node.get("name", "")) or name_by_addr.get(
-                address_text,
-                "",
-            )
-            node_by_addr[address_text] = node
-
-    for address, name in name_by_addr.items():
-        graph_nodes.setdefault(address, name)
-
-    out_degree: Counter[str] = Counter()
-    in_degree: Counter[str] = Counter()
-    neighbors_out: defaultdict[str, list[str]] = defaultdict(list)
-    neighbors_in: defaultdict[str, list[str]] = defaultdict(list)
-    normalized_edges: list[dict[str, Any]] = []
-
-    for edge in edges:
-        source = edge.get("source")
-        target = edge.get("target")
+    edges = []
+    for edge in callgraph.get("edges", []):
+        source = identifier(edge, "source")
+        target = identifier(edge, "target")
         if not source or not target:
             continue
-
-        source_id = str(source)
-        target_id = str(target)
-        out_degree[source_id] += 1
-        in_degree[target_id] += 1
-        neighbors_out[source_id].append(target_id)
-        neighbors_in[target_id].append(source_id)
-        normalized_edge = {"source": source_id, "target": target_id}
-        for key in ("call_site", "call_type", "call_type_name", "target_name"):
+        if source in records:
+            caller = records[source]
+            caller["out_degree"] += 1
+            if len(caller["callees"]) < MAX_NEIGHBORS:
+                caller["callees"].append(target)
+        if target in records:
+            callee = records[target]
+            callee["in_degree"] += 1
+            if len(callee["callers"]) < MAX_NEIGHBORS:
+                callee["callers"].append(source)
+        normalized = {"source": source, "target": target}
+        for key in CALL_FIELDS:
             if key in edge:
-                normalized_edge[key] = edge[key]
-        normalized_edges.append(normalized_edge)
+                normalized[key] = edge[key]
+        edges.append(normalized)
 
-    functions: list[dict[str, Any]] = []
-    for address, mangled_name in sorted(graph_nodes.items()):
-        demangled_name = demangle_fn(mangled_name)
-        function_record = {
-            "address": address,
-            "name_mangled": mangled_name,
-            "name_demangled": demangled_name,
-            "subsystem": guess_subsystem(demangled_name),
-            "in_degree": in_degree[address],
-            "out_degree": out_degree[address],
-            "callers": neighbors_in[address][:MAX_NEIGHBORS],
-            "callees": neighbors_out[address][:MAX_NEIGHBORS],
-        }
-        for source in (procedure_by_addr.get(address, {}), node_by_addr.get(address, {})):
-            for key in (
-                "entry_point",
-                "start",
-                "end",
-                "signature",
-                "heap_size",
-                "local_variables",
-                "basic_block_count",
-                "basic_blocks",
-                "tags",
-                "size",
-                "crate",
-                "local_variable_count",
-            ):
-                if key in source and key not in function_record:
-                    function_record[key] = source[key]
-        functions.append(
-            function_record,
-        )
-
-    return functions, normalized_edges
+    names = {}
+    if demangle_fn is None:
+        names = demangle_symbols(f["name_mangled"] for f in records.values())
+    functions = []
+    for address in sorted(records):
+        record = records[address]
+        name = record["name_mangled"]
+        demangled = names.get(name, name) if demangle_fn is None else demangle_fn(name)
+        record["name_demangled"] = demangled
+        record["subsystem"] = guess_subsystem(demangled)
+        record["interesting_score"] = score_function(record)
+        functions.append(record)
+    return functions, edges
 
 
 def score_function(function: dict[str, Any]) -> float:
     score = min(function.get("in_degree", 0), 20) * 1.2
-    score += min(function.get("out_degree", 0), 20) * 1.0
+    score += min(function.get("out_degree", 0), 20)
 
     subsystem = function.get("subsystem", "")
     if subsystem == "application-or-unknown":
@@ -149,9 +148,21 @@ def score_function(function: dict[str, Any]) -> float:
     return round(score, 2)
 
 
+def markdown_code(value: object) -> str:
+    text = single_line(value).replace("`", "'")
+    return f"`{text}`"
+
+
 def render_summary(functions: list[dict[str, Any]], edges: list[dict[str, Any]]) -> str:
-    subsystem_counts = Counter(str(function["subsystem"]) for function in functions)
-    top_functions = sorted(functions, key=score_function, reverse=True)[:TOP_FUNCTIONS]
+    subsystem_counts = Counter(function["subsystem"] for function in functions)
+    ranked = nlargest(
+        TOP_FUNCTIONS,
+        (
+            (f["interesting_score"] if "interesting_score" in f else score_function(f), f)
+            for f in functions
+        ),
+        key=lambda pair: pair[0],
+    )
 
     lines = [
         "# Architecture Summary\n\n",
@@ -159,43 +170,36 @@ def render_summary(functions: list[dict[str, Any]], edges: list[dict[str, Any]])
         f"- Calls: {len(edges)}\n\n",
         "## Subsystem distribution\n\n",
     ]
-
     for subsystem, count in subsystem_counts.most_common():
-        lines.append(f"- {subsystem}: {count}\n")
+        lines.append(f"- {markdown_code(subsystem)}: {count}\n")
 
     lines.append("\n## Top interesting functions\n\n")
-    for function in top_functions:
-        label = function["name_demangled"] or function["name_mangled"]
+    for score, function in ranked:
         lines.append(
-            f"- `{function['address']}` — **{label}** "
-            f"(subsystem: {function['subsystem']}, in: {function['in_degree']}, "
-            f"out: {function['out_degree']}, score: {score_function(function)})\n",
+            f"- {markdown_code(function['address'])} — **{markdown_code(label_for(function))}** "
+            f"(subsystem: {markdown_code(function['subsystem'])}, in: {function['in_degree']}, "
+            f"out: {function['out_degree']}, score: {score})\n",
         )
-
     return "".join(lines)
 
 
 def main() -> int:
     args = parse_args()
-
     try:
-        metadata = load_json(args.metadata_json)
-        callgraph = load_json(args.callgraph_json)
-        functions, edges = normalize(metadata, callgraph)
-    except (OSError, json.JSONDecodeError, ValueError) as error:
+        functions, edges = normalize(
+            load_json(args.metadata_json, "procedures"),
+            load_json(args.callgraph_json, "nodes", "edges"),
+        )
+        payload = {
+            "tool": "enrich_hopper_exports.py",
+            "version": VERSION,
+            "functions": functions,
+            "calls": edges,
+        }
+        write_json(args.out_json, payload)
+        write_text(args.out_md, render_summary(functions, edges))
+    except (OSError, TypeError, ValueError) as error:
         raise SystemExit(f"Failed to enrich Hopper exports: {error}") from error
-
-    for function in functions:
-        function["interesting_score"] = score_function(function)
-
-    payload = {
-        "tool": "enrich_hopper_exports.py",
-        "version": VERSION,
-        "functions": functions,
-        "calls": edges,
-    }
-    write_json(args.out_json, payload)
-    write_text(args.out_md, render_summary(functions, edges))
 
     print("Enriched JSON written:", args.out_json)
     print("Architecture summary written:", args.out_md)

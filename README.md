@@ -22,6 +22,7 @@ This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable a
 - [Prompt pack](#prompt-pack)
 - [Applying annotations inside Hopper](#applying-annotations-inside-hopper)
 - [Documentation](#documentation)
+- [Development](#development)
 - [Notes](#notes)
 
 ## About Hopper
@@ -71,7 +72,7 @@ Typical outputs written next to the executable:
 - `<binary>.callgraph.json`
 - `<binary>.analysis.json`
 
-The export scripts wait for Hopper background analysis to finish before collecting data, so you do not need to manually pause for the analysis queue to drain.
+Let Hopper finish background analysis before exporting. If analysis is still running, the scripts log a warning and continue. Run the export again after analysis finishes to capture missing results.
 
 ### 2. Enrich and render outside Hopper
 ```bash
@@ -88,7 +89,7 @@ Use the templates in `prompt_pack/` with the generated JSON, summary, Mermaid, G
 ### 4. Write annotations back into Hopper
 Run `hopper_apply_annotations.py` inside Hopper with a JSON payload generated manually or via `prompt_pack/06_annotation_candidates.md`.
 
-If no file path is passed, the script opens a Hopper file picker.
+Choose the reviewed file in Hopper’s file picker. The script checks the entire payload and verifies that addresses map to the open document before applying any changes.
 
 ## Artifact guide
 
@@ -158,7 +159,7 @@ The `docs/` directory contains detailed documentation for every script and modul
 
 | Document | Covers |
 |---|---|
-| [`hopper_export_metadata.md`](docs/hopper_export_metadata.md) | Structural metadata export -- segments, procedures, pseudocode, basic blocks |
+| [`hopper_export_metadata.md`](docs/hopper_export_metadata.md) | Structural metadata export -- segments, procedures, locals, basic blocks |
 | [`hopper_export_callgraph.md`](docs/hopper_export_callgraph.md) | Call graph export with call-site and call-type metadata |
 | [`hopper_export_rust_analysis.md`](docs/hopper_export_rust_analysis.md) | Rust-specific export with demangling and crate inference |
 | [`hopper_apply_annotations.md`](docs/hopper_apply_annotations.md) | Annotation write-back -- labels, comments, tags, colors, bookmarks |
@@ -167,7 +168,7 @@ The `docs/` directory contains detailed documentation for every script and modul
 | [`generate_mermaid.md`](docs/generate_mermaid.md) | Subsystem, hotspot, and callflow Mermaid diagrams |
 | [`json_to_mermaid_architecture.md`](docs/json_to_mermaid_architecture.md) | High-level synthesized architecture Mermaid diagram |
 | [`generate_c4_architecture.md`](docs/generate_c4_architecture.md) | C4-style Mermaid and PlantUML diagrams |
-| [`_hopper_utils.md`](docs/_hopper_utils.md) | Shared utility library -- all helper functions, subsystem tokens, call type codes |
+| [`_hopper_utils.md`](docs/_hopper_utils.md) | Shared utilities and standalone exporter maintenance |
 
 ### Hopper scripting reference
 
@@ -175,11 +176,18 @@ The `docs/` directory contains detailed documentation for every script and modul
 |---|---|
 | [`hopper_6_2_1_python_api.md`](docs/hopper_6_2_1_python_api.md) | Practical and reference guide for the Hopper 6.2.1 Python scripting API |
 
+## Development
+
+Run `python3 -m unittest` from the repository root. Tests use a simulated Hopper document and require no third-party packages.
+
+Each Hopper script works as a standalone file. Edit the marked shared sections in `hopper_export_callgraph.py` and run `python3 tools/sync_hopper.py` to update the metadata and Rust exporters. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
+
 ## Notes
 
 - Hopper's Python API differs across versions; this bundle targets the documented public segment, procedure, basic-block, and call-reference APIs.
 - `rustfilt` is optional but recommended for Rust binaries.
-- Diagram outputs are heuristic starting points, not ground truth.
+- Diagrams use the complete call list when available. They fall back to callee previews for older files. Treat subsystem labels as estimates.
+- The toolkit writes each output to a private temporary file, then replaces the destination. If the destination is a symlink, the linked file remains unchanged.
 - The richer exports preserve call-site metadata, local variables, strings, tags, and basic-block relationships for downstream automation.
 
 <p align="center">

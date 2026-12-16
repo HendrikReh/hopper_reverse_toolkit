@@ -1,6 +1,6 @@
 # hopper_export_metadata.py
 
-**Version**: 1.5.0
+**Version**: 1.5.2
 **Runs in**: Hopper (Scripts > Run Script)
 
 ## Purpose
@@ -18,29 +18,25 @@ Exports comprehensive structural metadata from the active Hopper document into a
 | `document` | Document name, database path, executable path, entry point, 64-bit flag |
 | `segments` | Segment name, start address, length, file offset, procedure/string counts, and nested sections (name, start, length, flags) |
 | `symbols` | Named addresses per segment with segment association |
-| `procedures` | Name, entry point, start/end addresses, signature, heap size, local variables (name + displacement), tags, basic blocks (start, end, successors, tags), and decompiled pseudocode when available |
+| `procedures` | Name, entry point, start/end addresses, signature, heap size, local variables (name + displacement), tags, and basic blocks (start, end, successors, tags) |
 | `entry_points` | Document entry point address |
 
 ## Behavior
 
-- Waits for Hopper background analysis to complete before collecting data.
-- Attempts pseudocode decompilation for each procedure; silently skips on failure.
+- Logs a warning and continues if background analysis is active. For complete results, rerun after analysis finishes.
+- Skips batch decompilation because it can deadlock Hopper’s scripting engine.
 - Collects warnings for segment or procedure parsing failures without aborting.
 
 ## Usage
 
 Run inside Hopper via **Scripts > Run Script**. No arguments needed.
 
+For programmatic use, pass an existing Hopper document to the export function.
+
 ```python
 from hopper_export_metadata import export_hopper_metadata
 
-output_path, result = export_hopper_metadata()
-```
-
-Or run as a standalone script inside Hopper:
-
-```
-Scripts > Run Script > hopper_export_metadata.py
+output_path, result = export_hopper_metadata(document)
 ```
 
 ## Output schema (abbreviated)
@@ -48,7 +44,7 @@ Scripts > Run Script > hopper_export_metadata.py
 ```json
 {
   "tool": "hopper_export_metadata.py",
-  "version": "1.5.0",
+  "version": "1.5.2",
   "document": {
     "name": "...",
     "database_path": "...",
@@ -66,5 +62,4 @@ Scripts > Run Script > hopper_export_metadata.py
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
-- Hopper Python API (`hopper` module)
+- Hopper’s built-in `Document` API. This script can run on its own.

@@ -17,6 +17,8 @@ Three `.mmd` files (defaults shown):
 | `hotspots.mmd` | `flowchart TD` | Top 15 functions ranked by interestingness score |
 | `callflow.mmd` | `flowchart LR` | Top 10 functions by total degree with inter-edges among them |
 
+Call relationships come from the full `calls` array when present. Files without that array use the available `callees` previews.
+
 ## Usage
 
 ```bash
@@ -37,4 +39,4 @@ python generate_mermaid.py <enriched_analysis.json> \
 
 ## Dependencies
 
-- `_hopper_utils.py` (bundled)
+- The bundled Python modules in the repository root
