@@ -5,7 +5,7 @@ import argparse
 from _architecture import Architecture
 from _hopper_utils import load_enriched, write_text
 
-VERSION = "1.4.0"
+VERSION = "1.5.3"
 
 
 def render_mermaid(

@@ -1,6 +1,6 @@
 # enrich_hopper_exports.py
 
-**Version**: 1.5.2
+**Version**: 1.5.3
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose

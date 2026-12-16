@@ -1,5 +1,13 @@
-
 # Changelog
+
+## v1.5.3
+
+- Hopper checks the entire annotation file and verifies that addresses map to the open document before applying edits. Comments now go to the correct segment. If Hopper rejects an edit after validation, earlier edits may remain.
+- The exporters keep distinct call sites and retain Rust procedures that only have basic block ranges. Rust demangling now batches unique symbols through `rustfilt`.
+- Enrichment matches procedures by entry point and preserves address zero. Diagrams use the full call list when available, even when the caller and callee previews stop at 25 entries.
+- Mermaid and PlantUML share call counts and subsystem rankings. GraphML skips duplicate nodes and edges. Diagrams, GraphML and Markdown summaries escape special characters in symbol names.
+- Output files replace their destinations only after a successful write. Writing to a symlink replaces the link and leaves its target intact.
+- Added the grasshopper banner and logo to the README and expanded the test suite for standalone Hopper scripts and command-line tools.
 
 ## v1.5.2
 - Fixed deadlock in batch export: replaced `waitForBackgroundProcessToEnd()` with a non-blocking warning log to avoid deadlocking against the main-thread GIL.
