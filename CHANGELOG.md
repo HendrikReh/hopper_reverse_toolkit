@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.9.0 (unreleased)
+## v1.9.0
 
 - [Explain This Function](docs/hopper_explain_function.md) summarizes calls, inputs, branches, imports, possible returns and Swift descriptors. Supported single-message wrappers can generate a separate, reviewable proposal.
 - [Explain This Branch](docs/hopper_explain_branch.md) follows condition evidence, including supported comparisons, bit tests and conditional selects. Both new scripts offer navigation and a return action.

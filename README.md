@@ -12,7 +12,7 @@
 
 This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
 
-**v1.9.0 in development** · [Explain This Function](docs/hopper_explain_function.md) follows a function from inputs to possible returns. [Explain This Branch](docs/hopper_explain_branch.md) compares both paths at a conditional instruction. [Compare two callers in DispatchUniversal](docs/dispatch-universal.md) or [view the changes](CHANGELOG.md).
+**New in [v1.9.0](CHANGELOG.md#v190)** [Explain This Function](docs/hopper_explain_function.md) follows a function from inputs to possible returns. [Explain This Branch](docs/hopper_explain_branch.md) compares both paths at a conditional instruction. [Compare two callers in DispatchUniversal](docs/dispatch-universal.md) or [view the changes](CHANGELOG.md).
 
 **[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
 
