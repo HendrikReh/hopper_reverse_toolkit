@@ -97,3 +97,49 @@ class Review(unittest.TestCase):
         self.save("bad", {})
         with self.assertRaisesRegex(ValueError, "bad.json"):
             self.tool.search([self.folder])
+
+    def test_diff_slice(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        plain = branch.explain_decision(STATE, BASE + 0x138C, "arm64")
+        d = self.tool.compare(self.decision, plain)
+        self.assertFalse(d["changed"])
+        self.assertTrue(d["relocated"])
+        self.assertFalse(d["same_slice"])
+
+    def test_diff_values(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        changed = json.loads(self.d.read_text())
+        changed["paths"][0]["outputs"]["x1"] = 11
+        d = self.tool.compare(self.decision, changed)
+        self.assertTrue(d["changed"])
+        self.assertIn("11", str(d["added"]))
+        self.assertEqual(len(d["removed"]), 1)
+
+    def test_diff_reordered(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        changed = json.loads(self.d.read_text())
+        changed["paths"].reverse()
+        self.assertFalse(self.tool.compare(self.decision, changed)["changed"])
+
+    def test_diff_independent_bits(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        d = branch.explain_decision(STATE, BASE + 0x1464, "arm64e")
+        m = json.loads(json.dumps(d))
+        m["paths"][0]["guards"][0]["value"] = 1
+        self.assertTrue(self.tool.compare(d, m)["changed"])
+
+    def test_diff_wrong_tool(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        with self.assertRaises(ValueError):
+            self.tool.compare(self.decision, self.call["call"])
+
+    def test_diff_warnings(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        changed = json.loads(self.d.read_text())
+        changed["warnings"].append("No proof")
+        self.assertTrue(self.tool.compare(self.decision, changed)["changed"])
+
+    def test_diff_calls(self):
+        self.assertTrue(hasattr(self.tool, "compare"))
+        r = self.call["call"]
+        self.assertFalse(self.tool.compare(r, r)["changed"])

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.14.0
+
+- [Compare reports](docs/hopper_review.md#compare-slices-or-builds) from different builds or slices and separate changed results from changed addresses.
+
 ## v1.13.0
 
 - [Search saved investigations](docs/hopper_review.md#search-a-collection) by site, instruction reference, slice, tool, text or unresolved dependencies.

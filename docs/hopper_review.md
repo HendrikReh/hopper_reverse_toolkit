@@ -20,3 +20,14 @@ python3 hopper_review.py search decision.json --query 'x1 = 9' --kind decision -
 ```
 
 Address matching includes evidence steps and call sites in the coordinates recorded by Hopper. Use `--unresolved` for saved limitations and warnings. JSON results include the slice digest for grouping records from the same binary.
+
+## Compare slices or builds
+
+Choose equivalent sites manually. The sample address card links the same comparison across the two architectures.
+
+```sh
+python3 hopper_explain_branch.py examples/StateUniversal 0x10000138c --arch arm64 --decision --out-json plain.json
+python3 hopper_review.py compare decision.json plain.json --fail-on-change
+```
+
+The comparison reports movement and slice identity separately from changes in result tuples, method and wrapper values, fields, predicates and uncertainty. It pairs guard sources by ascending address within each report. Confirm that these sources have the same meaning when compiler order changes. Matching observations do not prove that the instructions have identical behavior. The optional switch exits with status 1 when observations differ.

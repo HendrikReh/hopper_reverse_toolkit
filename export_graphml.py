@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape, quoteattr
 from _hopper_utils import atomic_output, identifier, label_for, load_json
 from _semantic_graph import add_view_arguments, endpoint, select_edges
 
-VERSION = "1.13.0"
+VERSION = "1.14.0"
 INVALID_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -239,6 +240,114 @@ def print_rows(rows, as_json):
                 print("   ", item)
 
 
+def semantic_rows(report):
+    """Compare visible values. Guard ordinals are local to the selected report."""
+    flow = report.get("result_flow", {})
+    rows = [
+        *report.get("paths", []),
+        *flow.get("callee_results", []),
+        *flow.get("alternatives", []),
+    ]
+
+    def conditions(row):
+        return row.get("guards", []) or ([row["condition"]] if row.get("condition") else [])
+
+    sources = sorted(
+        {g["source"] for row in rows for g in conditions(row)}, key=lambda s: int(s, 16)
+    )
+
+    def fields(items):
+        return sorted(
+            [[f.get("owner"), f["name"], f["offset"], f["size"], f["value"]] for f in items],
+            key=str,
+        )
+
+    for row in rows:
+        guards = sorted([sources.index(g["source"]), g["bit"], g["value"]] for g in conditions(row))
+        yield {
+            "guards": guards,
+            "fields": fields(row.get("fields", [])),
+            **{
+                key: row[key]
+                for key in (
+                    "class",
+                    "status",
+                    "outputs",
+                    "method_result",
+                    "value",
+                    "outer_result",
+                    "outcome",
+                    "assumptions",
+                )
+                if key in row
+            },
+        }
+    if report.get("fields"):
+        yield {"fields": fields(report["fields"])}
+    if "result" in report:
+        result = report["result"]
+        yield {
+            "register": report.get("register"),
+            "status": result.get("status"),
+            "value": result.get("value"),
+        }
+    signature = {
+        key: report[key]
+        for key in (
+            "kind",
+            "mnemonic",
+            "status",
+            "condition",
+            "expression",
+            "selector",
+            "base",
+            "width",
+            "offset",
+            "registers",
+            "position",
+        )
+        if key in report
+    }
+    if signature:
+        yield signature
+    for reason in limits(report):
+        yield {"unresolved": re.sub("0x[0-9a-f]{8,16}", "<address>", reason)}
+    for c in report.get("calls", []):
+        yield {
+            "call": c.get("selector") or c.get("target_name") or c["mnemonic"],
+            "kind": c["kind"],
+        }
+        for observation in semantic_rows(c):
+            yield {"callee": observation}
+
+
+def compare(before, after):
+    """Show added/removed observations separately from movement in the binary."""
+    if before["tool"] != after["tool"] or (before.get("kind") == "decision") != (
+        after.get("kind") == "decision"
+    ):
+        raise ValueError("Choose two reports of the same kind")
+
+    def index(r):
+        return Counter(json.dumps(row, sort_keys=True) for row in semantic_rows(r))
+
+    def unpack(delta):
+        return [json.loads(k) for k in sorted(delta.elements())]
+
+    a, b = index(before), index(after)
+    return {
+        "before": site(before),
+        "after": site(after),
+        "architectures": [r["image"]["architecture"] for r in (before, after)],
+        "same_slice": bool(before["image"].get("sha256"))
+        and before["image"]["sha256"] == after["image"].get("sha256"),
+        "relocated": site(before) != site(after),
+        "changed": a != b,
+        "added": unpack(b - a),
+        "removed": unpack(a - b),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -254,6 +363,10 @@ def main():
     find.add_argument("--query", default="")
     find.add_argument("--unresolved", action="store_true")
     find.add_argument("--json", action="store_true")
+    diff = commands.add_parser("compare", help="Compare two explicitly paired reports")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
+    diff.add_argument("--fail-on-change", action="store_true")
     args = parser.parse_args()
     try:
         if args.command == "search":
@@ -268,6 +381,12 @@ def main():
                 ),
                 args.json,
             )
+            return
+        if args.command == "compare":
+            delta = compare(read(args.before), read(args.after))
+            print(json.dumps(delta, indent=2, ensure_ascii=False))
+            if args.fail_on_change and delta["changed"]:
+                raise SystemExit(1)
             return
         check_outputs(args.input, args.output)
         text = graph(
