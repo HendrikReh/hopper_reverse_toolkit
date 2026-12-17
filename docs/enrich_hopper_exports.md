@@ -56,6 +56,8 @@ Analysis checks the first 8,192 grouped calls, explains up to 128 stub or regist
 
 The classifier checks Swift and Objective-C runtime prefixes and modules such as Foundation, SwiftUI, AppKit and UIKit. Rust tokens include `tokio` (async-runtime), `axum` (http-routing), `hyper` (http-core), `serde` (serialization), `tracing` (observability), `rustls` (tls), `ring` (crypto), `sqlx` (database), `reqwest` (http-client), `tower` (middleware), `std::` (std). Unmatched names map to `application-or-unknown`.
 
+Verified stub branches remain in the physical view. Their logical effects appear at the originating call or tail site.
+
 ## Usage
 
 ```bash

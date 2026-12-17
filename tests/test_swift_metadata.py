@@ -99,6 +99,7 @@ class MalformedSwiftTests(unittest.TestCase):
         # Synthetic sections with backward relative references to a module and names.
         self.data = bytearray(256)
         self.text = Text.__new__(Text)
+        self.text.document = None
         self.text.image = {"slice_offset": 0}
         self.text.slide = 0
         self.text.sections = [

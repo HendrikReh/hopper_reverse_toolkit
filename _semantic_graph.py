@@ -187,6 +187,8 @@ def check_site(ctx, call, slide, entries):
         call["confidence"] = "confirmed"
     if kind != "call":
         call["kind"] = kind
+        if kind == "tail" and section in STUB_SECTIONS:
+            return None
         return {}
     if "section" in evidence:
         call["kind"] = "stub"
@@ -223,7 +225,10 @@ def analyze_sites(data, ctx=None):
                 if report is None:
                     explanations += 1
                     if explanations <= MAX_EXPLANATIONS:
-                        report = ctx.explain(int(call["call_site"], 16) - slide)
+                        if call["kind"] == "tail":
+                            report = ctx.explain_tail(int(call["call_site"], 16) - slide)
+                        else:
+                            report = ctx.explain(int(call["call_site"], 16) - slide)
                         warnings.extend(
                             f"{call['call_site']}: {w}" for w in report.get("warnings", [])
                         )
@@ -237,6 +242,9 @@ def analyze_sites(data, ctx=None):
                         )
             except (OSError, ValueError) as error:
                 warnings.append(f"{call['call_site']}: {error}")
+        # A stub’s own branch is already represented by the originating transfer.
+        if call["kind"] == "stub" and call["evidence"].get("mnemonic") in ("br", "braa"):
+            continue
         yield from logical_edges(call, report or {}, ctx, slide)
 
 

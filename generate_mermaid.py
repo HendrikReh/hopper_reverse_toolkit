@@ -45,10 +45,18 @@ def render_callflow_diagram(
     logical_calls: list[dict] | None = None,
     view: str | None = None,
 ) -> str:
+    # Prioritize dispatch sites in the logical view. A single important message
+    # send would otherwise disappear behind high-degree import stubs.
+    dispatch = set()
+    if view == "logical" and logical_calls:
+        dispatch = {e.get("source") for e in logical_calls if e.get("kind") in ("objc", "indirect")}
     ranked = nlargest(
         top_n,
         functions,
-        key=lambda f: f.get("in_degree", 0) + f.get("out_degree", 0),
+        key=lambda f: (
+            f.get("address") in dispatch,
+            f.get("in_degree", 0) + f.get("out_degree", 0),
+        ),
     )
     selected = {}
     lines = ["flowchart LR"]

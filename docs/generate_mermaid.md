@@ -21,7 +21,7 @@ Call relationships come from the full `calls` array when present. Files without 
 
 Select `--view physical` to inspect grouped calls or `--view logical` to follow bindings, forwarding edges and possible dispatch targets. See the [enrichment rules](enrich_hopper_exports.md#physical-and-logical-calls) for the evidence available with and without a binary.
 
-Both views label edges with the kind, confidence, available call-site address and evidence. Dashed arrows mark candidates. Each unresolved destination gets a separate placeholder. The diagram includes destinations outside the top ten for the selected callers and shows up to 100 edges. A Mermaid comment flags truncation. Use [GraphML](export_graphml.md) for all sites. The subsystem and hotspot diagrams always use the physical counts.
+The logical view prioritizes callers with Objective-C and indirect candidates before ranking by degree. Both views label edges with the kind, confidence, available call-site address and evidence. Dashed arrows mark candidates. Each unresolved destination gets a separate placeholder. The diagram includes destinations outside the top ten for the selected callers and shows up to 100 edges. A Mermaid comment flags truncation. Use [GraphML](export_graphml.md) for all sites. The subsystem and hotspot diagrams always use the physical counts.
 
 ## Usage
 

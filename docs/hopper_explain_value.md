@@ -2,6 +2,8 @@
 
 [Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Explain This Call](hopper_explain_call.md)
 
+In v1.9, **Choose caller…** lets you scope a trace to a direct `bl` into the selected function. Supply the call site in Hopper’s address space. The call dialog offers this action when there is no unique direct caller. **Save report…** accepts a `.md` filename for Markdown. Use `--out-md` in Terminal. [Explain This Function](hopper_explain_function.md) connects inputs to possible results. [Explain This Branch](hopper_explain_branch.md) follows a conditional decision.
+
 Open an arm64 or arm64e Mach-O in Hopper, wait for background analysis and select an instruction in `__TEXT,__text`. Choose **Scripts → Explain This Value**. The script reads the original executable and checks the selected instruction and traced functions against the mapped document. It never runs the executable or writes annotations.
 
 | Enter | What you get |
@@ -54,6 +56,6 @@ A runtime observation would require separate evidence. An address before signing
 
 The reader uses `LC_FUNCTION_STARTS` and static branch destinations. It tracks integer registers `x0` through `x30` and their `w` aliases, immediate construction, register moves, address calculations, immediate arithmetic and shifts, simple stack stores and reloads, and selected comparisons, branches and conditional selects. A call clears volatile values and tracked stack slots. An unsupported instruction discards tracked definitions. The reader does not emulate arbitrary memory or compute pointer authentication codes.
 
-Tracing follows at most one incoming call boundary, eight automatically discovered call sites and 16 paths. Each function is limited to 16 KiB, each path segment to 256 instructions and the backward search to 4,096 steps. Missing boundaries, incoming loops and exceeded path budgets produce an explanation of the limit. For code sections over 4 MiB or more than eight call sites, use `--caller` to select one caller explicitly.
+Tracing follows at most one incoming call boundary, eight automatically discovered call sites and 16 paths. Each function is limited to 16 KiB, each path segment to 256 instructions and the backward search to 4,096 steps. Missing boundaries, incoming loops and exceeded path budgets produce an explanation of the limit. The direct-call index covers up to 64 MiB of code and 262,144 direct calls. For larger inputs or more than eight incoming calls, choose a caller explicitly.
 
 The optional `strings` scan handles up to 4 MiB of code and 1,024 results. It looks for consecutive `movz` or `movn` followed by `movk` writes to one register inside a function. It reports four to eight printable ASCII bytes in little-endian order. Numbers can also look like text. Check the use of the register before interpreting a candidate as a string.

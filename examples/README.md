@@ -2,6 +2,8 @@
 
 [Start the Hopper walkthrough](../docs/preview-universal.md) with the checked-in [PreviewUniversal](PreviewUniversal). This 133,728-byte Mach-O executable contains optimized, stripped arm64 and arm64e builds of [Preview.swift](../tests/fixtures/Preview.swift). The program chooses one of two renderers, prints its name and prints the computed page value. Static analysis requires no execution.
 
+To compare several callers and inspect Swift protocol metadata, continue with the [DispatchUniversal walkthrough](../docs/dispatch-universal.md) and its [source and address card](dispatch/README.md).
+
 ## Verify the example
 
 From the repository root on macOS, check the file before using the walkthrough's addresses.

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.9.0 (unreleased)
+
+- [Explain This Function](docs/hopper_explain_function.md) summarizes calls, inputs, branches, imports, possible returns and Swift descriptors. Supported single-message wrappers can generate a separate, reviewable proposal.
+- [Explain This Branch](docs/hopper_explain_branch.md) follows condition evidence, including supported comparisons, bit tests and conditional selects. Both new scripts offer navigation and a return action.
+- Reuse the caller index, decoded functions and import information in one analysis context. Choose a caller in Hopper and save Markdown or JSON from all four explainers.
+- Preserve physical sites and draw logical Mermaid and GraphML views with typed, conditional and unresolved edges. Use `--binary` to attach matching Mach-O evidence to [enriched exports](docs/enrich_hopper_exports.md).
+- Added [DispatchUniversal](docs/dispatch-universal.md), source and rebuild instructions, and updated [PreviewUniversal](docs/preview-universal.md) with live Hopper captures. Existing installations can use `python3 tools/install_hopper.py --upgrade` to back up differing files and install all eight scripts.
+
 ## v1.8.0
 
 - [Explain This Value](docs/hopper_explain_value.md) follows register values through bounded paths and one direct caller boundary. It can also scan immediate instructions for printable ASCII.
