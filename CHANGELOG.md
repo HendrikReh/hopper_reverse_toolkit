@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.11.0 (unreleased)
+## v1.11.0
 
 - [Explain Result…](docs/hopper_explain_call.md#explain-a-result) connects call, function and dispatch reports to conditional calculations. Inspect field records, candidate returns, wrapper arithmetic and supporting instructions.
 - Compare results that depend on the same tested bit. Follow a returned register or a [selected value](docs/hopper_explain_value.md#follow-uses) to its uses and return to the original instruction.

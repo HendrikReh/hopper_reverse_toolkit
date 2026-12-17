@@ -6,13 +6,13 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org)
 [![Hopper](https://img.shields.io/badge/Hopper-v6-orange)](https://www.hopperapp.com/)
 
-**Version**: 1.11.0 (in development)
+**Version**: 1.11.0
 **Last updated**: 2026-12-17
 **Maintained by**: <hendrik.reh@blacksmith-consulting.ai>
 
 This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
 
-**New in [v1.11.0](CHANGELOG.md#v1110-unreleased)** [Explain Result…](docs/hopper_explain_call.md#explain-a-result) shows how a possible implementation and its caller produce a value. Compare related calls, follow uses and reopen an investigation. [Try the illustrated StateUniversal walkthrough](docs/state-universal.md).
+**New in [v1.11.0](CHANGELOG.md#v1110)** [Explain Result…](docs/hopper_explain_call.md#explain-a-result) shows how a possible implementation and its caller produce a value. Compare related calls, follow uses and reopen an investigation. [Try the illustrated StateUniversal walkthrough](docs/state-universal.md).
 
 **[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
 
