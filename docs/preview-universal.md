@@ -1,6 +1,6 @@
 # PreviewUniversal walkthrough for Hopper and Hopper Reverse Toolkit
 
-How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.7.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
+How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.8.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
 
 **Already installed?** Open [`examples/PreviewUniversal`](../examples/PreviewUniversal) in Hopper, select **AArch64e** in the FAT archive picker, click **Next** and confirm the Mach-O settings. Wait for **Background analysis ended** in the log, then choose **Navigate → Go To Address or Symbol…**. Enter `0x100001090`. Click the `bl` line and choose **Scripts → Explain This Call**. Look for `Sends renderPage:` and two matching methods. On **arm64**, use `0x100000fb8`. [Read the result](#explain-this-call) or start the full walkthrough below.
 
@@ -13,32 +13,32 @@ How can the same call site reach two different page renderers? Use Hopper to fol
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-The screenshots show **Hopper Disassembler 6.6.3 on macOS**. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The screenshots show **Hopper Disassembler 6.6.3 on macOS** with toolkit v1.7.0. In v1.8 the Scripts menu adds Explain This Value and the call report includes register evidence. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
 
 ## Install the Scripts menu
 
-In Terminal, change to the repository root, the folder containing `hopper_explain_call.py`. These five scripts are self-contained. Hopper displays the filename without `.py` as the menu item.
+In Terminal, open the repository root and run the installer. To check for missing or changed scripts without writing, add `--check`. On an existing installation, review any differences and run `python3 tools/install_hopper.py --upgrade` to back up and replace the old copies. The installer prints the backup folder beside Scripts.
 
 ```sh
-scripts="$HOME/Library/Application Support/Hopper/Scripts"
-mkdir -p "$scripts"
-cp -n hopper_explain_call.py "$scripts/Explain This Call.py"
-cp -n hopper_apply_annotations.py "$scripts/Apply Annotations.py"
-cp -n hopper_export_metadata.py "$scripts/Export Metadata.py"
-cp -n hopper_export_callgraph.py "$scripts/Export Call Graph.py"
-cp -n hopper_export_rust_analysis.py "$scripts/Export Rust Analysis.py"
-cmp hopper_explain_call.py "$scripts/Explain This Call.py"
+python3 tools/install_hopper.py
 ```
 
-**After copying**, open Hopper and choose **Scripts → Reload Script Folder Content**. Reopen **Scripts** and look for the five names above. Choose **Explain This Call** directly from this list once you have selected a call.
+**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all six entries.
 
-![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, Explain This Call and all three exporters](assets/preview-universal/scripts-menu.png)
+| Menu item | Source file |
+|---|---|
+| Explain This Call | `hopper_explain_call.py` |
+| Explain This Value | `hopper_explain_value.py` |
+| Apply Annotations | `hopper_apply_annotations.py` |
+| Export Metadata | `hopper_export_metadata.py` |
+| Export Call Graph | `hopper_export_callgraph.py` |
+| Export Rust Analysis | `hopper_export_rust_analysis.py` |
 
-**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy and rename the same five files there. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
+![Hopper Scripts menu with toolkit v1.7 with Reload Script Folder Content, Apply Annotations, Explain This Call and all three exporters](assets/preview-universal/scripts-menu.png)
 
-Keep the remaining Python files together in the checkout for Terminal use. No package installation is needed for the five menu entries.
+**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the six files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
-`cp -n` leaves existing files alone. A silent `cmp` means the installed Explain This Call matches this checkout. To update a differing copy, first save any local edits outside the Scripts folder. Repeat its copy command with `cp -i` and confirm the replacement. Reload the folder after each update. To uninstall, move just the five installed files out of the folder and reload. Git pulls leave these copies unchanged.
+Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the six installed files out of the folder and reload.
 
 **Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
@@ -152,7 +152,7 @@ Run **Scripts → Explain This Call** on the highlighted `bl`. No export or AI s
 ![Explain This Call on arm64e with the direct target, authenticated import, renderPage: selector, two candidate methods and four action buttons](assets/preview-universal/arm64e-report.png)
 
 <details>
-<summary>Read the arm64e report as text</summary>
+<summary>Read the original v1.7 arm64e report as text</summary>
 
 ```text
 arm64e  0x100001090  bl
@@ -167,6 +167,8 @@ Matching methods in this image (2)
 ```
 
 </details>
+
+**In v1.8**, look below the method list for `x2  3`, the branch at `0x100000eb8` and the addition at `0x100001094`. Choose **Go to evidence…** and enter the number from the log beside `0x100000f10`. This takes you to the instruction that supplies the page number. Use **Navigate → Go Back** to return to the call.
 
 To check the direct target, close the report and jump to `0x1000013c0`. The final `braa x16, x17` is the branch shown in the report. Use **Navigate → Go Back** to return to the original `bl` before running the script again.
 
@@ -237,7 +239,13 @@ Follow the red path through `sub_1000010a0` or the green path through `sub_10000
 
 [![Hopper control flow graph of the test in _main, the two class choices and their shared allocation block](assets/preview-universal/renderer-branch.png)](assets/preview-universal/graph-window.png)
 
+### Trace a register in v1.8
+
+Select the call at `0x100001090` and choose **Scripts → Explain This Value**. Enter `x2`. Check the three addresses in the trace against the [register guide](hopper_explain_value.md#reproduce-the-page-argument). Select `0x10000108c` and enter `x2 after` to verify the copy. On arm64, use `0x100000fb8` for the call and `0x100000fb4` for the move.
+
 ### Recover the switch
+
+Run **Scripts → Explain This Value** again and enter `strings`. On arm64e the scan finds a possible `--poster` at `0x100000e90`. On arm64 the same text starts at `0x100000dec`. Choose **Go to evidence…** to inspect its first instruction.
 
 Above the test, `0x100000e88` reads the process arguments. The helper called at `0x100000ea8` checks for a value. A search for `--poster` in Strings can miss it. At `0x100000e90` through `0x100000e9c`, `mov` and `movk` build `0x726574736f702d2d` in `x0`. Read the bytes from least significant to most significant. `2d 2d 70 6f 73 74 65 72` spells `--poster`. With bit zero set, the program selects PosterRenderer. With it clear, the program selects ThumbnailRenderer.
 

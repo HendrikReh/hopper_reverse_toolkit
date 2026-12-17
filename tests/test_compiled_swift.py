@@ -102,3 +102,41 @@ class CompiledCase(unittest.TestCase):
                     self.assertFalse(warnings)
                     self.assertIn("Foundation", {lib["framework"] for lib in libs})
                     self.assertTrue(any("Swift." in i.get("demangled", "") for i in imports))
+
+    def test_indirect_callback_register(self):
+        fixture = Path(__file__).parent / "fixtures" / "Callback.c"
+        self.assertTrue(fixture.exists())
+        with tempfile.TemporaryDirectory() as tmp:
+            for arch in ("arm64", "arm64e"):
+                with self.subTest(arch=arch):
+                    binary = Path(tmp) / arch
+                    xcrun(
+                        "clang",
+                        "-O1",
+                        "-target",
+                        f"{arch}-apple-macosx15.0",
+                        fixture,
+                        "-o",
+                        binary,
+                    )
+                    disassembly = xcrun("otool", "-tvV", binary)
+                    call = re.search(r"(?m)^([a-f0-9]+)\s+(blr\w*)\s+(x\d+)", disassembly)
+                    self.assertIsNotNone(call)
+                    report = explain(binary, int(call[1], 16))
+                    self.assertEqual(report["mnemonic"], call[2])
+                    self.assertEqual(report["flow"]["target_register"], call[3])
+                    self.assertIsNone(report["target"])
+                    self.assertEqual(report["flow"]["return_use"]["immediate"], 1)
+                    arg = report["flow"]["inputs"][call[3]]
+                    callback = int(
+                        re.search(r"(?m)^_double_page:\n([a-f0-9]+)", disassembly)[1],
+                        16,
+                    )
+                    if arch == "arm64e":
+                        self.assertEqual(arg.get("unsigned_origin"), hex(callback))
+                        self.assertNotIn("value", arg)
+                        self.assertEqual(arg["status"], "candidate")
+                    else:
+                        self.assertEqual(arg["value"], callback)
+                    with self.assertRaises(ValueError):
+                        proposal(report)

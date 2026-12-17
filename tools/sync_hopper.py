@@ -11,9 +11,14 @@ def updated_scripts():
     apple = (ROOT / "_apple.py").read_text(encoding="utf-8")
     identity = {"image identity": apple}
     tools = {**identity, "Apple tools": apple}
+    call = (ROOT / "hopper_explain_call.py").read_text(encoding="utf-8")
     for filename, sections in (
         ("hopper_export_callgraph.py", identity),
         ("hopper_explain_call.py", {**tools, "JSON output": graph}),
+        (
+            "hopper_explain_value.py",
+            {**identity, "JSON output": graph, "ARM64 analysis": call},
+        ),
         ("hopper_apply_annotations.py", identity),
         ("hopper_export_metadata.py", {**tools, "exporter helpers": graph}),
         (
