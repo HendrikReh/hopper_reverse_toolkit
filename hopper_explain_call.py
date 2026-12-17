@@ -17,7 +17,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -246,7 +246,27 @@ class Text:
         self.image = image
         self.slide = int(image["image_base"], 16) - int(image["preferred_base"], 16)
         self.sections = []
+        self.starts = None
+        self.callers = None
+        self.index_limit = None
+        self.decoded = {}
+        self.predecessors = {}
+        self.bindings = {}
+        self.document = None
+        self.data_ranges = []
         for kind, cmd in mach_commands(header):
+            if kind == 0x19 and cmd[8:24].rstrip(b"\0") in (
+                b"__DATA_CONST",
+                b"__DATA",
+                b"__AUTH_CONST",
+                b"__AUTH",
+            ):
+                if len(cmd) < 72:
+                    raise ValueError("Invalid data segment")
+                start, size = struct.unpack_from("<QQ", cmd, 24)
+                if start + size > 1 << 64:
+                    raise ValueError("Invalid data address range")
+                self.data_ranges.append((start, start + size))
             if kind != 0x19 or cmd[8:24].rstrip(b"\0") != b"__TEXT":
                 continue
             segment_start, _, _, segment_size = struct.unpack_from("<4Q", cmd, 24)
@@ -279,6 +299,11 @@ class Text:
         data = self.file.read(size)
         if len(data) != size:
             raise ValueError("Truncated section")
+        if self.document is not None:
+            mapped = address + self.slide
+            segment = self.document.getSegmentAtAddress(mapped)
+            if not segment or segment.readBytes(mapped, size) != data:
+                raise ValueError(f"Trace at {mapped:#x} differs from the original image")
         return data
 
     def display(self, address):
@@ -345,6 +370,36 @@ def function_starts(text, header):
     raise TraceLimit("Malformed function starts")
 
 
+CONDITIONS = [
+    "eq",
+    "ne",
+    "hs",
+    "lo",
+    "mi",
+    "pl",
+    "vs",
+    "vc",
+    "hi",
+    "ls",
+    "ge",
+    "lt",
+    "gt",
+    "le",
+    "al",
+    "nv",
+]
+
+
+def branch_mnemonic(w):
+    if w & 0xFF000000 == 0x54000000:
+        return "b." + CONDITIONS[w & 15]
+    if w & 0x7E000000 in (0x34000000, 0x36000000):
+        return ("tb" if w & 0x02000000 else "cb") + ("nz" if w & 0x01000000 else "z")
+    if w & 0x7FE00C00 == 0x1A800000:
+        return "csel"
+    return None
+
+
 def branch_edges(pc, w):
     """Static successors. Do not follow a jump as a linear fallthrough."""
     if w & 0xFC000000 == 0x14000000:
@@ -402,16 +457,19 @@ class Flow:
 
     def __init__(self, text, header, document=None, bindings=None):
         self.text = text
-        self.starts = function_starts(text, header)
+        if text.starts is None:
+            text.starts = function_starts(text, header)
+        self.starts = text.starts
         self.document = document
         self.bindings = bindings
         self.functions = {}
         self.budget = 4096
+        self.unsupported = set()
         self.caller_limit = None
 
     def checked(self, pc, size):
         data = self.text.read(pc, size)
-        if self.document is not None:
+        if self.document is not None and self.text.document is None:
             addr = pc + self.text.slide
             seg = self.document.getSegmentAtAddress(addr)
             if not seg or seg.readBytes(addr, size) != data:
@@ -434,20 +492,28 @@ class Flow:
             if not size or size > MAX_FUNCTION_BYTES or size % 4:
                 raise TraceLimit("Unaligned or oversized function")
             data = self.checked(entry, size)
-            self.functions[entry] = {
-                entry + offset: struct.unpack_from("<I", data, offset)[0]
-                for offset in range(0, size, 4)
-            }
+            if entry not in self.text.decoded:
+                if len(self.text.decoded) >= 64:
+                    self.text.decoded.clear()
+                    self.text.predecessors.clear()
+                self.text.decoded[entry] = {
+                    entry + offset: struct.unpack_from("<I", data, offset)[0]
+                    for offset in range(0, size, 4)
+                }
+            self.functions[entry] = self.text.decoded[entry]
         return self.functions[entry]
 
     def paths(self, site):
         entry = self.entry(site)
         words = self.words(entry)
-        incoming = {}
-        for pc, w in words.items():
-            for dest in branch_edges(pc, w):
-                if dest in words:
-                    incoming.setdefault(dest, []).append(pc)
+        if entry not in self.text.predecessors:
+            incoming = {}
+            for pc, w in words.items():
+                for dest in branch_edges(pc, w):
+                    if dest in words:
+                        incoming.setdefault(dest, []).append(pc)
+            self.text.predecessors[entry] = incoming
+        incoming = self.text.predecessors[entry]
         pending = [(site, ())]
         paths = []
         while pending:
@@ -472,20 +538,52 @@ class Flow:
             if w >> 26 != 0x25 or branch_target(selected, w) != entry:
                 raise ValueError("Selected caller does not call this function")
             return [selected]
-        section = next((s for s in self.text.sections if s[0] <= entry < s[1]), None)
-        start, end = section[:2]
-        if end - start > MAX_CALLER_SCAN:
-            self.caller_limit = "Caller scan exceeds 4 MiB. Select a direct caller with --caller"
+        callers = self.indexed_callers(entry)
+        if len(callers) > 8:
+            self.caller_limit = "More than eight callers. Select a direct caller"
             return []
-        data = self.text.read(start, (end - start) & ~3)
-        callers = []
-        for i, (w,) in enumerate(struct.iter_unpack("<I", data)):
-            if w >> 26 == 0x25 and branch_target(start + i * 4, w) == entry:
-                callers.append(start + i * 4)
-                if len(callers) > 8:
-                    self.caller_limit = "More than eight callers. Select one with --caller"
-                    return []
         return callers
+
+    def indexed_callers(self, entry):
+        """Index direct BL sites once per file. Never use a truncated index as complete."""
+        text = self.text
+        if text.callers is None:
+            index = {}
+            count = 0
+            remaining = 64 << 20
+            for start, end, _, name in text.sections:
+                if name != "__text":
+                    continue
+                remaining -= end - start
+                if remaining < 0:
+                    text.index_limit = "Code exceeds 64 MiB. Select a direct caller"
+                    break
+                for pos in range(start, end, 256 << 10):
+                    size = min(end - pos, 256 << 10) & ~3
+                    # Discover sites in the original file. Each contributing function
+                    # is checked against Hopper separately before using its values.
+                    offset = text.location(pos)[1]
+                    text.file.seek(offset)
+                    data = text.file.read(size)
+                    if len(data) != size:
+                        raise ValueError("Truncated code")
+                    for i, (word,) in enumerate(struct.iter_unpack("<I", data)):
+                        if word >> 26 == 0x25:
+                            pc = pos + 4 * i
+                            index.setdefault(branch_target(pc, word), []).append(pc)
+                            count += 1
+                            if count > 262144:
+                                text.index_limit = (
+                                    "Direct call index limit reached. Select a caller"
+                                )
+                                break
+                    if text.index_limit:
+                        break
+                if text.index_limit:
+                    break
+            text.callers = {} if text.index_limit else index
+        self.caller_limit = text.index_limit
+        return text.callers.get(entry, [])
 
     def step(self, pc, w, instruction):
         return {
@@ -494,7 +592,7 @@ class Flow:
             "instruction": instruction,
         }
 
-    def trace(self, site, registers, caller=None, after=False):
+    def states(self, site, caller=None, after=False):
         entry = self.entry(site)
         paths = self.paths(site)
         caller_sites = self.callers(entry, caller)
@@ -520,6 +618,10 @@ class Flow:
                     states.append(machine)
         if not states:
             raise TraceLimit("No feasible path to this instruction")
+        return entry, caller_sites, states
+
+    def trace(self, site, registers, caller=None, after=False):
+        entry, caller_sites, states = self.states(site, caller, after)
         results = {reg: combined([m.result(reg) for m in states]) for reg in registers}
         origins = []
         for machine in states:
@@ -535,6 +637,21 @@ class Flow:
         }
 
 
+def logical_mask(w, bits):
+    """Expand a rotated run of ones repeated over the register width."""
+    s = w >> 10 & 63
+    size = ((w >> 22 & 1) << 6 | (63 - s)).bit_length() - 1
+    if size < 1 or 1 << size > bits:
+        return None
+    width = 1 << size
+    run, rot = (s & (width - 1)) + 1, (w >> 16) & (width - 1)
+    if run == width:
+        return None
+    ones = (1 << run) - 1
+    pattern = (ones >> rot | ones << (width - rot)) & ((1 << width) - 1)
+    return sum(pattern << i for i in range(0, bits, width))
+
+
 class Registers:
     """One path. Keep a short proof with each definition, never merge registers across paths."""
 
@@ -543,7 +660,7 @@ class Registers:
         self.regs = {}
         self.stack = {}
         self.condition = None
-        self.zero = None
+        self.flags = None
         self.caller = None
         self.feasible = True
         self.decisions = {}
@@ -578,7 +695,7 @@ class Registers:
         }
         self.stack.clear()
         self.caller = call["address"]
-        self.zero = None
+        self.flags = None
         self.missing = "No known argument in this caller"
 
     def run(self, path, site):
@@ -601,8 +718,35 @@ class Registers:
         self.regs = {r: v for r, v in self.regs.items() if 19 <= r <= 29}
         self.regs[0] = result
         self.stack.clear()
-        self.zero = None
+        self.flags = None
         self.missing = "Caller-saved register clobbered by " + name
+
+    def compare(self, name, left, right, bits, event):
+        proof = {s["address"]: s for s in left["evidence"] + right["evidence"] + [event]}
+        self.flags = {"operation": name, "evidence": list(proof.values())}
+        if "value" not in left or "value" not in right:
+            return
+        a, b = left["value"], right["value"]
+        sign = 1 << (bits - 1)
+        if name == "tst":
+            n, carry, overflow = a & b, False, False
+        elif name == "adds":
+            n, carry = a + b, a + b >= 2 * sign
+            overflow = bool(~(a ^ b) & (a ^ n) & sign)
+        else:
+            n, carry = a - b, a >= b
+            overflow = bool((a ^ b) & (a ^ n) & sign)
+        n &= 2 * sign - 1
+        self.flags["nzcv"] = (bool(n & sign), n == 0, carry, overflow)
+
+    def condition_holds(self, code):
+        if code >= 14:
+            return True
+        if not self.flags or "nzcv" not in self.flags:
+            return None
+        n, z, c, v = self.flags["nzcv"]
+        test = (z, c, n, v, c and not z, n == v, n == v and not z)[code // 2]
+        return test != bool(code & 1)
 
     def execute(self, pc, w, next_pc):
         bits = 64 if w >> 31 else 32
@@ -658,9 +802,9 @@ class Registers:
                 if test:
                     condition["bit"] = (w >> 19 & 31) + (32 if w >> 31 else 0)
             expected = None
-            if op == "b.cond" and w & 15 in (0, 1) and self.zero is not None:
-                expected = self.zero[0] != bool(w & 1)
-                condition["evidence"] = self.zero[1]
+            if op == "b.cond":
+                expected = self.condition_holds(w & 15)
+                condition["evidence"] = self.flags["evidence"] if self.flags else []
             elif tested is not None and "value" in tested:
                 n = tested["value"] & ((1 << bits) - 1)
                 zero = (n & (1 << condition["bit"]) if test else n) == 0
@@ -723,40 +867,57 @@ class Registers:
                 {**numeric(int(shown, 16), 64, []), "kind": "address"},
                 f"{'adrp' if w >> 31 else 'adr'} x{dst}, {shown}",
             )
+        elif w & 0x1F800000 == 0x12000000:  # logical immediate, including ORR aliases
+            mask = logical_mask(w, bits)
+            if mask is None:
+                self.regs.clear()
+                self.stack.clear()
+                self.flags = None
+                self.missing = f"Unsupported instruction at {self.flow.text.display(pc)}"
+                return
+            old = self.read(src, bits)
+            op = w >> 29 & 3
+            lhs = old.get("value", 0)
+            n = (lhs & mask, lhs | mask, lhs ^ mask, lhs & mask)[op]
+            if op == 3:
+                self.compare(
+                    "tst",
+                    old,
+                    numeric(mask, bits, []),
+                    bits,
+                    step(f"tst {prefix}{src}, #{mask:#x}"),
+                )
+            label = ("and", "orr", "eor", "ands")[op]
+            write(n, f"{label} {prefix}{dst}, {prefix}{src}, #{mask:#x}", old)
         elif w & 0x7FE0FC00 in (0x6A000000, 0x6B000000) and dst == 31:
             a, b = self.read(src, bits), self.read(w >> 16 & 31, bits)
-            self.zero = None
-            if "value" in a and "value" in b:
-                compare = bool(w & 0x01000000)
-                zero = (a["value"] == b["value"]) if compare else (a["value"] & b["value"] == 0)
-                self.zero = (
-                    zero,
-                    a["evidence"] + b["evidence"] + [step("cmp" if compare else "tst")],
-                )
+            op = "cmp" if w & 0x01000000 else "tst"
+            self.compare(op, a, b, bits, step(f"{op} {prefix}{src}, {prefix}{w >> 16 & 31}"))
         elif w & 0x7FE00C00 == 0x1A800000:
             cond = w >> 12 & 15
-            if cond not in (0, 1) or self.zero is None:
+            holds = self.condition_holds(cond)
+            if holds is None:
                 put(unknown("Unresolved selection condition"), "csel")
             else:
-                selected = self.read(src if self.zero[0] != bool(cond) else w >> 16 & 31, bits)
+                selected = self.read(src if holds else w >> 16 & 31, bits)
                 # Repeated selects can share definitions. Keep each instruction once.
-                proof = {e["address"]: e for e in selected["evidence"] + self.zero[1]}
+                proof = {
+                    e["address"]: e
+                    for e in selected["evidence"] + (self.flags or {}).get("evidence", [])
+                }
                 put(
                     {**selected, "evidence": list(proof.values())},
-                    "csel " + ("ne" if cond else "eq"),
+                    "csel " + CONDITIONS[cond],
                 )
         elif w & 0x1F800000 == 0x11000000:
             old = self.read(src, bits) if src != 31 else unknown("Stack address")
             imm = (w >> 10 & 4095) << (12 if w >> 22 & 1 else 0)
             sub = w >> 30 & 1
             if w >> 29 & 1:
-                self.zero = None
-                if "value" in old:
-                    diff = old["value"] + (-imm if sub else imm)
-                    self.zero = (
-                        (diff & ((1 << bits) - 1)) == 0,
-                        old["evidence"] + [step("subs" if sub else "adds")],
-                    )
+                op = ("cmp" if dst == 31 else "subs") if sub else "adds"
+                self.compare(
+                    op, old, numeric(imm, bits, []), bits, step(f"{op} {prefix}{src}, #{imm}")
+                )
             if dst == 31:
                 if not w >> 29 & 1:
                     self.stack.clear()
@@ -802,7 +963,8 @@ class Registers:
             self.regs.clear()
             self.stack.clear()
             self.condition = None
-            self.zero = None
+            self.flags = None
+            self.flow.unsupported.add(pc)
             self.missing = f"Unsupported instruction at {self.flow.text.display(pc)}"
 
     def memory(self, pc, w, base, reg, offset, size):
@@ -867,6 +1029,40 @@ def dialog_text(message):
     if len(lines) <= 12 and len(message) <= 1800:
         return message
     return "\n".join(lines[:11])[:1750] + "\nSee the Hopper log for the full report."
+
+
+def report_markdown(title, summary, steps):
+    """Use a fence longer than any untrusted run of backticks in a symbol."""
+    body = summary + "\n\nEvidence\n" + "\n".join(show_steps(steps))
+    fence = chr(96) * max([3] + [len(m) + 1 for m in re.findall(chr(96) + "+", body)])
+    return f"# {title}\n\n{fence}text\n{body}\n{fence}\n"
+
+
+def save_markdown(output, title, summary, steps):
+    with atomic_output(output) as stream:
+        stream.write(report_markdown(title, summary, steps))
+
+
+def choose_caller(document):
+    answer = Document.ask("Address of a direct bl into this function (hex, as shown in Hopper)")
+    if answer and answer.strip():
+        if Document.getCurrentDocument() != document:
+            raise ValueError("Active document changed")
+        return int(answer.strip(), 16)
+    return None
+
+
+def navigate(document, origin, destination):
+    if Document.getCurrentDocument() != document:
+        raise ValueError("Active document changed")
+    document.setCurrentAddress(destination)
+    if (
+        origin != destination
+        and Document.message(f"Moved to {destination:#x}", ["Stay here", "Return to origin"]) == 1
+    ):
+        if Document.getCurrentDocument() != document:
+            raise ValueError("Active document changed")
+        document.setCurrentAddress(origin)
 
 
 def go_to_step(document, steps):
@@ -1157,16 +1353,12 @@ def describe_flow(report):
     return lines
 
 
-def method_candidates(text, output, selector):
+def method_candidates(text, selector):
     candidates = []
-    for line in output.splitlines():
-        match = re.fullmatch(r"\s*(0x[\dA-Fa-f]+)\s+([+-])\[(\S+) ([^\]]+)\]\s*", line)
-        if not match or match[4] != selector:
-            continue
-        entry = int(match[1], 16)
+    for entry, kind, name in text.bindings["methods"].get(selector, ()):
         if text.location(entry)[0] != "__text":
             continue
-        method = {"class": match[3], "kind": match[2], "entry": text.display(entry)}
+        method = {"class": name, "kind": kind, "entry": text.display(entry)}
         # Only follow a recognizable argument adapter or an immediate tail branch.
         if text.location(entry)[2] >= 8:
             first, second = struct.unpack("<II", text.read(entry, 8))
@@ -1182,6 +1374,25 @@ def method_candidates(text, output, selector):
     return candidates
 
 
+def read_bindings(path, text):
+    output = dyld_info(path, text.image, "-fixups", "-objc")
+    fixups, methods = {}, {}
+    method = re.compile(r"\s*(0x[\dA-Fa-f]+)\s+([+-])\[(\S+) ([^\]]+)\]\s*")
+    for line in output.splitlines():
+        match = method.fullmatch(line)
+        if match:
+            methods.setdefault(match[4], []).append((int(match[1], 16), match[2], match[3]))
+            continue
+        fields = line.split()
+        if (
+            len(fields) >= 5
+            and re.fullmatch(r"0x[0-9a-fA-F]+", fields[2])
+            and fields[3] in ("bind", "auth-bind", "rebase", "auth-rebase")
+        ):
+            fixups[int(fields[2], 16)] = fields
+    return {"fixups": fixups, "methods": methods, "names": {}, "selectors": {}}
+
+
 def explain_stub(path, text, target, section, result):
     ref, slot, branch, pc = stub_addresses(text, target, section)
     result["stub"] = {
@@ -1190,26 +1401,22 @@ def explain_stub(path, text, target, section, result):
         "branch_site": text.display(pc),
         "import_slot": text.display(slot),
     }
-    output = dyld_info(path, text.image, "-fixups", *(["-objc"] if ref is not None else []))
-    fixups = {}
-    for line in output.splitlines():
-        fields = line.split()
-        if (
-            len(fields) >= 5
-            and re.fullmatch(r"0x[0-9a-fA-F]+", fields[2])
-            and fields[3] in ("bind", "auth-bind", "rebase", "auth-rebase")
-        ):
-            fixups[int(fields[2], 16)] = fields
+    if not text.bindings:
+        text.bindings.update(read_bindings(path, text))
+    fixups = text.bindings["fixups"]
     binding = fixups.get(slot)
     if not binding or binding[3] not in ("auth-bind", "bind") or "/" not in binding[4]:
         raise ValueError("Import binding unavailable")
     library, symbol = binding[4].rsplit("/", 1)
+    names = text.bindings["names"]
+    if symbol not in names:
+        names[symbol] = swift_names([symbol]).get(symbol, symbol)
     result["import"] = {
         "library": library,
         "symbol": symbol,
         "binding": binding[3],
         "section": binding[1],
-        "name": swift_names([symbol]).get(symbol, symbol),
+        "name": names[symbol],
     }
     result["kind"] = "import"
     if ref is None or symbol != "_objc_msgSend":
@@ -1225,27 +1432,126 @@ def explain_stub(path, text, target, section, result):
     selector = value.decode("utf-8")
     if not end or not selector or not selector.isprintable():
         raise ValueError("Invalid selector")
+    selectors = text.bindings["selectors"]
+    if selector not in selectors or text.document is not None:
+        selectors[selector] = method_candidates(text, selector)
     result.update(
         kind="objc",
         selector=selector,
         selector_ref=text.display(ref),
         selector_address=text.display(string),
         receiver=None,
-        candidates=method_candidates(text, output, selector),
+        candidates=[m.copy() for m in selectors[selector]],
     )
     return ObjCBindings(text, fixups, result["candidates"])
 
 
-def explain(path, address, arch=None, document=None, caller=None):
-    if document is None:
-        image, header = select_image(path, arch)
-    else:
-        path = document.getExecutableFilePath()
-        image, header = document_image(document)
-    if image["architecture"] not in ("arm64", "arm64e"):
-        raise ValueError("Select an arm64 or arm64e image")
-    with Path(path).open("rb") as file:
-        text = Text(file, image, header)
+class AnalysisContext:
+    """One checked slice for a bounded batch. Discard all caches on exit."""
+
+    def __init__(self, path, arch=None, document=None):
+        self.document = document
+        self.path = Path(document.getExecutableFilePath() if document is not None else path)
+        self.arch = arch
+
+    def stamp(self):
+        info = self.path.stat()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def __enter__(self):
+        self.original = self.stamp()
+        if self.document is None:
+            self.image, self.header = select_image(self.path, self.arch)
+        else:
+            self.image, self.header = document_image(self.document)
+        if self.image["architecture"] not in ("arm64", "arm64e"):
+            raise ValueError("Select an arm64 or arm64e image")
+        self.file = self.path.open("rb")
+        try:
+            self.text = Text(self.file, self.image, self.header)
+            self.text.document = self.document
+            self.verify()
+            return self
+        except BaseException:
+            self.file.close()
+            raise
+
+    def __exit__(self, *exc):
+        self.file.close()
+        if exc[0] is None:
+            self.verify()
+
+    def verify(self):
+        if self.stamp() != self.original:
+            raise ValueError("Original image changed during analysis. Reopen the file.")
+        if self.document is not None:
+            base = int(self.image["image_base"], 16)
+            segment = self.document.getSegmentAtAddress(base)
+            if (
+                self.path != Path(self.document.getExecutableFilePath())
+                or not segment
+                or segment.readBytes(base, len(self.header)) != self.header
+            ):
+                raise ValueError("Document mapping changed during analysis")
+
+    def flow(self):
+        self.verify()
+        return Flow(self.text, self.header, self.document)
+
+    def transfer(self, address):
+        self.verify()
+        text = self.text
+        pc = address - text.slide
+        section = text.location(pc)[0]
+        if pc % 4 or section not in STUB_SECTIONS | {"__text"}:
+            raise ValueError("Expected an aligned instruction in code or stubs")
+        data = text.read(pc, 4)
+        word = int.from_bytes(data, "little")
+        kind, op, dest = "unknown", None, None
+        if section in STUB_SECTIONS:
+            op = {0xD61F0200: "br", 0xD71F0A11: "braa"}.get(word)
+            if op:
+                kind = "stub"
+        elif word >> 26 in (5, 37):
+            target = branch_target(pc, word)
+            dest = text.display(target)
+            if word >> 26 == 37:
+                kind, op = "call", "bl"
+            else:
+                kind, op = "branch", "b"
+                try:
+                    flow = self.flow()
+                    if text.location(target)[0] in STUB_SECTIONS or (
+                        flow.entry(target) == target and flow.entry(pc) != target
+                    ):
+                        kind = "tail"
+                except TraceLimit:
+                    pass
+        elif indirect_call(word):
+            kind, op = "call", indirect_call(word)
+        elif len(branch_edges(pc, word)) == 2:
+            kind, op = "branch", branch_mnemonic(word)
+            dest = text.display(branch_edges(pc, word)[1])
+        return {"kind": kind, "mnemonic": op, "target": dest, "bytes": data.hex()}
+
+    def explain_tail(self, address):
+        transfer = self.transfer(address)
+        if transfer["kind"] != "tail":
+            raise ValueError("Expected a cross-function branch")
+        report = {"warnings": [], "target": transfer["target"]}
+        target = int(transfer["target"], 16) - self.text.slide
+        section = self.text.location(target)[0]
+        if section in STUB_SECTIONS:
+            try:
+                explain_stub(self.path, self.text, target, section, report)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                report["warnings"].append(f"Tail stub analysis incomplete: {error}")
+        return report
+
+    def explain(self, address, caller=None):
+        self.verify()
+        path, image, header = self.path, self.image, self.header
+        text, document = self.text, self.document
         site = address - text.slide
         section, file_offset, _ = text.location(site)
         if site % 4 or section != "__text":
@@ -1260,7 +1566,7 @@ def explain(path, address, arch=None, document=None, caller=None):
             "tool": "hopper_explain_call.py",
             "version": VERSION,
             "schema_version": SCHEMA_VERSION,
-            "image": image,
+            "image": image.copy(),
             "analysis_state": "offline",
             "call_site": hex(address),
             "offset": hex(address - int(image["image_base"], 16)),
@@ -1294,7 +1600,13 @@ def explain(path, address, arch=None, document=None, caller=None):
             elif document is not None:
                 result["target_name"] = document.getNameAtAddress(target + text.slide)
         add_flow(result, text, header, site, word, document, bindings, caller)
-    return result
+
+        return result
+
+
+def explain(path, address, arch=None, document=None, caller=None):
+    with AnalysisContext(path, arch, document) as context:
+        return context.explain(address, caller)
 
 
 def hopper_context(segment, address):
@@ -1412,25 +1724,39 @@ def call_dialog(report):
     return dialog_text("\n".join(lines))
 
 
+# End shared call engine.
+
+
 def run_in_hopper():
     document = Document.getCurrentDocument()
     if document is None:
         raise ValueError("Open a Mach-O document first")
     path = Path(document.getExecutableFilePath())
-    report = explain(path, document.getCurrentAddress(), document=document)
-    message = describe(report)
-    steps = flow_steps(report["flow"])
-    document.log("\n".join([message, *show_steps(steps)]))
-    buttons = ["Close", "Save report…"]
-    if report["target"] and not report["warnings"] and report["analysis_state"] == "ready":
-        buttons.append("Save comment proposal…")
-    if report.get("candidates"):
-        buttons.append("Go to method…")
-    if steps:
-        buttons.append("Go to evidence…")
-    choice = Document.message(call_dialog(report), buttons)
-    if choice is None or not 0 < choice < len(buttons):
-        return
+    address = document.getCurrentAddress()
+    caller = None
+    with AnalysisContext(path, document=document) as ctx:
+        while True:
+            report = ctx.explain(address, caller)
+            message = describe(report)
+            steps = flow_steps(report["flow"])
+            document.log("\n".join([message, *show_steps(steps)]))
+            buttons = ["Close", "Save report…"]
+            if report["target"] and not report["warnings"] and report["analysis_state"] == "ready":
+                buttons.append("Save comment proposal…")
+            if report.get("candidates"):
+                buttons.append("Go to method…")
+            if steps:
+                buttons.append("Go to evidence…")
+            if len(report["flow"].get("callers", [])) != 1 or caller is not None:
+                buttons.append("Choose caller…")
+            choice = Document.message(call_dialog(report), buttons)
+            if choice is None or not 0 < choice < len(buttons):
+                return
+            if buttons[choice] != "Choose caller…":
+                break
+            caller = choose_caller(document)
+            if caller is None:
+                return
     if buttons[choice] == "Go to evidence…":
         go_to_step(document, steps)
     elif buttons[choice] == "Go to method…":
@@ -1442,10 +1768,15 @@ def run_in_hopper():
             raise ValueError("Choose a method number from the report")
         document.setCurrentAddress(int(report["candidates"][index]["entry"], 16))
     else:
-        output = Document.askFile("Save JSON", str(path.parent), True)
+        output = Document.askFile(
+            "Save report (.json or .md)" if choice == 1 else "Save JSON", str(path.parent), True
+        )
         if output:
             check_outputs(path, document.getDatabaseFilePath(), output)
-            write_json(output, report if choice == 1 else proposal(report))
+            if choice == 1 and Path(output).suffix.lower() in (".md", ".markdown"):
+                save_markdown(output, "Explain This Call", message, steps)
+            else:
+                write_json(output, report if choice == 1 else proposal(report))
 
 
 def main():
@@ -1459,13 +1790,18 @@ def main():
         help="Direct BL into the selected function",
     )
     parser.add_argument("--out-json", type=Path)
+    parser.add_argument("--out-md", type=Path)
     parser.add_argument("--annotations", type=Path, help="Save a comment proposal for review")
     args = parser.parse_args()
     try:
-        check_outputs(args.binary, args.out_json, args.annotations)
+        check_outputs(args.binary, args.out_json, args.annotations, args.out_md)
         report = explain(args.binary, args.address, args.arch, caller=args.caller)
         if args.out_json:
             write_json(args.out_json, report)
+        if args.out_md:
+            save_markdown(
+                args.out_md, "Explain This Call", describe(report), flow_steps(report["flow"])
+            )
         if args.annotations:
             write_json(args.annotations, proposal(report))
     except (ValueError, OSError) as error:

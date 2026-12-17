@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = {
+    "hopper_explain_function.py": "Explain This Function.py",
+    "hopper_explain_branch.py": "Explain This Branch.py",
     "hopper_explain_call.py": "Explain This Call.py",
     "hopper_explain_value.py": "Explain This Value.py",
     "hopper_apply_annotations.py": "Apply Annotations.py",
@@ -36,7 +38,7 @@ def install(directory, *, check=False, upgrade=False):
             print(f"Missing    {dest}")
         changes[dest] = data
     if not changes:
-        print("All six installed scripts match this checkout.")
+        print("All eight installed scripts match this checkout.")
         return True
     if check:
         return False

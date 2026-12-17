@@ -31,7 +31,7 @@ class InstallationTests(unittest.TestCase):
         self.run_tool("--check", ok=False)
         self.assertFalse(self.folder.exists())
         self.run_tool()
-        self.assertEqual(len(list(self.folder.glob("*.py"))), 6)
+        self.assertEqual(len(list(self.folder.glob("*.py"))), 8)
         self.run_tool("--check")
         installed = self.folder / "Explain This Value.py"
         original = installed.read_bytes()

@@ -15,6 +15,8 @@ from _hopper_utils import (
     single_line,
     write_text,
 )
+from _semantic_graph import call_sites, enrich_views, verify_image
+from hopper_explain_call import check_outputs
 from hopper_export_callgraph import write_json
 from hopper_export_rust_analysis import demangle_symbols
 
@@ -40,6 +42,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("metadata_json", help="Path to *.hopper_export.json")
     parser.add_argument("callgraph_json", help="Path to *.callgraph.json")
+    parser.add_argument("--binary", help="Verify and analyze sites in this arm64/arm64e Mach-O")
     parser.add_argument("--out-json", default="enriched_analysis.json")
     parser.add_argument("--out-md", default="architecture_summary.md")
     return parser.parse_args()
@@ -75,16 +78,7 @@ def aligned_graph(metadata, graph):
         return graph
     if not isinstance(first, dict) or not isinstance(second, dict):
         raise TypeError("Cannot combine identified and unidentified images")
-    for key in (
-        "uuid",
-        "cpu_type",
-        "cpu_subtype",
-        "architecture",
-        "sha256",
-        "preferred_base",
-    ):
-        if first.get(key) is None or first[key] != second.get(key):
-            raise ValueError(f"Different Mach-O images ({key})")
+    verify_image(first, second)
     delta = int(first.get("image_base", ""), 16) - int(second.get("image_base", ""), 16)
     if not delta:
         return graph
@@ -102,38 +96,6 @@ def aligned_graph(metadata, graph):
         ],
         "edges": [shifted(e, ("source", "target", "call_site")) for e in graph.get("edges", [])],
     }
-
-
-def call_sites(edges):
-    """Hopper can return the stub and multiple Objective-C methods for one instruction."""
-    groups = {}
-    for index, edge in enumerate(edges):
-        site = identifier(edge, "call_site")
-        key = (identifier(edge, "source"), site) if site else index
-        groups.setdefault(key, []).append(edge)
-    for group in groups.values():
-        direct = [
-            e for e in group if e.get("call_type") == 2 or e.get("call_type_name") == "direct"
-        ]
-        if (
-            len(group) == 1
-            and group[0].get("call_type") != 3
-            and group[0].get("call_type_name") != "objc"
-        ):
-            yield group[0]
-            continue
-        if len(direct) == 1:
-            call = direct[0].copy()
-        else:
-            call = {
-                **group[0],
-                "target": None,
-                "call_type": 1,
-                "call_type_name": "unknown",
-            }
-            call.pop("target_name", None)
-        call["references"] = group
-        yield call
 
 
 def normalize(
@@ -280,7 +242,7 @@ def render_summary(functions: list[dict[str, Any]], edges: list[dict[str, Any]])
     return "".join(lines)
 
 
-def enrich(metadata, graph):
+def enrich(metadata, graph, binary=None):
     functions, calls = normalize(metadata, graph)
     result = {
         key: metadata[key]
@@ -309,15 +271,20 @@ def enrich(metadata, graph):
     )
     if not result.get("image"):
         result["warnings"].append("Unverified address-only join. No image identity available.")
+    enrich_views(result, binary)
     return result
 
 
 def main() -> int:
     args = parse_args()
     try:
+        check_outputs(
+            args.metadata_json, args.callgraph_json, args.binary, args.out_json, args.out_md
+        )
         payload = enrich(
             load_json(args.metadata_json, "procedures"),
             load_json(args.callgraph_json, "nodes", "edges"),
+            binary=args.binary,
         )
         write_json(args.out_json, payload)
         write_text(args.out_md, render_summary(payload["functions"], payload["calls"]))
