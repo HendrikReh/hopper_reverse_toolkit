@@ -2,7 +2,7 @@
 
 How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.7.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
 
-**Already installed?** Open [`examples/PreviewUniversal`](../examples/PreviewUniversal) in Hopper, select **arm64e**, wait for **Background analysis ended**, then choose **Navigate → Go To Address or Symbol…**. Enter `0x100001090`. Click the `bl` line and choose **Scripts → Explain This Call**. Look for `Sends renderPage:` and two matching methods. On **arm64**, use `0x100000fb8`. [Read the result](#explain-this-call) or start the full walkthrough below.
+**Already installed?** Open [`examples/PreviewUniversal`](../examples/PreviewUniversal) in Hopper, select **AArch64e** in the FAT archive picker, click **Next** and confirm the Mach-O settings. Wait for **Background analysis ended** in the log, then choose **Navigate → Go To Address or Symbol…**. Enter `0x100001090`. Click the `bl` line and choose **Scripts → Explain This Call**. Look for `Sends renderPage:` and two matching methods. On **arm64**, use `0x100000fb8`. [Read the result](#explain-this-call) or start the full walkthrough below.
 
 | Part | What you will do |
 |---|---|
@@ -13,7 +13,7 @@ How can the same call site reach two different page renderers? Use Hopper to fol
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-Tested with Hopper Disassembler **6.6.3 on macOS**. Other builds can label controls differently. The file is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The screenshots show **Hopper Disassembler 6.6.3 on macOS**. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
 
 ## Install the Scripts menu
 
@@ -30,7 +30,9 @@ cp -n hopper_export_rust_analysis.py "$scripts/Export Rust Analysis.py"
 cmp hopper_explain_call.py "$scripts/Explain This Call.py"
 ```
 
-**After copying**, open Hopper and choose **Scripts → Reload Script Folder Content**. Reopen **Scripts** and look for the five names above. Each is a command you can click directly.
+**After copying**, open Hopper and choose **Scripts → Reload Script Folder Content**. Reopen **Scripts** and look for the five names above. Choose **Explain This Call** directly from this list once you have selected a call.
+
+![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, Explain This Call and all three exporters](assets/preview-universal/scripts-menu.png)
 
 **Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy and rename the same five files there. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
@@ -41,6 +43,20 @@ Keep the remaining Python files together in the checkout for Terminal use. No pa
 **Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
 ## Open the sample
+
+### Choose an architecture
+
+Open [`PreviewUniversal`](../examples/PreviewUniversal) with **File → Open…**. In the **FAT archive** picker, choose **AArch64e** for the main example or **AArch64** for the comparison. Click **Next**. The toolkit calls these slices `arm64e` and `arm64`.
+
+![Hopper FAT archive chooser with AArch64e selected below AArch64](assets/preview-universal/choose-architecture.png)
+
+Keep **Start automatic analysis**, **Parse Objective-C sections** and **Parse Swift sections** enabled in the Mach-O loader. Click **OK**. Both slices use the **Mach-O AArch64** loader.
+
+![Mach-O AArch64 loader with automatic analysis, Objective-C, Swift, exceptions and lazy binding resolution checked](assets/preview-universal/mach-o-options.png)
+
+For a quick first report, [jump to the call](#select-the-call) in this document. For the full walkthrough, use the separate copies below so you can keep both sets of exports. Opening a thin copy skips the FAT archive picker.
+
+### Prepare separate copies
 
 For the full walkthrough, use Terminal in the repository root. Use the same tab throughout so `$lab` keeps its value. Use Python 3.10 or later for the command-line tools. Apple Command Line Tools supply `lipo`, `dyld_info` for import bindings and Objective-C methods, and `swift-demangle` for readable Swift names. If the Apple tools are missing, install them with `xcode-select --install`.
 
@@ -61,8 +77,10 @@ done
 A universal file is convenient for trying a single call. The exporters write beside the **executable** and reuse the same names on each run. These two thin copies keep the outputs separate and the checkout clean.
 
 1. Choose **File → Open…**, press **⇧⌘G**, paste the printed path ending in `/arm64e/Preview` and open it as Mach-O AArch64. Use the path Terminal printed, including the expanded lab directory. Keep the default load address.
-2. Watch the log. Hopper creates procedures, disassembles code and analyzes data flow. Wait for **Background analysis ended**. Save the analysis with **File → Save As…** as `arm64e/Preview.hop` if your license allows it. The [demo has time, saving, export and debugger limits](https://www.hopperapp.com/download).
+2. If the log is hidden, choose **Window → Toggle Log Panel**. Hopper creates procedures, disassembles code and analyzes data flow. Wait for **Background analysis ended**. Save the analysis with **File → Save As…** as `arm64e/Preview.hop` if your license allows it. The [demo has time, saving, export and debugger limits](https://www.hopperapp.com/download).
 3. Repeat with `/arm64/Preview` in its own folder. Start each exercise in the **arm64e** document unless indicated. Keep both original files in place. Leave names, annotations and bytes unchanged until you have exported the initial state.
+
+![Hopper log showing passes 7 to 11, Last pass done and Background analysis ended in 7ms](assets/preview-universal/analysis-complete.png)
 
 ### Address card
 
@@ -87,16 +105,54 @@ All addresses below use the original base `0x100000000` and the checked-in build
 
 Use these exercises to get oriented. [Hopper's illustrated tutorial](https://www.hopperapp.com/tutorial.html) shows the panels, navigation and display modes.
 
-1. **Find your bearings.** In the left sidebar, filter the symbols for `main`. Double-click `_main` and switch to assembly in the toolbar. Compare the address with the card. Use **Navigate → Show Segment List…** and **Show Section List…**. `__TEXT,__text` holds the program code, `__TEXT,__objc_stubs` holds dispatch helpers and `__DATA,__objc_selrefs` holds pointers to selector names. The import slot lives in `__DATA_CONST`. Use **Previous Section** and **Next Section** to explore the layout.
-2. **Follow a string.** Switch the sidebar to strings, filter for `renderPage` and select `renderPage:`. The colon is part of the Objective-C name. Use **Navigate → References To Highlighted Word…** or the inspector to follow the incoming reference via `0x100008148`. On arm64e, the stub loads that selector at `0x1000013c4`. Use **References From Highlighted Word…**, **Previous XREF** and **Next XREF** to trace the opposite direction and cycle through uses. If Hopper hasn't created a reference, jump to the listed address directly.
-3. **Follow code.** With **Navigate → Go To Address or Symbol…**, enter `0x100000f14`. Follow the `bl` operand by double-clicking its address. Use **Go To Top of Procedure** and **Show Places Calling This Procedure…** at the destination. Return with **Go Back**. Use **Find → Find…** to search the listing and the sidebar filter to search named locations. The **Navigate → Command Palette** can locate commands by name.
-4. **Check the bytes.** Jump to `0x100001090`. Use **Edit → Copy Current Address**. Select the four instruction bytes in Hex and try **Edit → Copy Hex String of Selected Bytes**. Expect `cc000094`. In the thin file **Navigate → Go To File Offset…** with `0x1090` leads to those bytes. Return to assembly and click the instruction itself.
+### Find the entry point
+
+Choose **Window → Toggle Symbols Panel** if the sidebar is hidden. In the **@** tab, filter for `main`. Double-click `_main` and switch to assembly in the toolbar. Compare the address with the card. Use **Navigate → Show Segment List…** and **Show Section List…**. `__TEXT,__text` holds the program code, `__TEXT,__objc_stubs` holds dispatch helpers and `__DATA,__objc_selrefs` holds pointers to selector names. The import slot lives in `__DATA_CONST`. Use **Previous Section** and **Next Section** to explore the layout.
+
+![Hopper symbol search for main with _main at 0x100000e78 selected at the start of the __text section](assets/preview-universal/main-symbol.png)
+
+### Follow a string
+
+Switch to the quotation-mark tab in the sidebar. Filter for `renderPage` and double-click `renderPage:`. The colon is part of the Objective-C name. The other two matches are strings printed by the Swift implementations.
+
+![Three renderPage matches in Strings with renderPage: highlighted in __objc_methname at 0x1000014d1](assets/preview-universal/selector-string.png)
+
+Use **Navigate → References To Highlighted Word…** or the inspector to follow the incoming reference via `0x100008148`. On arm64e, the stub loads that selector at `0x1000013c4`. Use **References From Highlighted Word…**, **Previous XREF** and **Next XREF** to trace the opposite direction and cycle through uses. If Hopper hasn't created a reference, jump to the listed address directly.
+
+### Follow the caller
+
+With **Navigate → Go To Address or Symbol…**, enter `0x100000f14`. Follow the `bl` operand by double-clicking its address. Use **Go To Top of Procedure** and **Show Places Calling This Procedure…** at the destination. Return with **Go Back**. Use **Find → Find…** to search the listing and the sidebar filter to search named locations. The **Navigate → Command Palette** can locate commands by name.
+
+Look one row above the selected `bl`. The caller loads page 3 into `w1` before calling `sub_100001080`.
+
+![mov w1, #0x3 followed by the selected bl to sub_100001080 at 0x100000f14](assets/preview-universal/call-from-main.png)
+
+### Select the call
+
+Choose **Navigate → Go To Address or Symbol…** again. Select **Address**, enter `0x100001090` for arm64e or `0x100000fb8` for arm64, then click **Go**.
+
+![Hopper Goto dialog with Address selected and 0x100001090 entered](assets/preview-universal/go-to-call.png)
+
+Use **Edit → Copy Current Address**. Choose **Window → Show Hexadecimal Editor**, select the four instruction bytes and try **Edit → Copy Hex String of Selected Bytes**. On arm64e expect `cc000094`. In the thin arm64e file, **Navigate → Go To File Offset…** with `0x1090` leads to those bytes. The selection begins at the first byte on row `1090`.
+
+![Hopper Hex view with CC 00 00 94 selected on row 1090 of the arm64e slice](assets/preview-universal/instruction-bytes.png)
+
+Return to assembly. Select the `bl` between `mov x2, x1` and `add x0, x0, #0x1`. Hopper labels the destination `auth_sel_renderPage:` on arm64e. Click the image to see the full window.
+
+[![The selected bl at 0x100001090 in sub_100001080, with the argument move above it and addition below](assets/preview-universal/selected-call.png)](assets/preview-universal/assembly-window.png)
 
 The **virtual address** is what the CPU sees at this mapping. The **image offset** is the address minus the mapped header. The **file offset** counts from the beginning of the file. Here the code sits in a segment with file offset zero. In the universal file the arm64e slice starts at `0x14000`, so its call occupies `0x14000 + 0x1090 = 0x15090`. Other segments can have different mappings.
 
 ## Explain This Call
 
-Run **Scripts → Explain This Call** on the highlighted `bl`. No export or AI service is required. This is the arm64e result from the unedited sample.
+[Select the call](#select-the-call) · [Save the evidence](#keep-the-evidence) · [Visit a method](#visit-a-candidate-method) · [Compare slices](#compare-the-two-slices) · [Apply the comment](#review-the-call-comment)
+
+Run **Scripts → Explain This Call** on the highlighted `bl`. No export or AI service is required. Check the architecture and address on the first line. The report identifies the selector and leaves the runtime receiver unknown.
+
+![Explain This Call on arm64e with the direct target, authenticated import, renderPage: selector, two candidate methods and four action buttons](assets/preview-universal/arm64e-report.png)
+
+<details>
+<summary>Read the arm64e report as text</summary>
 
 ```text
 arm64e  0x100001090  bl
@@ -110,7 +166,13 @@ Matching methods in this image (2)
   2. -[Preview.PosterRenderer renderPage:]  0x1000010d4 → 0x100001230
 ```
 
-The instruction has one fixed destination. That destination loads a selector into `x1` and transfers control to the Objective-C runtime. The receiver in `x0` determines which implementation runs. The dashed edges below mark possibilities. Each method entry adapts the arguments and branches to its Swift implementation.
+</details>
+
+To check the direct target, close the report and jump to `0x1000013c0`. The final `braa x16, x17` is the branch shown in the report. Use **Navigate → Go Back** to return to the original `bl` before running the script again.
+
+![Stub auth_sel_renderPage: loading x1 and branching through braa x16, x17 at 0x1000013d4](assets/preview-universal/selector-stub.png)
+
+The `bl` has one fixed destination. That stub loads a selector into `x1` and transfers control to the Objective-C runtime. The receiver in `x0` determines which implementation runs. The dashed edges below mark possibilities. Each method entry adapts the arguments and branches to its Swift implementation.
 
 ```mermaid
 flowchart LR
@@ -125,28 +187,87 @@ flowchart LR
 
 ### Keep the evidence
 
-Each dialog performs one action. Run the command again at the same call site for the next action. Use the appropriate slice directory for every save.
+Each dialog performs one action. Run the command again on the same `bl` to take the next action. **Close** leaves the full report in Hopper's log. For each save, check **Where** and select the correct slice folder. Hopper may initially show its parent directory.
 
-| Button | Exercise |
-|---|---|
-| **Close** | Read the full report in Hopper's log. The dialog can abbreviate long reports. |
-| **Save report…** | Save `call.json`. Find `hopper.caller`, `hopper.block`, `hopper.call_references`, `stub`, `import`, `selector` and `candidates`. `receiver` is `null`. |
-| **Save comment proposal…** | Save `proposal.json` separately. Open it in a text editor. It proposes `Sends renderPage:` and leaves the document untouched. |
-| **Go to method…** | Enter the number beside PosterRenderer, here `2`. At `0x1000010d4`, follow the `b` operand to `0x100001230`. Repeat from the original call for ThumbnailRenderer. |
+**Save report…** writes `call.json`. Find `hopper.caller`, `hopper.block`, `hopper.call_references`, `stub`, `import`, `selector` and `candidates`. The `receiver` field is `null`.
+
+![Hopper Save JSON dialog with call.json as the filename and arm64e as the destination](assets/preview-universal/save-report.png)
+
+**Save comment proposal…** writes a separate `proposal.json`. Open it in a text editor. It proposes `Sends renderPage:` and leaves the document untouched. Keep this file for [Apply Annotations](#apply-annotations).
+
+![Hopper Save JSON dialog with proposal.json in the same arm64e folder](assets/preview-universal/save-proposal.png)
+
+### Visit a candidate method
+
+Choose **Go to method…** and enter the number beside PosterRenderer in the report, here `2`. Click **OK**.
+
+![Hopper asks for the method number from the report with 2 entered](assets/preview-universal/method-number.png)
+
+Hopper selects the method entry at `0x1000010d4`. Look one instruction down. Double-click `sub_100001230` on the `b` line to reach the Swift implementation. Return to the original call and try method 1. Its branch leads to `0x100001198`.
+
+![ThumbnailRenderer and PosterRenderer entries each move x2 to x0, then branch to different Swift bodies](assets/preview-universal/method-entries.png)
+
+### Compare the two slices
 
 Repeat on **arm64** at `0x100000fb8` and save the two JSON files in `arm64/`. The import slot is `0x100004068` in both slices. On arm64e the stub ends at `0x1000013d4` with `braa x16, x17` through an authenticated binding in `__auth_got`. On arm64 it ends at `0x1000012b0` with `br x16` through a regular binding in `__got`. Both resolve to `libobjc / _objc_msgSend`. Compare the arm64e helper's `pacibsp` and `retab` with the arm64 prologue and return.
 
-**Try two more calls on arm64e.** Return to the arm64e copy. Explain `0x100000f14` for a direct, in-image call to the helper. Explain `0x100001214` for an imported Swift print call. Register calls such as `blr` can have an unresolved destination. The [call reader](hopper_explain_call.md#scope-and-evidence) records that uncertainty. An ordinary `b` tail branch and a stub's final `braa` transfer control without making another linked call.
+![Explain This Call on arm64 at 0x100000fb8 with br x16, a regular bind and both renderer candidates](assets/preview-universal/arm64-report.png)
+
+### Try two more calls on arm64e
+
+Return to the arm64e copy. Explain `0x100000f14`. This direct call stays in the image. Its report ends at the helper.
+
+![Explain This Call identifies _main calling sub_100001080 directly](assets/preview-universal/local-call.png)
+
+Explain `0x100001214` in the thumbnail body. The report follows an authenticated stub to `Swift.print` in `libswiftCore`. Only calls with matching Objective-C methods offer **Go to method…**.
+
+![Hopper resolves the authenticated Swift.print import, including its demangled signature](assets/preview-universal/swift-print.png)
+
+Register calls such as `blr` can have an unresolved destination. The [call reader](hopper_explain_call.md#scope-and-evidence) records that uncertainty. An ordinary `b` tail branch and a stub's final `braa` transfer control without making another linked call.
 
 ## Follow the decision
 
 Return to **arm64e**. The report lists both candidates. Work backwards to find the program input that selects one.
 
-1. **Graph the caller.** Open `_main` in the Control Flow Graph view. The four basic blocks in this build form a fork and a join. Follow the arrows at `0x100000eb8`. The `tbz` instruction jumps to `0x100000ec4` when bit zero of `w20` is clear. Otherwise execution falls through to `0x100000ebc`. The paths obtain different classes and meet at `0x100000ec8` for allocation. Follow each class reference and look for the renderer names. Group the two choice blocks if useful, then expand them again to compare their calls.
-2. **Recover the switch.** Above the test, `0x100000e88` reads the process arguments. The helper called at `0x100000ea8` checks for a value. A search for `--poster` in Strings can miss it. At `0x100000e90` through `0x100000e9c`, `mov` and `movk` build `0x726574736f702d2d` in `x0`. Read the bytes from least significant to most significant. `2d 2d 70 6f 73 74 65 72` spells `--poster`. With bit zero set, the program selects PosterRenderer. With it clear, the program selects ThumbnailRenderer.
-3. **Track the page number.** At `0x100000f10` the program places `3` in `w1`. Follow the next call into the helper. At `0x10000108c` the helper moves the page from `x1` to `x2`, leaving `x1` available for the selector. Each method entry moves `x2` into `x0` for the Swift body. Follow the final `b` at each entry.
-4. **Read the result.** Find `lsl x0, x19, #6` at `0x100001220` and the shift by `9` at `0x1000012b8`. For page 3 these multiply by 64 and 512. After the message returns, `0x100001094` adds one. Predict both outputs before opening the source.
-5. **Compare Pseudo-Code.** Decompile `_main`, the helper and the two Swift bodies separately. Look for the conditional, the send, the two scales and the final addition. Names, inferred argument types and even the visibility of the Objective-C send can vary. Resolve disagreements by checking the operands and branch destinations in assembly.
+### Graph the caller
+
+Open `_main` in the Control Flow Graph view with **Window → Show Control Flow Graph**. The four basic blocks in this build form a fork and a join. The `tbz` instruction at `0x100000eb8` jumps to `0x100000ec4` when bit zero of `w20` is clear. Otherwise execution falls through to `0x100000ebc`. Follow each class reference and look for the renderer names.
+
+Follow the red path through `sub_1000010a0` or the green path through `sub_100001008`. Both converge at `loc_100000ec8`. Click the graph for the wider view.
+
+[![Hopper control flow graph of the test in _main, the two class choices and their shared allocation block](assets/preview-universal/renderer-branch.png)](assets/preview-universal/graph-window.png)
+
+### Recover the switch
+
+Above the test, `0x100000e88` reads the process arguments. The helper called at `0x100000ea8` checks for a value. A search for `--poster` in Strings can miss it. At `0x100000e90` through `0x100000e9c`, `mov` and `movk` build `0x726574736f702d2d` in `x0`. Read the bytes from least significant to most significant. `2d 2d 70 6f 73 74 65 72` spells `--poster`. With bit zero set, the program selects PosterRenderer. With it clear, the program selects ThumbnailRenderer.
+
+![Assembly showing the four immediate values used for --poster before the tbz instruction](assets/preview-universal/poster-option.png)
+
+### Track the argument and result
+
+At `0x100000f10` the program places `3` in `w1`. Follow the next call into the helper. At `0x10000108c` the helper moves the page from `x1` to `x2`, leaving `x1` available for the selector. Each method entry moves `x2` into `x0` for the Swift body. Follow the final `b` at each entry.
+
+Find `lsl x0, x19, #6` at `0x100001220` and the shift by `9` at `0x1000012b8`. For page 3 these multiply by 64 and 512. After the message returns, `0x100001094` adds one. Predict both outputs before opening the source.
+
+| ThumbnailRenderer | PosterRenderer |
+|---|---|
+| ![Thumbnail implementation returning x19 shifted left by 6 at 0x100001220](assets/preview-universal/thumbnail-shift.png) | ![Poster implementation returning x19 shifted left by 9 at 0x1000012b8](assets/preview-universal/poster-shift.png) |
+
+### Compare Pseudo-Code
+
+Choose **Window → Show Pseudo Code of Procedure**. Decompile `_main`, the helper and the two Swift bodies separately. Look for the conditional, the send, the two scales and the final addition. Names, inferred argument types and even the visibility of the Objective-C send can vary. Resolve disagreements by checking the operands and branch destinations in assembly.
+
+In the helper, the message send and the addition occupy two adjacent lines.
+
+![Hopper pseudo-code for sub_100001080 sending renderPage: and adding 1 to the result](assets/preview-universal/helper-pseudocode.png)
+
+At `0x100001198`, find `ThumbnailRenderer.renderPage` and `arg0 << 0x6`.
+
+![Decompiled thumbnail body printing its name and returning the argument shifted by six](assets/preview-universal/thumbnail-pseudocode.png)
+
+At `0x100001230`, the printed name changes to `PosterRenderer.renderPage` and the shift becomes `0x9`.
+
+![Decompiled poster body printing its name and returning the argument shifted by nine](assets/preview-universal/poster-pseudocode.png)
 
 **Check the string references.** Both names may appear under the thumbnail function. Inspect `0x1000011e0` and `0x1000011e4`. The compiler forms an address at `0x100001620` and subtracts `0x20` as part of constructing a Swift string value. That intermediate arithmetic also reaches `0x100001600`, the address of the poster text. Check the actual method entry and shift before naming either function. A string reference alone is weak evidence here.
 
@@ -177,6 +298,10 @@ Wait for analysis to finish. Run all three menu commands once in **each** thin d
 | [Export Metadata](hopper_export_metadata.md) | `Preview.hopper_export.json` | Start at `document.entry_point`. Find the four blocks of `_main` under `procedures`, then inspect locals, tags, strings, references, imports and libraries. |
 | [Export Call Graph](hopper_export_callgraph.md) | `Preview.callgraph.json` | Find the helper in `nodes`. Filter `edges` by `call_site`. Each edge has a source, a possible target and a call type. |
 | [Export Rust Analysis](hopper_export_rust_analysis.md) | `Preview.analysis.json` | Compare `name_mangled`, `name_demangled`, `signature`, `crate` and `calls`. Expect `unknown` crate values on this Swift input. |
+
+Look for three **Export complete** lines in the log. The temporary directory name will differ. All three files should be in the same slice folder.
+
+![Log confirming Preview.hopper_export.json, Preview.callgraph.json and Preview.analysis.json in arm64e](assets/preview-universal/export-log.png)
 
 Each file should have `schema_version` 1, `analysis_state` of `ready` and an `image` with the matching UUID. Read any `warnings` before proceeding. The Rust exporter is a separate view. On a Rust build with symbols it can infer crates and use an optional `rustfilt` executable. This sample demonstrates the fallback. The next step uses the metadata and call graph.
 
@@ -284,10 +409,25 @@ Open a template and provide just the relevant excerpts from one slice. Add the q
 
 ### Review the call comment
 
-1. Save a copy of the arm64e **database** before editing if your edition supports it. Open `arm64e/proposal.json` as text. It has `schema_version` 1, an `image` and one `inline_comments` record. Its `offset` is `0x1090`, `expected_bytes` is `cc000094` and `expected_value` is `null` on a blank line.
-2. With the arm64e document active, choose **Scripts → Apply Annotations**. Select `proposal.json`. Read the log and choose **Cancel**. Check that the line at `0x100001090` remains blank.
-3. Run **Apply Annotations** again with that proposal. Confirm **Apply** after reviewing the address and text. Inspect `Sends renderPage:` beside the `bl`. Repeat with the same file. The log should say `No changes to apply.`
-4. Switch to arm64 and select the arm64e proposal. Expect an image mismatch before any writes. Switch back to arm64e. To test a conflict in a scratch document, manually put a different inline comment on that line, then preview the original proposal. The expected prior value no longer matches.
+Save a copy of the arm64e **database** before editing if your edition supports it. Open `arm64e/proposal.json` as text. It has `schema_version` 1, an `image` and one `inline_comments` record. Its `offset` is `0x1090`, `expected_bytes` is `cc000094` and `expected_value` is `null` on a blank line.
+
+With the arm64e document active, choose **Scripts → Apply Annotations**. Select `proposal.json`. Read the log and choose **Cancel**. Check that the proposed text has not been added at `0x100001090`. Hopper can already show a generated selector hint on that line.
+
+![Apply Annotations preview for the arm64e UUID, changing the inline comment from None to Sends renderPage: with Cancel and Apply buttons](assets/preview-universal/review-comment.png)
+
+Run **Apply Annotations** again with that proposal. Confirm **Apply** after reviewing the address and text. Inspect `Sends renderPage:` beside the `bl`.
+
+![Selected bl with the new inline comment Sends renderPage: before Hopper’s existing selector hint](assets/preview-universal/inline-comment.png)
+
+Repeat with the same file. Look for `No changes to apply.` in the log.
+
+![Hopper log reads No changes to apply.](assets/preview-universal/repeat-import.png)
+
+Switch to arm64 and select the arm64e proposal. Hopper should report an image mismatch before any writes. Click **Close**.
+
+![Hopper reports Image mismatch (uuid). No annotations applied.](assets/preview-universal/uuid-mismatch.png)
+
+Switch back to arm64e. To test a conflict in a scratch document, manually put a different inline comment on that line, then preview the original proposal. The expected prior value no longer matches.
 
 `call.json` is the evidence report. Only a proposal has the importer structure. The [importer](hopper_apply_annotations.md) checks the build UUID, CPU type and subtype, architecture, preferred base and slice hash. It uses offsets to relocate edits to the current mapping, then checks bytes and prior values. Keep the same document active during review. A failed setter can leave earlier changes in place, so read the log before retrying.
 
@@ -322,7 +462,13 @@ for kind, field, value in [
 PY
 ```
 
-Read `helper.json` first. The helper's offset should be `0x1080` and its bytes `7f2303d5`. The label and prefix comment use the exported prior values. This exercise assumes the other three marks are absent. Choose **Scripts → Apply Annotations**, select `helper.json` and review all five entries. After applying, filter symbols for `previewPage`, filter by the **Rendering** tag, inspect the color and prefix comment, then use **Navigate → Bookmarks** to visit **Page helper**. A second preview should be empty.
+Read `helper.json` first. The helper's offset should be `0x1080` and its bytes `7f2303d5`. The label and prefix comment use the exported prior values. This exercise assumes the other three marks are absent. Choose **Scripts → Apply Annotations**, select `helper.json` and review all five entries. The preview shows the color as a decimal integer. Here `4290502141` is the same value as `#FFBBDDFD`.
+
+![Preview of the five changes at 0x100001080 including previewPage, a prefix comment, Rendering tag, color and Page helper bookmark](assets/preview-universal/review-helper.png)
+
+After applying, filter symbols for `previewPage`, filter by the **Rendering** tag, inspect the color and prefix comment, then use **Navigate → Bookmarks** to visit **Page helper**. A second preview should be empty.
+
+![The renamed previewPage procedure with its prefix comment, blue marker and bookmark star at 0x100001080](assets/preview-universal/annotated-helper.png)
 
 If saving is available, save a new database version. Keep a copy of the baseline outputs, export again, then rerun enrichment. Check that `previewPage` now appears in the function list. The executable's bytes stay the same.
 
