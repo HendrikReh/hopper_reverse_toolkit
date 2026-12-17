@@ -8,7 +8,9 @@
         <span>{{ guide[1] }}
           {% unless group[0] == "Developer guides" or include.compact %}
             {% if guide[0] == "preview-universal" %}
-              <small>37 Hopper screenshots · {{ site.release }}</small>
+              <small>42 Hopper screenshots · {{ site.release }}</small>
+            {% elsif guide[0] == "dispatch-universal" %}
+              <small>Compare direct callers · {{ site.release }}</small>
             {% else %}
               <code>{{ guide[0] }}.py</code>
             {% endif %}

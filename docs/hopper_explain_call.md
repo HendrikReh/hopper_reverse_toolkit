@@ -2,6 +2,8 @@
 
 [Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Explain This Call with PreviewUniversal](preview-universal.md#explain-this-call)
 
+In v1.9, **Choose caller…** lets you scope a trace to a direct `bl` into the selected function. Supply the call site in Hopper’s address space. The call dialog offers this action when there is no unique direct caller. **Save report…** accepts a `.md` filename for Markdown. Use `--out-md` in Terminal. [Explain This Function](hopper_explain_function.md) connects inputs to possible results. [Explain This Branch](hopper_explain_branch.md) follows a conditional decision.
+
 Select a call instruction in a local arm64 or arm64e Mach-O document. Run **Scripts → Explain This Call**. The script works on its own. It reads the current selection and original file and requires no metadata export, network service or model.
 
 A report for the [Swift fixture](https://github.com/{{ site.repository }}/blob/{{ site.release }}/tests/fixtures/Preview.swift) shows a direct call to a linker stub, an import of `_objc_msgSend`, the selector `renderPage:` and two matching methods. A selector match is a candidate. The report leaves the actual receiver unknown. A second address beside a method indicates a recognized tail branch. The caller name can remain anonymous in a stripped build.

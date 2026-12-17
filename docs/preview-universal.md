@@ -14,13 +14,14 @@ Extract the archive and open its folder in Terminal. It contains the matching to
 | Part | What you will do |
 |---|---|
 | [Install](#install-the-scripts-menu) · [Open the sample](#open-the-sample) | Set up the menu and make separate workspaces for both slices |
+| [Explain This Function](#explain-this-function) · [Explain This Branch](#explain-this-branch) | Trace each possible return and follow the decision that selects a renderer |
 | [Explore Hopper](#explore-hopper) · [Explain This Call](#explain-this-call) | Read assembly, follow references, compare the two dispatch stubs and save evidence |
 | [Follow the decision](#follow-the-decision) · [Explain This Value](#trace-a-register-in-v18) · [Check the result](#check-the-result) | Recover a hidden argument, use the graph and decompiler, then compare predictions with the program |
 | [Export](#export-from-hopper) · [Analyze in Terminal](#analyze-in-terminal) · [Read the diagrams](#read-the-diagrams) | Turn Hopper data into JSON, Markdown, Mermaid, PlantUML and GraphML |
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-The screenshots show **Hopper Disassembler 6.6.3 on macOS** with the bundled PreviewUniversal sample. The menu, register traces and two main call reports show v1.8.0. Some earlier screenshots show v1.7.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions]({{ source }}/examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The screenshots show **Hopper Disassembler 6.6.3 on macOS** with the bundled PreviewUniversal sample. The menu and function, branch and return navigation dialogs show v1.9.0. Earlier captures show v1.7.0 and v1.8.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions]({{ source }}/examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
 
 ## Install the Scripts menu
 
@@ -30,10 +31,12 @@ In Terminal, open the repository root and run the installer. To check for missin
 python3 tools/install_hopper.py
 ```
 
-**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all six entries.
+**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all eight entries.
 
 | Menu item | Source file |
 |---|---|
+| Explain This Function | `hopper_explain_function.py` |
+| Explain This Branch | `hopper_explain_branch.py` |
 | Explain This Call | `hopper_explain_call.py` |
 | Explain This Value | `hopper_explain_value.py` |
 | Apply Annotations | `hopper_apply_annotations.py` |
@@ -41,11 +44,11 @@ python3 tools/install_hopper.py
 | Export Call Graph | `hopper_export_callgraph.py` |
 | Export Rust Analysis | `hopper_export_rust_analysis.py` |
 
-[![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, Explain This Call, Explain This Value and all three exporters](assets/preview-universal/scripts-menu.png){: width="282" height="251" loading="lazy" }](assets/preview-universal/scripts-menu.png)
+[![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, four explainers and all three exporters](assets/preview-universal/scripts-menu.png){: width="282" height="405" loading="lazy" }](assets/preview-universal/scripts-menu.png)
 
-**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the six files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
+**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the eight files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
-Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the six installed files out of the folder and reload.
+Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the eight installed files out of the folder and reload.
 
 **Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
@@ -150,6 +153,20 @@ Return to assembly. Select the `bl` between `mov x2, x1` and `add x0, x0, #0x1`.
 
 The **virtual address** is what the CPU sees at this mapping. The **image offset** is the address minus the mapped header. The **file offset** counts from the beginning of the file. Here the code sits in a segment with file offset zero. In the universal file the arm64e slice starts at `0x14000`, so its call occupies `0x14000 + 0x1090 = 0x15090`. Other segments can have different mappings.
 
+## Explain This Function
+
+Keep the arm64e call at `0x100001090` selected and choose **Scripts → Explain This Function**. The report starts at `0x100001080`. The caller passes `3` in `x1` and the helper moves it into `x2` before sending `renderPage:`. The two method bodies shift by six and nine bits. The helper adds one. These calculations are conditional on the method chosen at runtime.
+
+[![Hopper shows the arm64e function with both possible calculations, 193 and 1537](assets/preview-universal/function-arm64e.png){: width="678" height="176" loading="lazy" }](assets/preview-universal/function-arm64e.png)
+
+Choose **Save report…**. Save `function.md` for a readable trace or `function.json` for structured evidence. Reopen the command and use **Go to evidence…** with the number beside a candidate body in the log. Follow its shift and return. **Save proposal…** prepares a separate label and comment to review. Leave the database unchanged for the later annotation exercise.
+
+Switch to the arm64 copy and run the same command at `0x100000fb8`. The entry and caller have moved, while the two calculations agree.
+
+[![Hopper shows the arm64 function starting at 0x100000fac with both return candidates](assets/preview-universal/function-arm64.png){: width="678" height="176" loading="lazy" }](assets/preview-universal/function-arm64.png)
+
+Return to arm64e at `0x100001090`. See the [function reference](hopper_explain_function.md) for trace limits and [DispatchUniversal](dispatch-universal.md) for an example with conflicting callers.
+
 ## Explain This Call
 
 [Select the call](#select-the-call) · [Save the evidence](#keep-the-evidence) · [Visit a method](#visit-a-candidate-method) · [Compare slices](#compare-the-two-slices) · [Apply the comment](#review-the-call-comment)
@@ -245,6 +262,22 @@ Register calls such as `blr` can have an unresolved destination. The [call reade
 ## Follow the decision
 
 Return to **arm64e**. The report lists both candidates. Work backwards to find the program input that selects one.
+
+### Explain This Branch
+
+Go to `0x100000eb8` in the arm64e document and choose **Scripts → Explain This Branch**. The bit test checks bit zero of `w20`. The text `--poster` reached a helper. Read both alternatives before assigning meaning to its result.
+
+[![Hopper follows the arm64e tbz to the ThumbnailRenderer and PosterRenderer allocations](assets/preview-universal/branch-arm64e.png){: width="544" height="144" loading="lazy" }](assets/preview-universal/branch-arm64e.png)
+
+Choose **Go to evidence…** and enter `1`. The first destination is `0x100000ec4`. Choose **Return to origin** to go back to the branch, or **Stay here** to inspect the allocation.
+
+[![Hopper offers Stay here and Return to origin at the taken destination](assets/preview-universal/return-origin.png){: width="500" height="64" loading="lazy" }](assets/preview-universal/return-origin.png)
+
+Repeat on arm64 at `0x100000e14`. The targets are now `0x100000e20` and `0x100000e18`.
+
+[![Hopper shows both arm64 branch outcomes and the possible helper input](assets/preview-universal/branch-arm64.png){: width="544" height="144" loading="lazy" }](assets/preview-universal/branch-arm64.png)
+
+Return to the arm64e document for the graph. The [branch reference](hopper_explain_branch.md) covers comparison flags and conditional selects.
 
 ### Graph the caller
 
@@ -363,9 +396,14 @@ Run this block after both folders contain the two required exports. Keep the hel
 for arch in arm64e arm64; do
   d="$lab/$arch"
   python3 enrich_hopper_exports.py "$d/Preview.hopper_export.json" "$d/Preview.callgraph.json" \
-    --out-json "$d/enriched.json" --out-md "$d/summary.md"
+    --binary "$d/Preview" --out-json "$d/enriched.json" --out-md "$d/summary.md"
   python3 generate_mermaid.py "$d/enriched.json" \
     --subsystems "$d/subsystems.mmd" --hotspots "$d/hotspots.mmd" --callflow "$d/callflow.mmd"
+  for view in physical logical; do
+    python3 generate_mermaid.py "$d/enriched.json" --view "$view" \
+      --subsystems "$d/subsystems.mmd" --hotspots "$d/hotspots.mmd" --callflow "$d/$view.mmd"
+    python3 export_graphml.py "$d/enriched.json" "$d/$view.graphml" --view "$view"
+  done
   python3 json_to_mermaid_architecture.py "$d/enriched.json" --out "$d/architecture.mmd"
   python3 generate_c4_architecture.py "$d/enriched.json" \
     --mermaid-out "$d/c4.mmd" --plantuml-out "$d/c4.puml"
@@ -407,6 +445,10 @@ PY
 In this arm64e export, `0x100001090` has a direct reference (type 2) to `0x1000013c0` and Objective-C references (type 3) to `0x1000010c8` and `0x1000010d4`. Look at `calls[].references` for all three. The helper's `out_degree` is one. An unresolved call can still contribute to the caller's outgoing count with a `null` target. On arm64 Hopper emitted just the direct edge here. Explain This Call can still find both methods from the Mach-O metadata. Analysis versions can change the raw counts.
 
 ## Read the diagrams
+
+Compare `physical.graphml` and `logical.graphml`. In the verified Hopper 6.6.3 exports each slice has 57 grouped physical sites. These comprise 32 linked calls in the main code, 12 cross-function branches and 13 transfers inside stubs. The logical graph folds the stub branches into their originating sites. Its 50 edges include six candidate methods and three unresolved alternatives across the three message sends. An edge count includes alternatives and cannot tell you how many calls ran.
+
+In `logical.mmd`, locate `renderPage:`. The dashed edges mark two possible implementations. Follow the same site in `enriched.json` under `logical_calls` to find the selector, class, method entry and forwarded address. Compare it with the original `calls` entry. Raw counts and procedure names can vary with Hopper’s analysis.
 
 Open a `.mmd` file in a Mermaid previewer or put its contents in a `mermaid` code fence in Markdown. Open `c4.puml` in PlantUML. To render locally with an installed Mermaid CLI, try `mmdc -i "$lab/arm64e/callflow.mmd" -o "$lab/arm64e/callflow.svg"`. You can inspect all the text outputs without a renderer.
 
@@ -555,7 +597,7 @@ On a compatible Mac with debugging enabled, open the **arm64** thin sample. Use 
   -l Mach-O -a -o -f -j 0x100001090 -e "$lab/arm64e/Preview"
 ```
 
-- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The five installed tools also work without opening the editor.
+- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The eight installed tools also work without opening the editor.
 - **MCP.** If using an MCP client, see **Help → Hopper Help** and [Hopper's FAQ](https://www.hopperapp.com/faq.html). For the standard macOS installation the local STDIO command is `/Applications/Hopper Disassembler.app/Contents/MacOS/HopperMCPServer` with an empty argument list. Inspect the client's data sharing and access settings first. Ask for a read-only summary of the branch at `0x100000eb8` and check the returned addresses yourself. The toolkit commands operate independently of MCP.
 - **Other inputs and extensions.** The executable loader, DYLD and DriverKit cache readers, additional binary loading and segment editing solve different layout problems. Preview already supplies a complete Mach-O mapping. Keep one image per document for Explain This Call. Other CPU modes, Thumb, raw data, Windows and ELF loaders require suitable inputs. For custom loader and CPU extensions see the [Hopper SDK](https://www.hopperapp.com/download).
 

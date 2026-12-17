@@ -1,5 +1,8 @@
 Inside Hopper:
   preview-universal: PreviewUniversal walkthrough
+  dispatch-universal: DispatchUniversal walkthrough
+  hopper_explain_function: Explain This Function
+  hopper_explain_branch: Explain This Branch
   hopper_explain_call: Explain This Call
   hopper_explain_value: Explain This Value
   hopper_export_metadata: Export metadata
