@@ -4,6 +4,8 @@
 
 To compare several callers and inspect Swift protocol metadata, continue with the [DispatchUniversal walkthrough](../docs/dispatch-universal.md) and its [source and address card](dispatch/README.md).
 
+To follow stored fields and compare results that share a condition, open [StateUniversal](StateUniversal). See the [illustrated walkthrough](../docs/state-universal.md) and [source, build and address card](state/README.md).
+
 ## Verify the example
 
 From the repository root on macOS, check the file before using the walkthrough's addresses.

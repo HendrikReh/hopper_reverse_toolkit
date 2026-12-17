@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -257,6 +257,7 @@ class Text:
         self.data_ranges = []
         self.data_sections = []
         self.dispatch_index = None
+        self.result_bodies = {}
         for kind, cmd in mach_commands(header):
             if kind == 0x19 and cmd[8:24].rstrip(b"\0") in (
                 b"__DATA_CONST",
@@ -328,6 +329,26 @@ class Text:
             if not segment or segment.readBytes(mapped, size) != data:
                 raise ValueError(f"Trace at {mapped:#x} differs from the original image")
         return data
+
+    def read_data(self, address, size, sections):
+        """Read a scalar, not a relocated pointer, from exactly one file-backed range."""
+        matches = [
+            offset + address - lo
+            for lo, hi, offset, name in self.data_sections
+            if lo <= address and address + size <= hi and name in sections
+        ]
+        if size not in (4, 8) or address % size or len(matches) != 1:
+            raise ValueError("Invalid metadata scalar")
+        self.file.seek(self.image["slice_offset"] + matches[0])
+        raw = self.file.read(size)
+        if len(raw) != size:
+            raise ValueError("Truncated metadata scalar")
+        if self.document is not None:
+            va = address + self.slide
+            seg = self.document.getSegmentAtAddress(va)
+            if not seg or seg.readBytes(va, size) != raw:
+                raise ValueError(f"Metadata differs at {va:#x}")
+        return raw
 
     def read_slot(self, address, section=None, relocated=None, binding=None):
         """Read one unambiguous slice-backed pointer slot, with a live mapping check."""
@@ -937,6 +958,16 @@ class Registers:
                     imm if mode else ~imm,
                     f"mov{'z' if mode else 'n'} {prefix}{dst}, #{imm:#x}",
                 )
+        elif w & 0x7FE0FC00 == 0x0A200000:  # BIC, unshifted
+            other = w >> 16 & 31
+            left, right = self.read(src, bits), self.read(other, bits)
+            proof = left["evidence"] + right["evidence"]
+            value = (
+                numeric(left["value"] & ~right["value"], bits, proof, "inferred")
+                if "value" in left and "value" in right
+                else unknown("Unknown operand of bic", proof)
+            )
+            put(value, f"bic {prefix}{dst}, {prefix}{src}, {prefix}{other}")
         elif register_operation(w):
             op = register_operation(w)
             other = w >> 16 & 31
@@ -1220,6 +1251,143 @@ def check_outputs(binary, *paths):
     resolved = [Path(p).resolve() for p in (binary, *paths) if p]
     if len(set(resolved)) != len(resolved):
         raise ValueError("Use separate paths for the input, report and annotation proposal")
+
+
+def result_operation(word):
+    """Integer register operations supported by expressions and forward uses."""
+    if word & 0x7FE08000 == 0x1B000000:
+        return "mul" if word >> 10 & 31 == 31 else "madd"
+    if word & 0x7FE0FC00 == 0x0A200000:
+        return "bic"
+    if word & 0x3FE00000 == 0x0B000000 and (word >> 31 or not word & 0x8000):
+        return "sub" if word >> 30 & 1 else "add"
+    return None
+
+
+def follow_uses(flow, pc, reg=0, after=True):
+    """Follow a register definition through copies up to the first control-flow boundary."""
+    active = {reg}
+    flags = False
+    uses = []
+    words = flow.words(flow.entry(pc))
+    start = pc + 4 if after else pc
+    for loc in range(start, start + 4 * 64, 4):
+        w = words.get(loc)
+        if w is None or not (active or flags):
+            break
+        dst, src, other = w & 31, w >> 5 & 31, w >> 16 & 31
+
+        def add(kind, label, loc=loc, w=w):
+            uses.append({**flow.step(loc, w, label), "kind": kind})
+
+        def assign(used, kind, label, dst=dst, add=add):
+            active.discard(dst)
+            if used and dst != 31:
+                active.add(dst)
+                add(kind, label)
+
+        if w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
+            if 0 in active:
+                add("return", "Return x0")
+            break
+        if w >> 26 == 37 or indirect_call(w):
+            if indirect_call(w) and src in active:
+                add("target", f"Indirect call through x{src}")
+            args = sorted(active.intersection(range(8)))
+            if args:
+                add("argument", "Possible call argument " + ", ".join(f"x{i}" for i in args))
+            break
+        if w & 0x7E000000 in (0x34000000, 0x36000000) or w & 0xFF000000 == 0x54000000:
+            depends_on_value = flags if w & 0xFF000000 == 0x54000000 else dst in active
+            if depends_on_value:
+                add("branch", branch_mnemonic(w) + " decision")
+            break
+        if w & 0x7FE0FFE0 == 0x2A0003E0:
+            assign(other in active, "copy", f"Copy x{other} to x{dst}")
+        elif w & 0x7FE00800 == 0x1A800000:
+            assign(
+                flags or src in active or other in active,
+                "selection",
+                f"Conditional selection into x{dst}",
+            )
+        elif w & 0x7FE0FC00 in (0x6A000000, 0x6B000000) and dst == 31:
+            flags = src in active or other in active
+            if flags:
+                add("comparison", f"Test x{src} against x{other}")
+        elif (operation := result_operation(w)) or w & 0x1F800000 in (
+            0x11000000,
+            0x12000000,
+            0x13000000,
+            0x53000000,
+        ):
+            used = (
+                src in active
+                or bool(operation and other in active)
+                or (operation == "madd" and (w >> 10 & 31) in active)
+            )
+            if (
+                w & 0x1F800000 in (0x11000000, 0x12000000)
+                and w >> 29 & 1
+                and (w & 0x1F800000 == 0x11000000 or w >> 29 & 3 == 3)
+            ):
+                flags = used
+                if flags:
+                    add("comparison", f"Set flags from x{src}")
+            assign(used, "arithmetic", f"Calculate x{dst} from tracked input")
+        elif w & 0x1F000000 == 0x10000000 or w & 0x7F800000 in (0x12800000, 0x52800000):
+            active.discard(dst)
+        elif (
+            (w & 0x3B000000 == 0x39000000 or w & 0x3F200000 == 0x38000000 and w >> 10 & 3 != 2)
+            and not w & 0x04000000
+            and w >> 22 & 3 < 2
+            or w & 0x3A000000 == 0x28000000
+            and not w & 0x04000000
+            and w >> 30 in (0, 2)
+        ):
+            pair = w & 0x3A000000 == 0x28000000
+            regs = (dst, w >> 10 & 31) if pair else (dst,)
+            if src in active:
+                add("address", f"Memory access through x{src}")
+            if w >> 22 & 1:
+                active.difference_update(regs)
+            else:
+                for n in regs:
+                    if n in active:
+                        add("store", f"Store x{n} through " + ("sp" if src == 31 else f"x{src}"))
+        elif w not in (0xD503201F, 0xD503233F, 0xD503237F, 0xD50323BF, 0xD50323FF):
+            break
+    return uses
+
+
+def describe_uses(uses):
+    return "Forward uses\n" + (
+        "\n".join(show_steps(uses)) if uses else "No supported uses before a boundary."
+    )
+
+
+def visit_uses(document, origin, uses):
+    if not uses:
+        Document.message(
+            "No supported uses before an overwrite or control-flow boundary.", ["Close"]
+        )
+        return
+    document.log(describe_uses(uses))
+    buttons = ["Cancel", *[str(i) for i in range(1, min(4, len(uses)) + 1)]]
+    preview = ["Follow Uses", *show_steps(uses[:6])]
+    if len(uses) > 4:
+        buttons.append("More…")
+        preview.append(f"More… selects any of the {len(uses)} uses in the log.")
+    choice = Document.message(dialog_text("\n".join(preview)), buttons)
+    if choice is None or not 0 < choice < len(buttons):
+        return
+    selected = buttons[choice]
+    if selected == "More…":
+        selected = Document.ask(f"Follow use number from the log (1–{len(uses)})")
+    if selected:
+        n = int(selected) - 1
+        if not 0 <= n < len(uses):
+            raise ValueError("Choose a use from the log")
+        navigate(document, origin, int(uses[n]["address"], 16))
 
 
 # End shared ARM64 analysis.
@@ -2107,7 +2275,11 @@ class _DispatchRegisters(Registers):
                 return None
             proof.extend(value["evidence"])
             values.append(value["value"])
-        return {"capture_values": sorted(set(values)), "evidence": _unique_steps(evidence, proof)}
+        return {
+            "capture_values": sorted(set(values)),
+            "capture_map": values,
+            "evidence": _unique_steps(evidence, proof),
+        }
 
     def call(self, pc, w):
         meta = self.read(20)
@@ -2539,6 +2711,1083 @@ def dispatch_lines(report):
 
 # End shared dispatch.
 
+# Shared expressions (edit in _expressions.py, then run tools/sync_hopper.py).
+_RESULT_RETURNS = (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF)
+
+
+def _operand(value):
+    return value.get("expression", str(value.get("value", "?")))
+
+
+class _Expressions(Registers):
+    """Reuse the path interpreter. Carry arithmetic text only alongside proven integers."""
+
+    def __init__(self, flow, fields=()):
+        super().__init__(flow)
+        self.fields = {field["offset"]: field for field in fields}
+        self.used = []
+        self.failure = ""
+
+    def memory(self, pc, w, base, reg, offset, size):
+        context = self.read(base).get("context_base")
+        super().memory(pc, w, base, reg, offset, size)
+        if not context or reg == 31:
+            return
+        if not w >> 22 & 1:
+            raise TraceLimit("Write through the receiver may change stored fields")
+        field = self.fields.get(offset)
+        if not field or size != field["size"]:
+            raise TraceLimit("No verified field for this load")
+        label = field["owner"].split(".")[-1] + "." + field["name"]
+        step = self.flow.step(pc, w, f"Load {label} at +{offset:#x}")
+        self.regs[reg] = {
+            **numeric(field["value"], size * 8, field["evidence"] + [step], "candidate"),
+            "expression": f"{label}({field['value']})",
+        }
+        self.used.append(field)
+
+    def execute(self, pc, w, next_pc):
+        dst, src, rhs = w & 31, w >> 5 & 31, w >> 16 & 31
+        bits = 64 if w >> 31 else 32
+        a, b = self.read(src, bits), self.read(rhs, bits)
+        op = result_operation(w)
+        if op:
+            if dst == 31:
+                return
+            operands = [a, b]
+            if op == "madd":
+                operands.append(self.read(w >> 10 & 31, bits))
+            if not all("value" in v and v.get("kind") != "address" for v in operands):
+                raise TraceLimit(f"Unknown {op} operand")
+            x, y = a["value"], b["value"]
+            if op in ("add", "sub"):
+                shift = w >> 10 & 63
+                right = f"({_operand(b)} × {1 << shift})" if shift else _operand(b)
+                value = x + (y << shift) if op == "add" else x - (y << shift)
+                text = f"({_operand(a)} {'+' if op == 'add' else '-'} {right})"
+            elif op == "bic":
+                value = x & ~y
+                text = f"({_operand(a)} & ~{_operand(b)})"
+            else:
+                value = x * y
+                term = ""
+                if op == "madd":
+                    value += operands[2]["value"]
+                    term = " + " + _operand(operands[2])
+                text = f"({_operand(a)} × {_operand(b)}{term})"
+            if len(text) > 384:
+                raise TraceLimit("Arithmetic expression exceeds the display budget")
+            proof = list({s["address"]: s for v in operands for s in v["evidence"]}.values())
+            proof.append(self.flow.step(pc, w, op + " " + text))
+            self.regs[dst] = {
+                **numeric(value, bits, proof, "candidate"),
+                "expression": f"u32{text}" if bits == 32 else text,
+            }
+            return
+        super().execute(pc, w, next_pc)
+        if pc in self.flow.unsupported:
+            raise TraceLimit(f"Unsupported instruction at {self.flow.text.display(pc)}")
+        if dst == 31 or "value" not in self.read(dst):
+            return
+        result = self.read(dst)
+        text = None
+        if w & 0x7FE00800 == 0x1A800000:
+            cond = w >> 12 & 15
+            holds = self.condition_holds(cond)
+            operand = _operand(a if holds else b)
+            if not holds and w & 0x400:
+                operand = f"({operand} + 1)"
+            text = f"select({CONDITIONS[cond]} = {holds}, {operand})"
+        elif w & 0x1F800000 == 0x11000000:
+            amount = (w >> 10 & 4095) << (12 if w >> 22 & 1 else 0)
+            text = f"({_operand(a)} {'-' if w >> 30 & 1 else '+'} {amount})"
+        elif w & 0x7F800000 in (0x53000000, 0x13000000):
+            r, s = w >> 16 & 63, w >> 10 & 63
+            if s == bits - 1:
+                text = f"({_operand(a)} {'lsr' if w >> 30 & 1 else 'asr'} {r})"
+            else:
+                text = f"({_operand(a)} × {1 << (bits - r)})"
+        elif w & 0x1F800000 == 0x12000000:
+            mask = logical_mask(w, bits)
+            text = f"({_operand(a)} {('&', '|', '^', '&')[w >> 29 & 3]} {mask})"
+        if text:
+            if len(text) > 384:
+                raise TraceLimit("Arithmetic expression exceeds the display budget")
+            result["expression"] = f"u32{text}" if bits == 32 else text
+
+
+def _result_body(flow, entry):
+    """Cache decoded straight-line summaries per slice, never argument or memory values."""
+    text = flow.text
+    if text.document is None and entry in text.result_bodies:
+        return text.result_bodies[entry]
+    if flow.entry(entry) != entry:
+        raise TraceLimit("Destination is not a verified function entry")
+    ops = []
+    for pc, w in flow.words(entry).items():
+        if w in _RESULT_RETURNS:
+            body = (tuple(ops), pc, w)
+            if text.document is None:
+                if len(text.result_bodies) >= 64:
+                    text.result_bodies.clear()
+                text.result_bodies[entry] = body
+            return body
+        if len(ops) >= 64 or branch_edges(pc, w) != (pc + 4,):
+            break
+        ops.append((pc, w))
+    raise TraceLimit("Destination has no bounded straight-line return")
+
+
+def _evaluate_body(flow, entry, inputs, fields=(), chain=(), budget=None):
+    if entry in chain:
+        raise TraceLimit("Recursive result dependency")
+    if len(chain) >= 3:
+        raise TraceLimit("Call depth limit of three")
+    if budget is None:
+        budget = [192]
+    ops, end, word = _result_body(flow, entry)
+    budget[0] -= len(ops) + 1
+    if budget[0] < 0:
+        raise TraceLimit("Result instruction limit")
+    m = _Expressions(flow, fields)
+    m.regs = {
+        i: dict(v)
+        for i, v in inputs.items()
+        if i < 8 and "value" in v and v.get("kind") != "address"
+    }
+    if fields:
+        m.regs[20] = {**unknown("Receiver context"), "context_base": True}
+    for pc, w in ops:
+        if w >> 26 == 37:
+            if fields:
+                raise TraceLimit("Possible mutation across a nested call")
+            child, _ = _evaluate_body(
+                flow, branch_target(pc, w), m.regs, chain=(*chain, entry), budget=budget
+            )
+            m.call(pc, w)
+            m.regs[0] = {
+                **child,
+                "evidence": [flow.step(pc, w, "Nested direct call"), *child["evidence"]],
+            }
+        elif indirect_call(w):
+            raise TraceLimit("Nested indirect call needs separate dispatch evidence")
+        else:
+            m.execute(pc, w, pc + 4)
+    result = m.read(0)
+    if "value" not in result or result.get("kind") == "address":
+        raise TraceLimit(result.get("reason", "No supported integer return"))
+    return {
+        **result,
+        "evidence": [*result["evidence"], flow.step(end, word, "Return to caller")],
+    }, m.used
+
+
+def _apply_suffix(flow, site, returned):
+    words = flow.words(flow.entry(site))
+    step = flow.step(site, words[site], "Use candidate result")
+    machine = _Expressions(flow)
+    machine.regs[0] = {**returned, "evidence": [*returned["evidence"], step]}
+    for pc in range(site + 4, site + 4 * 65, 4):
+        w = words.get(pc)
+        if w in _RESULT_RETURNS:
+            value = machine.read(0)
+            if "value" not in value or step not in value["evidence"]:
+                raise TraceLimit("Caller overwrites the return value")
+            return {**value, "evidence": [*value["evidence"], flow.step(pc, w, "Wrapper returns")]}
+        if w is None or branch_edges(pc, w) != (pc + 4,) or w >> 26 == 37 or indirect_call(w):
+            break
+        machine.execute(pc, w, pc + 4)
+    raise TraceLimit("Follow uses to inspect the branch or call after this result")
+
+
+# End shared expressions.
+
+
+# Shared Swift layout (edit in _swift_layout.py, then run tools/sync_hopper.py).
+def _field_layout(index, desc, metadata):
+    """Match reflection records to the offset vector. Never infer offsets by ordinal."""
+    typ = index.types.get(desc)
+    if not typ or typ["kind"] not in ("struct", "class") or index.i32(desc) & 0x80:
+        raise TraceLimit("Unknown or generic field layout")
+    is_class = typ["kind"] == "class"
+    if is_class and index.i32(desc) & 0x20000000:
+        raise TraceLimit("Resilient field offsets need runtime metadata")
+    start = desc + (36 if is_class else 20)
+    count, vector = index.i32(start), index.i32(start + 4)
+    if not 0 < count <= 32 or count != len(typ["fields"]) or not 1 <= vector <= 4096:
+        raise TraceLimit("Missing or incomplete Swift field offset vector")
+    if is_class and vector + count > index.i32(desc + 28):
+        raise TraceLimit("Class field vector exceeds metadata")
+    text = index.text
+    result = {}
+    for i, rec in enumerate(typ["fields"]):
+        pc = index.native(rec["address"])
+        ref = pc + 4 + index.i32(pc + 4)
+        if text.location(ref)[0] != "__swift5_typeref" or text.read(ref, 3) != b"Si\0":
+            raise TraceLimit("Only fixed Swift.Int fields are supported")
+        width = 8 if is_class else 4
+        slot = metadata + 8 * vector + i * width
+        raw = text.read_data(slot, width, {"__data", "__const", "__objc_data"})
+        off = int.from_bytes(raw, "little")
+        if off in result or off % 8 or not (16 if is_class else 0) <= off <= (1 << 20):
+            raise TraceLimit("Invalid or overlapping Swift field offsets")
+        result[off] = {
+            "name": rec["name"],
+            "owner": typ["name"],
+            "offset": off,
+            "size": 8,
+            "evidence": [
+                {
+                    "address": rec["address"],
+                    "instruction": "Stored Swift.Int field " + rec["name"],
+                    "bytes": text.read(pc, 12).hex(),
+                },
+                {
+                    "address": text.display(slot),
+                    "instruction": f"Field offset +{off:#x}",
+                    "bytes": raw.hex(),
+                },
+            ],
+        }
+    return result
+
+
+def _inline_storage(index, metadata, layout):
+    """Check the storage decision made by the inline projection before reading payload fields."""
+    slot = metadata - 8
+    sections = {"__const", "__data"}
+    text = index.text
+    row = index.bindings().get(slot)
+    # A wrapper around a single Swift.Int can import the integer witnesses.
+    if (
+        row
+        and row[1] in sections
+        and row[3] in ("bind", "auth-bind")
+        and row[4] == "libswiftCore/_$sBi64_WV"
+    ):
+        if set(layout) != {0}:
+            raise TraceLimit("Fields exceed imported integer storage")
+        raw = text.read_slot(slot, row[1], binding=("_$sBi64_WV", 0))
+        return [
+            {
+                "address": text.display(slot),
+                "bytes": raw.hex(),
+                "instruction": "Swift integer value witnesses for inline storage",
+            }
+        ]
+    table, ref = index.pointer(slot, sections)
+    proof = [ref]
+
+    def scalar(offset, width, label):
+        raw = text.read_data(table + offset, width, sections)
+        value = int.from_bytes(raw, "little")
+        proof.append(
+            {
+                "address": text.display(table + offset),
+                "bytes": raw.hex(),
+                "instruction": f"Value witness {label} {value:#x}",
+            }
+        )
+        return value
+
+    size = scalar(64, 8, "size")
+    stride = scalar(72, 8, "stride")
+    flags = scalar(80, 4, "flags")
+    # The supported fields are all eight-byte integers. Bit 17 is the
+    # non-inline case checked by the projection's TBZ.
+    if (
+        flags & (1 << 17)
+        or flags & 0xFF != 7
+        or not 0 < size <= 24
+        or stride != size
+        or any(off + 8 > size for off in layout)
+    ):
+        raise TraceLimit("Boxed or inconsistent Swift value storage")
+    return proof
+
+
+class _Initializer(Registers):
+    def __init__(self, flow):
+        super().__init__(flow)
+        self.stores = {}
+        self.size = 0
+
+    def memory(self, pc, w, base, reg, offset, size):
+        if not w >> 22 & 1 and base != 31:
+            if (
+                not self.read(base).get("object")
+                or size != 8
+                or offset < 16
+                or offset + size > self.size
+            ):
+                raise TraceLimit("Unverified initializer store")
+            stored = self.read(reg)
+            self.stores[offset] = {
+                **stored,
+                "evidence": [
+                    *stored["evidence"],
+                    self.flow.step(pc, w, f"Initialize field at +{offset:#x}"),
+                ],
+            }
+        super().memory(pc, w, base, reg, offset, size)
+
+
+def _initialized_fields(index, flow, desc, target, args):
+    proof = index.allocation(flow, target)
+    if not proof:
+        raise TraceLimit("Missing Swift allocator evidence")
+    init = _Initializer(flow)
+    init.regs = {
+        i: v for i, v in args.items() if i < 8 and "value" in v and v.get("kind") != "address"
+    }
+    for _ in range(3):
+        first = flow.words(target)[target]
+        if first >> 26 != 5:
+            break
+        target = branch_target(target, first)
+    for pc, w in list(flow.words(target).items())[:32]:
+        if w >> 26 == 37:
+            init.size = init.read(1).get("value", 0)
+            init.call(pc, w)
+            init.regs[0] = {**unknown("Allocated object"), "object": True}
+        elif w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
+            if not init.read(0).get("object"):
+                raise TraceLimit("Initializer returned a different object")
+            break
+        else:
+            init.execute(pc, w, pc + 4)
+    else:
+        raise TraceLimit("Incomplete initializer")
+    return init.stores
+
+
+def _receiver_fields(state, slot, details):
+    """Resolve the very same object or inline payload used for this dispatch."""
+    kind, base, _ = slot
+    index = state.index
+    if kind == "swift_class":
+        obj = state.read(20)
+        if obj.get("instance") != base:
+            raise TraceLimit("Receiver and class metadata disagree")
+        desc = base
+        owners, layout, proof = set(), {}, []
+        for _ in range(8):
+            meta, ref = index.class_metadata(desc)
+            proof.append(ref)
+            owners.add(index.types[desc]["name"])
+            if index.i32(desc + 36):
+                extra = _field_layout(index, desc, meta)
+                if layout.keys() & extra.keys():
+                    raise TraceLimit("Overlapping inherited Swift fields")
+                layout.update(extra)
+            if not index.i32(desc + 20):
+                break
+            parent, p = index.pointer(meta + 8, {"__data", "__objc_data"})
+            desc, ref = index.pointer(parent + 64, {"__data", "__objc_data"})
+            if index.types.get(desc, {}).get("kind") != "class":
+                raise TraceLimit("Unsupported superclass layout")
+            proof.extend([p, ref])
+        else:
+            raise TraceLimit("Superclass chain depth limit")
+        if details.get("declaring_type") not in owners:
+            raise TraceLimit("Unknown declaring class")
+        stores = obj.get("initial", {})
+    else:
+        table, meta = base
+        desc, ref = index.pointer(meta + 8, {"__const", "__data"})
+        if not index.types.get(desc) or index.types[desc]["kind"] != "struct":
+            raise TraceLimit("Unsupported existential payload")
+        layout = _field_layout(index, desc, meta)
+        payload = state.read(20).get("projection")
+        if payload is None or payload[1] != table or payload[2] != meta:
+            raise TraceLimit("Missing proof of inline existential projection")
+        key = payload[0]
+        storage = _inline_storage(index, meta, layout)
+        stores = {off: state.cells.get((key[0], key[1] + off), {}) for off in layout}
+        proof = [ref, *storage, *payload[3]]
+    fields = []
+    for offset, field in layout.items():
+        cell = stores.get(offset, {})
+        value = cell.get("initializer", cell)
+        if "value" in value and value.get("kind") != "address":
+            fields.append(
+                {
+                    **field,
+                    "value": value["value"],
+                    "evidence": _unique_steps(
+                        field["evidence"], proof, value["evidence"], cell["evidence"]
+                    ),
+                }
+            )
+    if not fields:
+        raise TraceLimit("No matching integer initialization store")
+    return fields
+
+
+# End shared Swift layout.
+
+
+# Shared result flow (edit in _result_flow.py, then run tools/sync_hopper.py).
+def straight_return(flow, entry):
+    """Require one linear body and a real return before evaluating an adapter."""
+    if flow.entry(entry) != entry:
+        return None
+    words = flow.words(entry)
+    body = []
+    for pc, word in words.items():
+        if word in _RESULT_RETURNS:
+            return body, pc
+        if branch_edges(pc, word) != (pc + 4,) or len(body) >= MAX_STEPS:
+            break
+        body.append((pc, word))
+    return None
+
+
+def method_calculation(value, proof):
+    """Render only shifts and immediate arithmetic proven by the value trace."""
+    expression = str(value)
+    for step in proof:
+        op = step["instruction"]
+        if op.startswith("mov x") or op == "return to caller":
+            continue
+        match = re.fullmatch(r"(lsl|add|sub) x\d+, x\d+, #(\d+)", op)
+        if not match:
+            return None
+        amount = int(match[2])
+        if match[1] == "lsl":
+            expression = f"({expression})" if " " in expression else expression
+            expression += f" × {1 << amount}"
+        else:
+            expression += (" + " if match[1] == "add" else " - ") + str(amount)
+    return expression
+
+
+def possible_returns(ctx, entry, call):
+    """Only propagate through a verified x2 → x0 adapter and straight-line body."""
+    if "selector" not in call or call["warnings"] or call["analysis_state"] == "incomplete":
+        return []
+    arg = call["flow"]["inputs"]["x2"]
+    if "value" not in arg or arg["status"] not in ("confirmed", "inferred"):
+        return []
+    text = ctx.text
+    flow = ctx.flow()
+    site = int(call["call_site"], 16) - text.slide
+    wrapper = straight_return(flow, entry)
+    if not wrapper or site not in dict(wrapper[0]):
+        return []
+    suffix = [item for item in wrapper[0] if item[0] > site]
+    results = []
+    for method in call["candidates"][:16]:
+        if method["kind"] != "-" or "tail_target" not in method:
+            continue
+        adapter = int(method["entry"], 16) - text.slide
+        dest = int(method["tail_target"], 16) - text.slide
+        if flow.entry(adapter) != adapter or flow.entry(dest) != dest:
+            continue
+        pair = flow.words(adapter)
+        if (
+            pair.get(adapter) != 0xAA0203E0
+            or pair.get(adapter + 4, 0) >> 26 != 5
+            or branch_target(adapter + 4, pair[adapter + 4]) != dest
+        ):
+            continue
+        body = straight_return(flow, dest)
+        if not body:
+            continue
+        machine = Registers(flow)
+        machine.regs[2] = arg.copy()
+        machine.execute(adapter, pair[adapter], adapter + 4)
+        hop = flow.step(adapter + 4, pair[adapter + 4], "b " + text.display(dest))
+        machine.regs[0]["evidence"].append(hop)
+        machine.run(body[0], body[1])
+        result = machine.read(0)
+        if "value" not in result or hop not in result["evidence"]:
+            continue
+        caller = Registers(flow)
+        returned = flow.step(body[1], flow.words(dest)[body[1]], "return to caller")
+        sent = flow.step(site, flow.words(entry)[site], "send " + call["selector"])
+        caller.regs[0] = {**result, "evidence": [sent, *result["evidence"], returned]}
+        caller.run(suffix, wrapper[1])
+        final = caller.read(0)
+        if "value" not in final or returned not in final["evidence"]:
+            continue
+        results.append(
+            {
+                "class": method["display_class"],
+                "method": method["entry"],
+                "body": method["tail_target"],
+                "argument": arg["value"],
+                "calculation": method_calculation(
+                    arg["value"], final["evidence"][final["evidence"].index(hop) + 1 :]
+                ),
+                "method_result": result["value"],
+                "value": final["value"],
+                "status": "candidate",
+                "evidence": final["evidence"],
+            }
+        )
+    return results
+
+
+class _ResultPath(_DispatchRegisters):
+    """Attach conditional memory evidence without turning hints into definite registers."""
+
+    def __init__(self, flow, index):
+        super().__init__(flow, index)
+        self.guard = {}
+        self.guard_steps = []
+        self.flag_test = None
+        self.bit_load = None
+        self.assumptions = {}
+        self.inputs = set()
+
+    def run(self, path, site):
+        # A later branch can constrain the bit passed to an earlier selector.
+        # Replay only the current prefix, once, without affecting dispatch discovery.
+        super().run(path, site)
+        if self.caller is None and self.feasible and self.inputs.intersection(self.guard):
+            replay = _ResultPath(self.flow, self.index)
+            replay.assumptions = self.guard.copy()
+            Registers.run(replay, path, site)
+            if replay.guard == self.guard:
+                self.__dict__.update(vars(replay))
+
+    def select_fields(self, pc, w, target, arg):
+        key = arg.get("stored_bit")
+        if not key:
+            return False
+        self.inputs.add(key)
+        if key not in self.assumptions:
+            return False
+        ops, end, ret = _result_body(self.flow, target)
+        # Only recover an aggregate when each result register is defined
+        # by a conditional select from the same masked input.
+        if not ops or len(ops) > 16 or ops[0][1] != 0x7200001F:
+            return False
+        if any(
+            op & 0x7F800000 != 0x52800000 and op & 0x7FE00C00 != 0x1A800000 for _, op in ops[1:]
+        ):
+            return False
+        outputs = {op & 31 for _, op in ops if op & 0x7FE00C00 == 0x1A800000}
+        if outputs != {0, 1, 2}:
+            return False
+        m = Registers(self.flow)
+        proof = [*arg["evidence"], self.flow.step(pc, w, "Select aggregate from stored bit")]
+        m.regs[0] = numeric(self.assumptions[key], 32, proof, "candidate")
+        m.run(ops, end)
+        if any("value" not in m.read(i) for i in outputs):
+            return False
+        for i in outputs:
+            self.regs[i] = {
+                **m.read(i),
+                "conditional": True,
+                "status": "candidate",
+                "evidence": [*m.read(i)["evidence"], self.flow.step(end, ret, "Return aggregate")],
+            }
+        return True
+
+    def constrain(self, source, value, pc, w, evidence):
+        if not source:
+            return
+        if source in self.guard and self.guard[source] != value:
+            self.feasible = False
+        self.guard[source] = value
+        self.guard_steps = _unique_steps(self.guard_steps, evidence)
+        self.guard_steps.append(self.flow.step(pc, w, f"Bit 0 of {source} is {value} on this path"))
+
+    def execute(self, pc, w, next_pc):
+        dst, src = w & 31, w >> 5 & 31
+        origin = self.read(src).get("origin")
+        tested = self.read(dst)
+        prev_flags = self.flags
+        super().execute(pc, w, next_pc)
+        if self.flags is not prev_flags:
+            self.flag_test = None
+            if w & 0x7FC0001F == 0x7100001F and w >> 10 & 4095 in (0, 1):
+                key = self.read(src).get("stored_bit")
+                if key:
+                    self.flag_test = (key, w >> 10 & 1)
+        if w & 0xFFFFFC00 == 0x12000000 and dst != 31 and origin:
+            self.regs[dst]["masked_origin"] = origin
+        if w & 0xFEF80000 == 0x36000000:
+            self.constrain(
+                tested.get("origin"),
+                int((next_pc != pc + 4) == bool(w >> 24 & 1)),
+                pc,
+                w,
+                tested["evidence"],
+            )
+        if self.flag_test and w & 0xFF00001E == 0x54000000:
+            key, compared = self.flag_test
+            matched = (next_pc != pc + 4) != bool(w & 1)
+            self.constrain(
+                key, compared if matched else 1 - compared, pc, w, self.flags["evidence"]
+            )
+
+    def memory(self, pc, w, base, reg, offset, size):
+        addr = self.read(base)
+        source = self.read(reg)
+        key = self.address(addr, offset) if base != 31 else (self.frame, offset)
+        super().memory(pc, w, base, reg, offset, size)
+        if key is None:
+            return
+        cell = self.cells.get(key)
+        if not cell:
+            return
+        if not w >> 22 & 1:
+            if size == 1 and cell.get("low_bit") and source.get("masked_origin"):
+                cell["stored_bit"] = source["masked_origin"]
+        elif reg != 31:
+            if size == 1 and cell.get("low_bit"):
+                self.bit_load = cell.get("stored_bit")
+                if self.bit_load:
+                    self.regs[reg]["stored_bit"] = self.bit_load
+                    self.regs[reg]["evidence"] = _unique_steps(
+                        cell["evidence"],
+                        self.regs[reg]["evidence"],
+                        [self.flow.step(pc, w, "Load stored bit")],
+                    )
+            if size == 8:
+                if cell.get("conditional") and "value" in cell:
+                    self.regs[reg] = {
+                        **cell,
+                        "evidence": _unique_steps(
+                            cell["evidence"],
+                            self.regs[reg]["evidence"],
+                            [self.flow.step(pc, w, "Load conditional integer")],
+                        ),
+                    }
+                for k in ("initial", "capture_map", "capture_origin"):
+                    if k in cell:
+                        self.regs[reg][k] = cell[k]
+
+    def address(self, value, delta=0):
+        if "frame" in value:
+            return (value["frame"], value["offset"] + delta)
+        if value.get("kind") == "address":
+            return (-1, value["value"] - self.flow.text.slide + delta)
+        return None
+
+    def projection(self, target, key):
+        """Require the inline arm of an existential projection and its exact paired metadata."""
+        fr, start = key
+        meta = self.cells.get((fr, start + 24), {}).get("table_hint")
+        table = self.cells.get((fr, start + 32), {}).get("table_hint")
+        if not meta or table not in self.index.witnesses:
+            return None
+        # Accept just the two audited compiler projections. In the authenticated
+        # form the conditional transfer skips a trap on the success path.
+        words = self.flow.words(target)
+        plain = (0xF85F8028, 0xB9405108)
+        signed = (
+            0xF85F8C30,
+            0xAA0103F1,
+            0xF2E5C7F1,
+            0xDAC11A30,
+            0xAA1003F1,
+            0xDAC147F1,
+            0xEB11021F,
+            0x54000040,
+            0xD4388E40,
+            0xB9405208,
+        )
+        for prefix in (plain, signed):
+            if tuple(words.values())[: len(prefix)] != prefix:
+                continue
+            p = target + 4 * len(prefix)
+            op = words.get(p, 0)
+            if op & 0xFFF8001F != 0x36880008:
+                return None
+            end = branch_edges(p, op)[1]
+            if end <= p or words.get(end) != 0xD65F03C0:
+                return None
+            proof = [
+                self.flow.step(loc, words[loc], "Project inline Swift value")
+                for loc in [*range(target, p + 4, 4), end]
+            ]
+            return key, table, meta, proof
+        return None
+
+    def call(self, pc, w):
+        before = self.regs.copy()
+        arg = self.read(0)
+        bit = self.bit_load if self.boolean_load else None
+        self.bit_load = None
+        super().call(pc, w)
+        result = self.regs[0]
+        if w >> 26 != 37:
+            return
+        result["origin"] = self.flow.text.display(pc)
+        if bit and "capture_map" in result:
+            result["capture_origin"] = bit
+        target = branch_target(pc, w)
+        if self.flow.text.location(target)[0] != "__text":
+            return
+        try:
+            if self.flow.entry(target) != target:
+                return
+            if self.select_fields(pc, w, target, arg):
+                return
+            if "instance" in result:
+                result["initial"] = _initialized_fields(
+                    self.index, self.flow, result["instance"], target, before
+                )
+            elif "value" in arg and arg.get("kind") != "address":
+                proof = [self.flow.step(pc, w, "Pass through integer initializer")]
+                first = self.flow.words(target)[target]
+                if first >> 26 == 5:
+                    proof.append(self.flow.step(target, first, "Forward to initializer"))
+                    target = branch_target(target, first)
+                    if self.flow.entry(target) != target:
+                        return
+                    first = self.flow.words(target)[target]
+                if first != 0xD65F03C0:
+                    return
+                for i in (0, 1):
+                    v = before.get(i, {})
+                    if "value" in v and v.get("kind") != "address":
+                        self.regs.setdefault(i, {"status": "unknown", "evidence": proof})[
+                            "initializer"
+                        ] = {
+                            **v,
+                            "evidence": [
+                                *v["evidence"],
+                                *proof,
+                                self.flow.step(target, first, f"Return unchanged x{i}"),
+                            ],
+                        }
+            elif (key := self.address(arg)) is not None:
+                projection = self.projection(target, key)
+                if projection:
+                    result["projection"] = projection
+        except (ValueError, OSError) as exc:
+            self.limits.append(str(exc))
+
+
+def _guard(state):
+    if len(state.guard) == 1:
+        key, value = next(iter(state.guard.items()))
+        return {"source": key, "bit": 0, "value": value}
+    return None
+
+
+def _calculate_result(
+    flow,
+    site,
+    call,
+    body,
+    inputs,
+    label,
+    fields=(),
+    condition=None,
+    proof=(),
+    caller=None,
+    outer=False,
+    argument_reg=0,
+    entry=None,
+):
+    text = flow.text
+    target = int(body, 16) - text.slide
+    result, used = _evaluate_body(flow, target, inputs, fields)
+    final = _apply_suffix(flow, site, result)
+    evidence = _unique_steps(proof, final["evidence"])
+    row = {
+        "class": label,
+        "body": body,
+        "method": entry or body,
+        "argument": inputs.get(argument_reg, {}).get("value"),
+        "method_result": result["value"],
+        "value": final["value"],
+        "calculation": _operand(final),
+        "condition": condition,
+        "fields": used,
+        "status": "candidate",
+        "evidence": evidence,
+        "caller": caller,
+        "call_site": call["call_site"],
+    }
+    if outer and caller:
+        try:
+            last = _apply_suffix(flow, int(caller, 16) - text.slide, final)
+            row.update(
+                outer_result=last["value"],
+                outer_calculation=_operand(last),
+                evidence=_unique_steps(evidence, last["evidence"]),
+            )
+        except TraceLimit as error:
+            row["outer_limit"] = str(error)
+    return row
+
+
+def _result_paths(ctx, flow, site, call, selected, limits):
+    text = ctx.text
+    dispatch = call.get("dispatch") or {}
+    kind = dispatch.get("kind")
+    if kind == "objc":
+        # A thunk adapting x2 into x0 may call printing helpers before it returns.
+        yield from possible_returns(ctx, flow.entry(site), call)
+        for c in dispatch["candidates"][:16]:
+            if c["entry"] != c["implementation"]:
+                continue
+            arg = call["flow"]["inputs"].get("x2", {})
+            if arg.get("status") not in ("inferred", "confirmed") or "value" not in arg:
+                limits.append("Message argument x2 is unresolved")
+                continue
+            try:
+                yield _calculate_result(
+                    flow,
+                    site,
+                    call,
+                    c["implementation"],
+                    {2: arg},
+                    c["type"],
+                    proof=c["evidence"],
+                    argument_reg=2,
+                )
+            except TraceLimit as exc:
+                limits.append(str(exc))
+        return
+    if not kind:
+        if (
+            call["kind"] != "direct"
+            or text.location(int(call["target"], 16) - text.slide)[0] != "__text"
+        ):
+            raise TraceLimit("No local implementation for this call")
+        _, _, states = flow.states(site, selected)
+        for state in states:
+            try:
+                yield _calculate_result(
+                    flow, site, call, call["target"], state.regs, "Direct call", caller=state.caller
+                )
+            except TraceLimit as exc:
+                limits.append(str(exc))
+        return
+    if not dispatch.get("candidates"):
+        raise TraceLimit("No verified candidate body")
+    index = text.dispatch_index
+    word = flow.words(flow.entry(site))[site]
+    reg = word >> 5 & 31
+    _, _, states = flow.states(site, selected, machine_factory=lambda f: _ResultPath(f, index))
+    if kind in ("c_callback", "cpp_virtual"):
+        # Enter a second time to recover forwarded arguments, keeping each path separate.
+        outer = []
+        for caller in dict.fromkeys(m.caller for m in states if m.caller):
+            outer.extend(_outer_states(flow, index, site, index.native(caller)))
+        if len(outer) > 16:
+            raise TraceLimit("Too many forwarding paths")
+        states = outer or states
+    for m in states:
+        try:
+            mode, c = _dispatch_candidate(index, m, reg)
+            if not any(
+                all(
+                    old.get(k) == c.get(k)
+                    for k in ("implementation", "type", "caller", "entry", "slot_address")
+                )
+                for old in dispatch["candidates"]
+            ):
+                raise TraceLimit("Path does not match an accepted dispatch candidate")
+            label = c.get("type") or mode.replace("_", " ")
+            proof = c["evidence"]
+            condition = None
+            groups = [[]]
+            if mode in ("swift_protocol", "swift_class", "swift_closure"):
+                condition = _guard(m)
+                proof = _unique_steps(proof, m.guard_steps)
+            if mode in ("swift_protocol", "swift_class"):
+                groups = [_receiver_fields(m, m.read(reg)["dispatch_slot"], c)]
+            if mode == "swift_closure" and not c.get("capture_values"):
+                target = index.native(c["implementation"])
+                op = flow.words(target)[target]
+                context = m.read(20)
+                if op & 0xFFC003E0 != 0xF9400280 or "frame" not in context:
+                    raise TraceLimit("Unknown closure context")
+                offset = (op >> 10 & 4095) * 8
+                cell = m.cells.get((context["frame"], context["offset"] + offset), {})
+                if not cell.get("conditional") or "value" not in cell:
+                    raise TraceLimit("No verified integer capture")
+                groups = [
+                    [
+                        {
+                            "name": "capture",
+                            "owner": "Closure",
+                            "value": cell["value"],
+                            "offset": offset,
+                            "size": 8,
+                            "evidence": cell["evidence"],
+                        }
+                    ]
+                ]
+            if mode == "swift_closure" and c.get("capture_values"):
+                offset = c["context"]["capture_offset"]
+                context = m.read(20)
+                cell = m.cells.get((context["frame"], context["offset"] + offset), {})
+                choices = cell.get("capture_map", [])
+                key = cell.get("capture_origin")
+                if key in m.guard and len(choices) == 2:
+                    captures = [choices[m.guard[key]]]
+                else:
+                    condition = None
+                    captures = c["capture_values"]
+                groups = [
+                    [
+                        {
+                            "name": "capture",
+                            "owner": "Closure",
+                            "value": v,
+                            "offset": offset,
+                            "size": 8,
+                            "evidence": cell["evidence"],
+                        }
+                    ]
+                    for v in captures
+                ]
+            for fields in groups:
+                yield _calculate_result(
+                    flow,
+                    site,
+                    call,
+                    c["implementation"],
+                    m.regs,
+                    label,
+                    fields,
+                    condition,
+                    proof,
+                    m.caller,
+                    mode in ("c_callback", "cpp_virtual"),
+                    1 if mode == "cpp_virtual" else 0,
+                    c.get("entry"),
+                )
+        except (TraceLimit, ValueError) as error:
+            limits.append(str(error))
+
+
+def analyze_result(ctx, site, report, caller):
+    alternatives = []
+    limits = []
+    result = {"alternatives": alternatives, "uses": [], "limitations": limits, "status": "unknown"}
+    try:
+        if report["analysis_state"] == "incomplete":
+            raise TraceLimit("Wait for Hopper analysis to finish")
+        flow = ctx.flow()
+        result["uses"] = follow_uses(flow, site)
+        selected = None if caller is None else caller - ctx.text.slide
+        for row in _result_paths(ctx, flow, site, report, selected, limits):
+            row.setdefault("call_site", report["call_site"])
+            if row not in alternatives:
+                if len(alternatives) >= 16:
+                    raise TraceLimit("Result alternative limit")
+                alternatives.append(row)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        limits.append(str(error))
+    if not alternatives and not limits:
+        limits.append("No supported result on the selected paths")
+    if alternatives:
+        result["status"] = "candidate"
+    if report.get("dispatch"):
+        limits.append(
+            "Conditional on the implementation and incoming values. Runtime target unknown."
+        )
+    result["limitations"] = list(dict.fromkeys(limits))[:12]
+    return result
+
+
+def describe_results(report):
+    result = report.get("result_flow", {})
+    lines = [f"Explain Result  {report['call_site']}"]
+    for i, alt in enumerate(result.get("alternatives", []), 1):
+        clause = alt.get("condition")
+        guard = (
+            f" · bit {clause['bit']} of {clause['source']} = {clause['value']}" if clause else ""
+        )
+        lines.append(f"{i}. {alt['class']}{guard}")
+        lines.append(
+            f"   {alt.get('calculation') or alt['method_result']} → {alt['value']} [candidate]"
+        )
+        if "outer_result" in alt:
+            lines.append(f"   Outer caller {alt['caller']} → {alt['outer_result']}")
+    return "\n".join([*lines, *result.get("limitations", [])])
+
+
+def compare_paths(ctx, report):
+    """Align peer wrappers by the same caller function, bit producer and test."""
+    rows = report["result_flow"]["alternatives"]
+    anchors = {
+        (row.get("caller"), guard["source"], guard["bit"])
+        for row in rows
+        if (guard := row.get("condition")) and row.get("caller")
+    }
+    if len(anchors) != 1:
+        return []
+    caller, source, bit = anchors.pop()
+    flow, slide = ctx.flow(), ctx.text.slide
+    entry = flow.entry(int(caller, 16) - slide)
+    if flow.entry(int(source, 16) - slide) != entry:
+        return []
+    buckets = {0: [], 1: []}
+
+    def collect(peer):
+        for row in peer["result_flow"]["alternatives"]:
+            guard = row.get("condition")
+            if not guard or (guard["source"], guard["bit"]) != (source, bit):
+                continue
+            item = {
+                "kind": peer["dispatch"]["kind"],
+                "call_site": peer["call_site"],
+                "caller": row["caller"],
+                "class": row["class"],
+                "value": row["value"],
+                "status": "candidate",
+            }
+            group = buckets[guard["value"]]
+            if item not in group:
+                group.append(item)
+
+    collect(report)
+    remaining = 48
+    for pc, word in flow.words(entry).items():
+        if word >> 26 != 37 or pc + slide == int(caller, 16):
+            continue
+        target = branch_target(pc, word)
+        if ctx.text.location(target)[0] != "__text":
+            continue
+        if not remaining:
+            break
+        remaining -= 1
+        try:
+            if flow.entry(target) != target:
+                continue
+            body = flow.words(target)
+            if len(body) > 64:
+                continue
+            sites = [loc for loc, w in body.items() if indirect_call(w)]
+            if len(sites) == 1:
+                collect(ctx.explain(sites[0] + slide, caller=pc + slide))
+        except TraceLimit:
+            continue
+    ctx.verify()
+    return [
+        {"condition": {"source": source, "bit": bit, "value": value}, "results": group}
+        for value, group in buckets.items()
+        if group
+    ]
+
+
+def describe_comparison(report, comparison):
+    if not comparison:
+        return "No shared condition established.\n" + describe_results(report)
+    lines = ["Possible results by path · runtime choices unknown"]
+    for path in comparison:
+        guard = path["condition"]
+        lines.append(f"Bit {guard['bit']} of {guard['source']} = {guard['value']}")
+        for item in path["results"]:
+            name = item["kind"].replace("swift_", "").replace("_", " ")
+            lines.append(f"  {item['call_site']}  {name} → {item['value']}")
+    return "\n".join(lines)
+
+
+# End shared result flow.
+
 
 class AnalysisContext:
     """One checked slice for a bounded batch. Discard all caches on exit."""
@@ -2693,9 +3942,12 @@ class AnalysisContext:
                 result["warnings"].append("Destination outside known code and import sections")
             elif document is not None:
                 result["target_name"] = document.getNameAtAddress(target + text.slide)
+        if caller is not None:
+            result["selected_caller"] = hex(caller)
         add_flow(result, text, header, site, word, document, bindings, caller)
         if not direct or result.get("selector"):
             result["dispatch"] = analyze_dispatch(self, site, word, result, caller)
+        result["result_flow"] = analyze_result(self, site, result, caller)
 
         return result
 
@@ -2748,6 +4000,10 @@ def proposal(report):
         comment = f"Calls {item['name']} from {item['library']}"
     else:
         comment = f"Calls image offset {int(report['target'], 16) - int(report['image']['image_base'], 16):#x}"
+    return _comment_proposal(report, comment)
+
+
+def _comment_proposal(report, comment):
     return {
         "schema_version": SCHEMA_VERSION,
         "image": report["image"],
@@ -2796,6 +4052,8 @@ def describe(report):
     lines.extend(report["warnings"])
     if "flow" in report:
         lines.extend(describe_flow(report))
+    if report.get("result_flow", {}).get("alternatives"):
+        lines.append(describe_results(report))
     return "\n".join(lines)
 
 
@@ -2836,6 +4094,221 @@ def call_dialog(report):
     if report.get("dispatch"):
         lines.extend(dispatch_lines(report))
     return dialog_text("\n".join(lines))
+
+
+# Shared investigation record (edit in _investigation.py, then run tools/sync_hopper.py).
+_INVESTIGATION_LIMIT = 8 << 20
+
+
+def _investigation_header(record, tool="hopper_explain_call.py"):
+    if (
+        not isinstance(record, dict)
+        or record.get("tool") != tool
+        or type(record.get("schema_version")) is not int
+        or record["schema_version"] != SCHEMA_VERSION
+        or not isinstance(record.get("version"), str)
+        or not re.fullmatch(r"\d+\.\d+\.\d+", record["version"])
+    ):
+        raise ValueError("Expected a versioned Explain This Call investigation")
+
+
+def make_investigation(report, candidate=None, destination=None):
+    """Keep the original call and its uncertainty separate from the user's selection."""
+    _investigation_header(report)
+    if report.get("kind") not in ("direct", "import", "objc", "indirect"):
+        raise ValueError("Expected a call report")
+    target = report.get("target") if report["kind"] == "direct" else None
+    if candidate is not None:
+        dispatch = report.get("dispatch")
+        if (
+            not isinstance(candidate, dict)
+            or not isinstance(dispatch, dict)
+            or not isinstance(dispatch.get("candidates"), list)
+            or candidate not in dispatch["candidates"]
+            or not candidate.get("implementation")
+        ):
+            raise ValueError("Selected candidate does not match the call")
+        target = candidate["implementation"]
+    if destination is not None:
+        _investigation_header(destination, "hopper_explain_function.py")
+        if (
+            not target
+            or destination.get("site") != target
+            or destination.get("image") != report.get("image")
+        ):
+            raise ValueError("Destination does not match the selected implementation or image")
+    return {
+        "tool": report["tool"],
+        "version": report["version"],
+        "schema_version": SCHEMA_VERSION,
+        "kind": "dispatch_investigation",
+        "call": report,
+        "candidate": candidate,
+        "destination": destination,
+    }
+
+
+# End shared investigation record.
+
+
+def call_steps(report):
+    """Keep the original flow numbering, then add dispatch and candidate evidence."""
+    steps = flow_steps(report["flow"])
+    dispatch = report.get("dispatch") or {}
+    seen = {(s["address"], s["instruction"]) for s in steps}
+    results = report.get("result_flow", {})
+    for item in [
+        dispatch,
+        *dispatch.get("candidates", []),
+        *results.get("alternatives", []),
+        {"evidence": results.get("uses", [])},
+    ]:
+        for step in item.get("evidence", []):
+            key = (step["address"], step["instruction"])
+            if key not in seen:
+                steps.append(step)
+                seen.add(key)
+    return steps
+
+
+def verify_selection(ctx):
+    if Document.getCurrentDocument() != ctx.document:
+        raise ValueError("Active document changed")
+    ctx.verify()
+
+
+def dispatch_action(ctx, message, buttons):
+    choice = Document.message(dialog_text(message), buttons)
+    verify_selection(ctx)
+    if choice is None or not 0 <= choice < len(buttons):
+        return buttons[0]
+    return buttons[choice]
+
+
+def save_investigation(ctx, report, candidate, destination, summary, steps):
+    output = Document.askFile("Save investigation (.json or .md)", str(ctx.path.parent), True)
+    if not output:
+        return
+    verify_selection(ctx)
+    check_outputs(ctx.path, ctx.document.getDatabaseFilePath(), output)
+    if Path(output).suffix.lower() in (".md", ".markdown"):
+        evidence = steps + (destination["evidence"] if destination else [])
+        save_markdown(output, "Dispatch investigation", summary, evidence)
+    else:
+        write_json(output, make_investigation(report, candidate, destination))
+
+
+def result_proposal(report):
+    rows = report["result_flow"]["alternatives"]
+    if not rows or report["analysis_state"] == "incomplete" or report["warnings"]:
+        raise ValueError("No supported result to propose")
+    values = ", ".join(dict.fromkeys(str(row["value"]) for row in rows))
+    return _comment_proposal(
+        report, f"Possible wrapper results {values} (conditional, runtime choice unknown)"
+    )
+
+
+def selected_results(report, candidate):
+    """Filter the dialog only. The saved investigation retains every candidate."""
+    if not candidate:
+        return report
+    result = report["result_flow"]
+    rows = [
+        row
+        for row in result["alternatives"]
+        if row["body"] == candidate["implementation"]
+        and (
+            not row.get("caller")
+            or not candidate.get("caller")
+            or row["caller"] == candidate["caller"]
+        )
+    ]
+    limits = list(result["limitations"])
+    if not rows:
+        limits.insert(0, "No supported result for this implementation.")
+    return {
+        **report,
+        "result_flow": {
+            **result,
+            "alternatives": rows,
+            "limitations": limits,
+            "status": "candidate" if rows else "unknown",
+        },
+    }
+
+
+def result_menu(ctx, report, origin=None, candidate=None, destination=None):
+    """Stay on the selected call unless the user explicitly follows a numbered step."""
+    verify_selection(ctx)
+    doc = ctx.document
+    call = int(report["call_site"], 16)
+    origin = call if origin is None else origin
+    view = selected_results(report, candidate)
+    result = view["result_flow"]
+    steps = call_steps(view)
+    if destination:
+        steps = steps + destination["evidence"]
+    message = describe_results(view)
+    if candidate:
+        message = "Selected " + candidate["implementation"] + "\n" + message
+    summary = message
+    if destination:
+        summary += "\n\nDestination function\n" + destination["summary"]
+    doc.log("\n".join([summary, *show_steps(steps)]))
+    buttons = ["Back", "Show Evidence…", "Compare Paths…", "Follow Uses…", "Save Investigation…"]
+    if result["alternatives"] and report["analysis_state"] == "ready" and not report["warnings"]:
+        buttons.append("Save Proposal…")
+    if origin != call:
+        buttons.append("Go to call…")
+    if candidate:
+        buttons.append("Go to destination…")
+    while True:
+        primary = buttons
+        if len(buttons) > 6:
+            primary = [b for b in buttons if b not in ("Save Proposal…", "Save Investigation…")]
+            if len(primary) > 5:
+                primary.remove("Compare Paths…")
+            primary.append("More…")
+        action = dispatch_action(ctx, message, primary)
+        if action == "More…":
+            action = dispatch_action(
+                ctx, "Review and navigation", ["Back", *[b for b in buttons if b not in primary]]
+            )
+            if action == "Back":
+                continue
+        if action == "Back":
+            return False
+        if action == "Compare Paths…":
+            comparison = describe_comparison(report, compare_paths(ctx, report))
+            doc.log(comparison)
+            dispatch_action(ctx, comparison, ["Back"])
+        elif action == "Show Evidence…":
+            doc.log("\n".join(show_steps(steps)))
+            selected = Document.ask("Evidence number from the log")
+            if selected:
+                index = int(selected) - 1
+                if not 0 <= index < len(steps):
+                    raise ValueError("Choose an evidence number from the log")
+                verify_selection(ctx)
+                navigate(doc, origin, int(steps[index]["address"], 16))
+            return True
+        elif action == "Follow Uses…":
+            visit_uses(doc, origin, result["uses"])
+            return True
+        elif action == "Go to call…":
+            navigate(doc, origin, call)
+            return True
+        elif action == "Go to destination…":
+            navigate(doc, origin, int(candidate["implementation"], 16))
+            return True
+        elif action == "Save Investigation…":
+            save_investigation(ctx, report, candidate, destination, summary, call_steps(view))
+        elif action == "Save Proposal…":
+            output = Document.askFile("Save JSON proposal for review", str(ctx.path.parent), True)
+            if output:
+                verify_selection(ctx)
+                check_outputs(ctx.path, doc.getDatabaseFilePath(), output)
+                write_json(output, result_proposal(view))
 
 
 # End shared call engine.
@@ -3113,11 +4586,34 @@ def analysis_menu(analyze, title, describe_report, propose=None):
                 pass
             if payload:
                 buttons.append("Save proposal…")
+        if report.get("calls"):
+            buttons.append("Explain Result…")
         choice = Document.message(dialog_text(message), buttons)
         if choice is None or not 0 < choice < len(buttons):
             return
         if Document.getCurrentDocument() != doc:
             raise ValueError("Active document changed")
+        if buttons[choice] == "Explain Result…":
+            calls = report["calls"]
+            selected = next((c for c in calls if int(c["call_site"], 16) == address), None)
+            if not selected and len(calls) > 1:
+                doc.log(
+                    "\n".join(
+                        f"{i}. {c['call_site']}  {c['mnemonic']}" for i, c in enumerate(calls, 1)
+                    )
+                )
+                number = Document.ask("Call number from the log")
+                if not number:
+                    continue
+                if not 1 <= int(number) <= len(calls):
+                    raise ValueError("Choose a call number from the log")
+                selected = calls[int(number) - 1]
+            with AnalysisContext(path, document=doc) as ctx:
+                verify_selection(ctx)
+                current = ctx.explain(int((selected or calls[0])["call_site"], 16), caller)
+                if result_menu(ctx, current, address):
+                    return
+            continue
         if choice == 3:
             if caller is None:
                 callers = report["callers"]
@@ -3162,21 +4658,6 @@ def reachable(words, entry):
             visited.add(pc)
             pending.extend(branch_edges(pc, words[pc]))
     return sorted(visited)
-
-
-def straight_return(flow, entry):
-    """Require one linear body and a real return before evaluating an adapter."""
-    if flow.entry(entry) != entry:
-        return None
-    words = flow.words(entry)
-    body = []
-    for pc, word in words.items():
-        if word in RETURNS:
-            return body, pc
-        if branch_edges(pc, word) != (pc + 4,) or len(body) >= MAX_STEPS:
-            break
-        body.append((pc, word))
-    return None
 
 
 def argument_sources(flow, entry, site):
@@ -3235,92 +4716,6 @@ def direct_return(ctx, entry, call, exit_pc):
     if "value" in result and ret in result["evidence"] and not flow.unsupported:
         return {**result, "status": "inferred"}
     return None
-
-
-def method_calculation(value, proof):
-    """Render only shifts and immediate arithmetic proven by the value trace."""
-    expression = str(value)
-    for step in proof:
-        op = step["instruction"]
-        if op.startswith("mov x") or op == "return to caller":
-            continue
-        match = re.fullmatch(r"(lsl|add|sub) x\d+, x\d+, #(\d+)", op)
-        if not match:
-            return None
-        amount = int(match[2])
-        if match[1] == "lsl":
-            expression = f"({expression})" if " " in expression else expression
-            expression += f" × {1 << amount}"
-        else:
-            expression += (" + " if match[1] == "add" else " - ") + str(amount)
-    return expression
-
-
-def possible_returns(ctx, entry, call):
-    """Only propagate through a verified x2 → x0 adapter and straight-line body."""
-    if "selector" not in call or call["warnings"] or call["analysis_state"] == "incomplete":
-        return []
-    arg = call["flow"]["inputs"]["x2"]
-    if "value" not in arg or arg["status"] not in ("confirmed", "inferred"):
-        return []
-    text = ctx.text
-    flow = ctx.flow()
-    site = int(call["call_site"], 16) - text.slide
-    wrapper = straight_return(flow, entry)
-    if not wrapper or site not in dict(wrapper[0]):
-        return []
-    suffix = [item for item in wrapper[0] if item[0] > site]
-    results = []
-    for method in call["candidates"][:16]:
-        if method["kind"] != "-" or "tail_target" not in method:
-            continue
-        adapter = int(method["entry"], 16) - text.slide
-        dest = int(method["tail_target"], 16) - text.slide
-        if flow.entry(adapter) != adapter or flow.entry(dest) != dest:
-            continue
-        pair = flow.words(adapter)
-        if (
-            pair.get(adapter) != 0xAA0203E0
-            or pair.get(adapter + 4, 0) >> 26 != 5
-            or branch_target(adapter + 4, pair[adapter + 4]) != dest
-        ):
-            continue
-        body = straight_return(flow, dest)
-        if not body:
-            continue
-        machine = Registers(flow)
-        machine.regs[2] = arg.copy()
-        machine.execute(adapter, pair[adapter], adapter + 4)
-        hop = flow.step(adapter + 4, pair[adapter + 4], "b " + text.display(dest))
-        machine.regs[0]["evidence"].append(hop)
-        machine.run(body[0], body[1])
-        result = machine.read(0)
-        if "value" not in result or hop not in result["evidence"]:
-            continue
-        caller = Registers(flow)
-        returned = flow.step(body[1], flow.words(dest)[body[1]], "return to caller")
-        sent = flow.step(site, flow.words(entry)[site], "send " + call["selector"])
-        caller.regs[0] = {**result, "evidence": [sent, *result["evidence"], returned]}
-        caller.run(suffix, wrapper[1])
-        final = caller.read(0)
-        if "value" not in final or returned not in final["evidence"]:
-            continue
-        results.append(
-            {
-                "class": method["display_class"],
-                "method": method["entry"],
-                "body": method["tail_target"],
-                "argument": arg["value"],
-                "calculation": method_calculation(
-                    arg["value"], final["evidence"][final["evidence"].index(hop) + 1 :]
-                ),
-                "method_result": result["value"],
-                "value": final["value"],
-                "status": "candidate",
-                "evidence": final["evidence"],
-            }
-        )
-    return results
 
 
 def describe_call_site(call):
@@ -3572,7 +4967,7 @@ def function_report(ctx, address, caller=None):
                 if len(call.get("candidates", [])) > 16:
                     warnings.append("Return analysis limited to 16 method candidates")
                 try:
-                    options = possible_returns(ctx, entry, call)
+                    options = call.get("result_flow", {}).get("alternatives", [])
                     report["possibilities"].extend(options)
                     for option in options:
                         add(option["evidence"])

@@ -1,6 +1,6 @@
 # PreviewUniversal walkthrough for Hopper and Hopper Reverse Toolkit
 
-How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.10.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
+How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.11.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
 
 **Already installed?** Open [`examples/PreviewUniversal`](../examples/PreviewUniversal) in Hopper, select **AArch64e** in the FAT archive picker, click **Next** and confirm the Mach-O settings. Wait for **Background analysis ended** in the log, then choose **Navigate → Go To Address or Symbol…**. Enter `0x100001090`. Click the `bl` line and choose **Scripts → Explain This Call**. Look for `Sends renderPage:` and two matching methods. On **arm64**, use `0x100000fb8`. [Read the result](#explain-this-call) or start the full walkthrough below.
 
@@ -9,12 +9,13 @@ How can the same call site reach two different page renderers? Use Hopper to fol
 | [Install](#install-the-scripts-menu) · [Open the sample](#open-the-sample) | Set up the menu and make separate workspaces for both slices |
 | [Explain This Function](#explain-this-function) · [Explain This Branch](#explain-this-branch) | Trace each possible return and follow the decision that selects a renderer |
 | [Explore Hopper](#explore-hopper) · [Explain This Call](#explain-this-call) | Read assembly, follow references, compare the two dispatch stubs and save evidence |
+| [Explain the result](#explain-the-result) | Compare wrapper results, follow a use and reopen an investigation |
 | [Follow the decision](#follow-the-decision) · [Check the result](#check-the-result) | Recover a hidden argument, use the graph and decompiler, then compare predictions with the program |
 | [Export](#export-from-hopper) · [Analyze in Terminal](#analyze-in-terminal) · [Read the diagrams](#read-the-diagrams) | Turn Hopper data into JSON, Markdown, Mermaid, PlantUML and GraphML |
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-The screenshots show **Hopper Disassembler 6.6.3 on macOS** with the bundled PreviewUniversal sample. The Follow Dispatch dialogs show v1.10.0. Earlier captures show v1.7.0 through v1.9.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The new result dialogs show **Hopper Disassembler 6.7.0 on macOS** and toolkit v1.11.0. Earlier screenshots use Hopper 6.6.3 with the bundled PreviewUniversal sample. The Follow Dispatch dialogs show v1.10.0. Earlier captures show v1.7.0 through v1.9.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
 
 ## Install the Scripts menu
 
@@ -207,7 +208,7 @@ flowchart LR
 
 ### Keep the evidence
 
-Each dialog performs one action. Run the command again on the same `bl` to take the next action. **Close** leaves the full report in Hopper's log. For each save, check **Where** and select the correct slice folder. Hopper may initially show its parent directory.
+In v1.11, choose **More…** for **Save report…**, **Save comment proposal…** and **Go to method…** at this call. Reopen the command at the same instruction after saving a report. **Close** leaves the full report in Hopper's log. For each save, check **Where** and select the correct slice folder. Hopper may initially show its parent directory.
 
 **Save report…** writes `call.json`. Find `hopper.caller`, `hopper.block`, `hopper.call_references`, `stub`, `import`, `selector` and `candidates`. The `receiver` field is `null`. Check `flow.inputs.x2`, `flow.receiver_origins` and `flow.return_use` against the summary.
 
@@ -229,13 +230,31 @@ Choose **Follow Dispatch…**. The two numbered choices show the implementation 
 
 Choose **2** for PosterRenderer. The entry at `0x1000010d4` adapts the arguments and transfers to `0x100001230`. Choose **Explain Destination…** to examine that body. Use **Save Investigation…** to preserve the call, selection and destination together, then **Return to origin** to restore `0x100001090`. You can [try the same workflow with a Swift protocol](dispatch-universal.md#inspect-native-swift-dispatch).
 
-To inspect the adapter itself, run **Explain This Call** at the original call again. Choose **Go to method…** and enter the number beside PosterRenderer in the full method list in Hopper’s log, here `2`. Click **OK**.
+To inspect the adapter itself, run **Explain This Call** at the original call again. Choose **More… → Go to method…** and enter the number beside PosterRenderer in the full method list in Hopper’s log, here `2`. Click **OK**.
 
 ![Hopper asks for the method number from the report with 2 entered](assets/preview-universal/method-number.png)
 
 Hopper selects the method entry at `0x1000010d4`. Look one instruction down. Double-click `sub_100001230` on the `b` line to reach the Swift implementation. Return to the original call and try method 1. Its branch leads to `0x100001198`.
 
 ![ThumbnailRenderer and PosterRenderer entries each move x2 to x0, then branch to different Swift bodies](assets/preview-universal/method-entries.png)
+
+### Explain the result
+
+Go to `0x100001090` on arm64e. Choose **Scripts → Explain This Call** and look at the instruction after the call. The wrapper adds 1 to `x0`.
+
+![Hopper shows the page argument, the post-call addition and Explain Result](assets/preview-universal/result-call.png)
+
+Choose **Explain Result…**. The first possible method returns `3 × 64 = 192`. The second returns `3 × 512 = 1536`. The wrapper’s addition explains the two numbers you see below. The static analysis cannot determine which renderer ran.
+
+![Hopper shows both possible wrapper results, 193 and 1537](assets/preview-universal/result-methods.png)
+
+Choose **Follow Uses… → 1** to visit `0x100001094`. Verify the addition and choose **Return to origin**. Repeat **Explain This Call → Explain Result…** and choose **Save Investigation…**. Save `render.json` in your arm64e folder. You can also save a Markdown copy as `render.md`.
+
+Choose **Back → More… → Open Investigation…** and select `render.json`. Check the recomputed results. Try reopening it in the arm64 document. The slice check should stop you before any navigation.
+
+![The More menu offers Open Investigation and the separate report and proposal actions](assets/preview-universal/result-more.png)
+
+**Save Proposal…** in the result dialog proposes a conditional comment. **Save comment proposal…** on the call’s **More…** menu proposes just the selector. Save them under different names. Applying either one changes the expected previous comment for the other. Continue with the selector proposal for the [annotation exercise](#apply-annotations).
 
 ### Compare the two slices
 
