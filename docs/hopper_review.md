@@ -31,3 +31,11 @@ python3 hopper_review.py compare decision.json plain.json --fail-on-change
 ```
 
 The comparison reports movement and slice identity separately from changes in result tuples, method and wrapper values, fields, predicates and uncertainty. It pairs guard sources by ascending address within each report. Confirm that these sources have the same meaning when compiler order changes. Matching observations do not prove that the instructions have identical behavior. The optional switch exits with status 1 when observations differ.
+
+## Verify the original evidence
+
+```sh
+python3 hopper_review.py verify examples/StateUniversal decision.json plain.json
+```
+
+This command reads the Mach-O and recomputes each supported report with the saved architecture. Use a matching original or the identical extracted slice. Incomplete analysis, mismatched image identity, edited bytes or a changed proof stop the check with a nonzero exit. Rerunning can require Apple command line tools. Verification establishes reproducibility of the saved analysis. It cannot confirm which path a running program selected.

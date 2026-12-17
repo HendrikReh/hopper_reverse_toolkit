@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -5019,6 +5019,8 @@ def branch_report(ctx, address, caller=None):
         raise ValueError("Select a conditional branch or csel in __text")
     text = ctx.text
     pc = address - text.slide
+    if caller is not None:
+        report["selected_caller"] = hex(caller)
     select = op == "csel"
     flag = select or op.startswith("b.")
     prefix = "x" if word >> 31 else "w"

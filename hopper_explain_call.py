@@ -17,7 +17,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -5019,6 +5019,8 @@ def branch_report(ctx, address, caller=None):
         raise ValueError("Select a conditional branch or csel in __text")
     text = ctx.text
     pc = address - text.slide
+    if caller is not None:
+        report["selected_caller"] = hex(caller)
     select = op == "csel"
     flag = select or op.startswith("b.")
     prefix = "x" if word >> 31 else "w"
@@ -5649,8 +5651,7 @@ def _investigation_address(value):
     return int(value, 16)
 
 
-def _investigation_mapping(ctx, report):
-    image = report.get("image")
+def _image_mapping(ctx, image):
     if not isinstance(image, dict) or not image:
         raise ValueError("Missing investigation image")
     # Container offsets may differ when the exact slice has been extracted.
@@ -5667,16 +5668,22 @@ def _investigation_mapping(ctx, report):
         if type(image.get(key)) is not type(ctx.image[key]) or image[key] != ctx.image[key]:
             raise ValueError(f"Image mismatch ({key}). Select the same build and slice.")
     base = _investigation_address(image.get("image_base"))
+    if type(image.get("slice_offset")) is not int or not 0 <= image["slice_offset"] < 1 << 64:
+        raise ValueError("Inconsistent investigation slice offset")
+    slide = int(ctx.image["image_base"], 16) - base
+    return base, slide, ctx.image["slice_offset"] - image["slice_offset"]
+
+
+def _investigation_mapping(ctx, report):
+    image = report.get("image")
+    base, slide, file_delta = _image_mapping(ctx, image)
     offset = _investigation_address(report.get("offset"))
     if (
         base + offset != _investigation_address(report.get("call_site"))
-        or type(image.get("slice_offset")) is not int
-        or not 0 <= image["slice_offset"] < 1 << 64
         or report.get("file_offset") != image["slice_offset"] + offset
     ):
         raise ValueError("Inconsistent investigation call address or offset")
-    slide = int(ctx.image["image_base"], 16) - base
-    return slide, ctx.image["slice_offset"] - image["slice_offset"]
+    return slide, file_delta
 
 
 def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call"):

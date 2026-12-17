@@ -1,6 +1,6 @@
 # hopper_export_rust_analysis.py
 
-**Version**: 1.14.0
+**Version**: 1.15.0
 **Hopper menu** · **Scripts → Export Rust Analysis**
 
 ## Purpose

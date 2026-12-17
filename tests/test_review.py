@@ -143,3 +143,79 @@ class Review(unittest.TestCase):
         self.assertTrue(hasattr(self.tool, "compare"))
         r = self.call["call"]
         self.assertFalse(self.tool.compare(r, r)["changed"])
+
+    def test_verify_pair(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        rows = self.tool.verify(STATE, [self.c, self.d])
+        self.assertEqual([row["status"] for row in rows], ["verified", "verified"])
+
+    def test_verify_wrong_slice(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        self.decision["image"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "sha256"):
+            self.tool.verify(STATE, [self.save("fake", self.decision)])
+
+    def test_verify_wrong_bytes(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        self.decision["bytes"] = "00000000"
+        with self.assertRaisesRegex(ValueError, "bytes"):
+            self.tool.verify(STATE, [self.save("fake", self.decision)])
+
+    def test_verify_changed_value(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        self.decision["paths"][0]["outputs"]["x0"] = 7
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            self.tool.verify(STATE, [self.save("fake", self.decision)])
+
+    def test_verify_changed_step(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        self.decision["evidence"][0]["instruction"] = "edited"
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            self.tool.verify(STATE, [self.save("fake", self.decision)])
+
+    def test_verify_incomplete(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        self.decision["analysis_state"] = "incomplete"
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.tool.verify(STATE, [self.save("fake", self.decision)])
+
+    def test_verify_memory(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        import hopper_explain_memory as m
+
+        saved = self.save("memory", m.explain_memory(STATE, BASE + 0x1314, "arm64e"))
+        self.assertEqual(self.tool.verify(STATE, [saved])[0]["status"], "verified")
+
+    def test_verify_value_after(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        import hopper_explain_value as v
+
+        saved = self.save(
+            "value", v.explain_value(STATE, BASE + 0x14A0, "x0", "arm64e", after=True)
+        )
+        self.assertEqual(self.tool.verify(STATE, [saved])[0]["status"], "verified")
+
+    def test_verify_function(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        import hopper_explain_function as f
+
+        saved = self.save("function", f.explain_function(STATE, BASE + 0x14A4, "arm64e"))
+        self.assertEqual(self.tool.verify(STATE, [saved])[0]["status"], "verified")
+
+    def test_verify_branch(self):
+        self.assertTrue(hasattr(self.tool, "verify"))
+        saved = self.save("branch", branch.explain_branch(STATE, BASE + 0x14D0, "arm64e"))
+        self.assertEqual(self.tool.verify(STATE, [saved])[0]["status"], "verified")
+
+    def test_verify_selected_value(self):
+        import hopper_explain_value as v
+
+        binary = STATE.parent / "DispatchUniversal"
+        value = v.explain_value(binary, BASE + 0x161C, "x0", "arm64e", caller=BASE + 0x165C)
+        self.assertEqual(value.get("selected_caller"), hex(BASE + 0x165C))
+        self.tool.verify(binary, [self.save("selected", value)])
+
+    def test_verify_selected_branch(self):
+        b = branch.explain_branch(STATE, BASE + 0x14D0, "arm64e", caller=BASE + 0xF28)
+        self.assertEqual(b.get("selected_caller"), hex(BASE + 0xF28))
+        self.tool.verify(STATE, [self.save("selected", b)])

@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -1595,6 +1595,8 @@ def explain_value(path, address, register, arch=None, document=None, caller=None
             if document.backgroundProcessActive()
             else "ready",
         }
+        if caller is not None:
+            report["selected_caller"] = hex(caller)
         report["uses"] = []
         try:
             flow = Flow(text, header, document)

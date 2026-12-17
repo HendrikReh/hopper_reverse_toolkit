@@ -6,16 +6,25 @@ import argparse
 import json
 import re
 from collections import Counter
+from contextlib import ExitStack
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from hopper_explain_call import (
+    AnalysisContext,
+    _check_investigation_evidence,
     _format_path,
+    _image_mapping,
+    _investigation_address,
     _investigation_header,
     _read_record,
     atomic_output,
+    branch_report,
     check_outputs,
+    decision_report,
+    function_report,
     make_investigation,
+    reopen_investigation,
 )
 
 TOOLS = {
@@ -348,6 +357,67 @@ def compare(before, after):
     }
 
 
+def verify_one(ctx, path, report):
+    if report.get("analysis_state") == "incomplete":
+        raise ValueError("Saved analysis was incomplete")
+    if report["tool"] == "hopper_explain_call.py":
+        reopen_investigation(ctx, path)
+        return
+    _, slide, file_delta = _image_mapping(ctx, report["image"])
+    address = _investigation_address(site(report)) + slide
+    caller = report.get("selected_caller")
+    if caller is not None:
+        caller = _investigation_address(caller) + slide
+    if "bytes" not in report or ctx.text.read(address - ctx.text.slide, 4).hex() != report["bytes"]:
+        raise ValueError("Saved instruction bytes differ")
+    kind = TOOLS[report["tool"]]
+    if kind == "value":
+        from hopper_explain_value import explain_value
+
+        fresh = explain_value(
+            ctx.path,
+            address,
+            report["register"],
+            ctx.image["architecture"],
+            caller=caller,
+            after=report["position"] == "after",
+        )
+    elif kind == "memory":
+        from hopper_explain_memory import explain_memory
+
+        fresh = explain_memory(ctx.path, address, ctx.image["architecture"], caller=caller)
+    else:
+        analyze = (
+            function_report
+            if kind == "function"
+            else decision_report
+            if report.get("kind") == "decision"
+            else branch_report
+        )
+        fresh = analyze(ctx, address, caller)
+    _check_investigation_evidence(report, fresh, slide, file_delta, kind)
+
+
+def verify(binary, inputs):
+    result = []
+    contexts = {}
+    with ExitStack() as stack:
+        for path, report in records(inputs):
+            arch = report["image"]["architecture"]
+            if arch not in ("arm64", "arm64e"):
+                raise ValueError("Expected arm64 or arm64e")
+            if arch not in contexts:
+                contexts[arch] = stack.enter_context(AnalysisContext(binary, arch))
+            try:
+                verify_one(contexts[arch], path, report)
+            except (TypeError, KeyError, AttributeError, ValueError) as error:
+                raise ValueError(f"{path}: {error}") from error
+            result.append(
+                {"file": str(path), "site": site(report), "arch": arch, "status": "verified"}
+            )
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -367,6 +437,11 @@ def main():
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
     diff.add_argument("--fail-on-change", action="store_true")
+    verify_cmd = commands.add_parser(
+        "verify", help="Recompute saved evidence against the original binary"
+    )
+    verify_cmd.add_argument("binary", type=Path)
+    verify_cmd.add_argument("inputs", nargs="+", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "search":
@@ -387,6 +462,9 @@ def main():
             print(json.dumps(delta, indent=2, ensure_ascii=False))
             if args.fail_on_change and delta["changed"]:
                 raise SystemExit(1)
+            return
+        if args.command == "verify":
+            print(json.dumps(verify(args.binary, args.inputs), indent=2))
             return
         check_outputs(args.input, args.output)
         text = graph(

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.15.0
+
+- [Verify saved evidence](docs/hopper_review.md#verify-the-original-evidence) against the original Mach-O, including the architecture, digest, instruction and recalculated observations.
+
 ## v1.14.0
 
 - [Compare reports](docs/hopper_review.md#compare-slices-or-builds) from different builds or slices and separate changed results from changed addresses.
