@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.10.0 (unreleased)
+## v1.10.0
 
 - [Follow Dispatch…](docs/hopper_explain_call.md#follow-a-dispatch) in Explain This Call connects Objective-C messages and indirect arm64 and arm64e calls to candidate implementations. Inspect the evidence, explain a destination, return to the original instruction, copy a summary or save an investigation as JSON or Markdown.
 - Trace supported Swift protocol witnesses, class methods and closures, C callbacks and simple C++ virtual calls. Reports distinguish the static evidence from the unknown runtime target. Explain This Function also describes arithmetic in small leaf functions.
