@@ -27,6 +27,7 @@ def updated_scripts():
                 "Swift layout": (ROOT / "_swift_layout.py").read_text(encoding="utf-8"),
                 "investigation record": (ROOT / "_investigation.py").read_text(encoding="utf-8"),
                 "investigation": (ROOT / "_investigation.py").read_text(encoding="utf-8"),
+                "scenarios": (ROOT / "_scenarios.py").read_text(encoding="utf-8"),
                 "result flow": (ROOT / "_result_flow.py").read_text(encoding="utf-8"),
             },
         ),
@@ -79,6 +80,10 @@ def updated_scripts():
     path, original, body = compose("hopper_explain_function.py", "branch engine", branch)
     if original != body:
         yield path, body
+
+    path, original, memory = compose("hopper_explain_memory.py", "branch engine", branch)
+    if original != memory:
+        yield path, memory
 
     # Follow Dispatch can explain a destination in the standalone Call script.
     # Only include the canonical analysis sections, never another menu entry.

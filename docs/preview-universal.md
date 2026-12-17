@@ -1,6 +1,6 @@
 # PreviewUniversal walkthrough for Hopper and Hopper Reverse Toolkit
 
-How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.11.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
+How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.12.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
 
 **Already installed?** Open [`examples/PreviewUniversal`](../examples/PreviewUniversal) in Hopper, select **AArch64e** in the FAT archive picker, click **Next** and confirm the Mach-O settings. Wait for **Background analysis ended** in the log, then choose **Navigate → Go To Address or Symbol…**. Enter `0x100001090`. Click the `bl` line and choose **Scripts → Explain This Call**. Look for `Sends renderPage:` and two matching methods. On **arm64**, use `0x100000fb8`. [Read the result](#explain-this-call) or start the full walkthrough below.
 
@@ -25,10 +25,11 @@ In Terminal, open the repository root and run the installer. To check for missin
 python3 tools/install_hopper.py
 ```
 
-**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all eight entries.
+**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all nine entries.
 
 | Menu item | Source file |
 |---|---|
+| Explain This Memory | `hopper_explain_memory.py` |
 | Explain This Function | `hopper_explain_function.py` |
 | Explain This Branch | `hopper_explain_branch.py` |
 | Explain This Call | `hopper_explain_call.py` |
@@ -40,9 +41,9 @@ python3 tools/install_hopper.py
 
 ![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, four explainers and all three exporters](assets/preview-universal/scripts-menu.png)
 
-**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the eight files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
+**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the nine files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
-Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the eight installed files out of the folder and reload.
+Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the nine installed files out of the folder and reload.
 
 **Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
@@ -612,7 +613,7 @@ On a compatible Mac with debugging enabled, open the **arm64** thin sample. Use 
   -l Mach-O -a -o -f -j 0x100001090 -e "$lab/arm64e/Preview"
 ```
 
-- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The eight installed tools also work without opening the editor.
+- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The nine installed tools also work without opening the editor.
 - **MCP.** If using an MCP client, see **Help → Hopper Help** and [Hopper's FAQ](https://www.hopperapp.com/faq.html). For the standard macOS installation the local STDIO command is `/Applications/Hopper Disassembler.app/Contents/MacOS/HopperMCPServer` with an empty argument list. Inspect the client's data sharing and access settings first. Ask for a read-only summary of the branch at `0x100000eb8` and check the returned addresses yourself. The toolkit commands operate independently of MCP.
 - **Other inputs and extensions.** The executable loader, DYLD and DriverKit cache readers, additional binary loading and segment editing solve different layout problems. Preview already supplies a complete Mach-O mapping. Keep one image per document for Explain This Call. Other CPU modes, Thumb, raw data, Windows and ELF loaders require suitable inputs. For custom loader and CPU extensions see the [Hopper SDK](https://www.hopperapp.com/download).
 
@@ -631,3 +632,9 @@ On a compatible Mac with debugging enabled, open the **arm64** thin sample. Use 
 | New Terminal tab lost `$lab` | Set `lab` to the printed parent directory containing `arm64` and `arm64e`, then return to the repository root. |
 
 **Finish.** Keep the databases, the original inputs and any reports you want to revisit together. The example in Git remains unchanged. Return to the [toolkit reference](../README.md#documentation) for the individual schemas and options.
+
+## Inspect a runtime choice
+
+In the arm64e slice go to `0x100000eb8`. Choose **Scripts → Explain This Branch → Explain Decision…**. The instruction tests bit 0 of x20. Both destinations are visible. **Why Unknown?** explains why the runtime choice remains open. Use **Follow Inputs…** to inspect the available evidence.
+
+![Hopper shows both destinations of the bit test](assets/preview-universal/preview-decision.png)

@@ -2,7 +2,7 @@
 
 Why does a function with one direct call produce two different results? Open [DispatchUniversal](../examples/DispatchUniversal) in Hopper 6, select **AArch64e** and wait for background analysis. The screenshots use the bundled stripped sample. The result dialogs show v1.11.0 in Hopper 6.7.0. Earlier screenshots use Hopper 6.6.3. You can complete the exercise without running it.
 
-[Install the eight scripts](preview-universal.md#install-the-scripts-menu) · [Source, build and address card](../examples/dispatch/README.md)
+[Install the nine scripts](preview-universal.md#install-the-scripts-menu) · [Source, build and address card](../examples/dispatch/README.md)
 
 ## Compare callers
 
@@ -130,3 +130,13 @@ python3 export_graphml.py enriched.json witnesses.graphml \\
 Expect two candidate edges. Omit `--confidence candidate` to see the unresolved alternative as well. In our Hopper 6.6.3 exports each slice contained 81 grouped sites. Matching the basic blocks to the binary recovered five extra register calls in `discovered_calls`. The [logical graph](enrich_hopper_exports.md#reading-a-dispatch-site) has 83 edges after following stubs and expanding alternatives. The original 81 sites still determine function degrees.
 
 Return to [PreviewUniversal](preview-universal.md#explain-this-function) to compare a selector-based call with two possible method bodies.
+
+## Check the next call
+
+In the arm64e slice select `0x100001174`. Choose **Explain This Call → Explain Result… → Follow Uses…**. The first store consumes x0. The next call might also consume it.
+
+![Local uses include a possible argument](assets/dispatch-universal/dispatch-uses.png)
+
+Choose **Follow Across Calls…**. The next function sets w0 to 7 before reading it, so only the store remains. Choose **1** to visit the store and **Return to origin** to go back.
+
+![Only the store survives the callee check](assets/dispatch-universal/dispatch-across.png)

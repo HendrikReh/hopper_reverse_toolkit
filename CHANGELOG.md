@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.12.0
+
+- [Compare decisions](docs/state-universal.md#compare-decisions) across two tested bits. Preserve intermediate returns and related register values even when the caller continues.
+- Inspect [integer memory operations](docs/hopper_explain_memory.md), candidate Swift fields and anonymous offsets. Follow consumers across direct calls and inspect why a trace stopped.
+- [Export evidence graphs](docs/hopper_review.md) from saved investigations. Reopen earlier call records with the same identity and proof checks.
+
 ## v1.11.0
 
 - [Explain Result…](docs/hopper_explain_call.md#explain-a-result) connects call, function and dispatch reports to conditional calculations. Inspect field records, candidate returns, wrapper arithmetic and supporting instructions.

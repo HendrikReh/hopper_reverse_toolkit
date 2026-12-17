@@ -20,7 +20,7 @@ The generators prefer the full `calls` array, even when it is empty. If it is ab
 
 ## Standalone Hopper scripts
 
-Hopper provides `Document` at runtime. The eight scripts can run without sibling files or a module search path. The exporters share procedure traversal, optional property access, nonblocking background checks and output handling. The call graph and Rust exporters also share call collection.
+Hopper provides `Document` at runtime. The nine scripts can run without sibling files or a module search path. The exporters share procedure traversal, optional property access, nonblocking background checks and output handling. The call graph and Rust exporters also share call collection.
 
 Edit the canonical Mach-O reader and Apple tool adapters in `_apple.py`. All four explainers and the exporters share JSON output code. Edit the shared ARM64 reader and trace engine in `hopper_explain_call.py`. Edit the shared Swift and dispatch readers in `_swift_metadata.py` and `_dispatch.py`. The sync tool embeds these sections in Explain This Call, copies the call engine into Explain This Branch and the branch engine into Explain This Function. It also copies just the analysis sections needed by **Explain Destination…** back into the standalone call script. Each file retains its own menu entry point. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py`. Edit the block bounds shared by the metadata and Rust exporters in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` from the repository root, then `python3 -m unittest` to verify the copies. The annotation parsers live in `hopper_apply_annotations.py`.
 

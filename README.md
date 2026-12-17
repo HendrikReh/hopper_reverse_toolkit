@@ -6,13 +6,15 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org)
 [![Hopper](https://img.shields.io/badge/Hopper-v6-orange)](https://www.hopperapp.com/)
 
-**Version**: 1.11.0
+**Version**: 1.12.0
 **Last updated**: 2026-12-17
 **Maintained by**: <hendrik.reh@blacksmith-consulting.ai>
 
 This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
 
-**New in [v1.11.0](CHANGELOG.md#v1110)** [Explain Result…](docs/hopper_explain_call.md#explain-a-result) shows how a possible implementation and its caller produce a value. Compare related calls, follow uses and reopen an investigation. [Try the illustrated StateUniversal walkthrough](docs/state-universal.md).
+**[Explain This Decision](docs/state-universal.md#compare-decisions)** follows related outputs through integer registers and memory. [Review a saved investigation](docs/hopper_review.md) offline.
+
+[Explain Result…](docs/hopper_explain_call.md#explain-a-result) shows how a possible implementation and its caller produce a value. Compare related calls, follow uses and reopen an investigation. [Try the illustrated StateUniversal walkthrough](docs/state-universal.md).
 
 **[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
 
@@ -53,27 +55,29 @@ For Hopper scripting details beyond the toolkit workflow, see [`docs/hopper_6_2_
 
 | File | Version | Purpose |
 |---|---:|---|
-| `hopper_explain_function.py` | 1.11.0 | Explain a function, its calls and possible return values |
-| `hopper_explain_branch.py` | 1.11.0 | Explain a branch or conditional selection |
-| `hopper_explain_value.py` | 1.11.0 | Trace a register before or after an instruction and recover possible text |
-| `hopper_explain_call.py` | 1.11.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
-| `hopper_export_metadata.py` | 1.11.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
-| `hopper_export_callgraph.py` | 1.11.0 | Export a procedure call graph with call-site and call-type metadata |
-| `hopper_export_rust_analysis.py` | 1.11.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
-| `hopper_apply_annotations.py` | 1.11.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
-| `enrich_hopper_exports.py` | 1.11.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
+| `hopper_explain_memory.py` | 1.12.0 | Inspect integer loads, stores and candidate field layouts |
+| `hopper_review.py` | 1.12.0 | Review saved evidence offline |
+| `hopper_explain_function.py` | 1.12.0 | Explain a function, its calls and possible return values |
+| `hopper_explain_branch.py` | 1.12.0 | Explain a branch or conditional selection |
+| `hopper_explain_value.py` | 1.12.0 | Trace a register before or after an instruction and recover possible text |
+| `hopper_explain_call.py` | 1.12.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_export_metadata.py` | 1.12.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
+| `hopper_export_callgraph.py` | 1.12.0 | Export a procedure call graph with call-site and call-type metadata |
+| `hopper_export_rust_analysis.py` | 1.12.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
+| `hopper_apply_annotations.py` | 1.12.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
+| `enrich_hopper_exports.py` | 1.12.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
 | `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
-| `export_graphml.py` | 1.11.0 | Convert `*.callgraph.json` into GraphML |
-| `generate_mermaid.py` | 1.11.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
-| `json_to_mermaid_architecture.py` | 1.11.0 | Synthesize a higher-level Mermaid architecture diagram |
-| `generate_c4_architecture.py` | 1.11.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
-| `prompt_pack/` | 1.11.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
+| `export_graphml.py` | 1.12.0 | Convert `*.callgraph.json` into GraphML |
+| `generate_mermaid.py` | 1.12.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
+| `json_to_mermaid_architecture.py` | 1.12.0 | Synthesize a higher-level Mermaid architecture diagram |
+| `generate_c4_architecture.py` | 1.12.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
+| `prompt_pack/` | 1.12.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
 | `CHANGELOG.md` | n/a | Bundle history |
 | `README.md` | n/a | This document |
 
 ## Quick start
 
-[Install the eight standalone scripts](docs/preview-universal.md#install-the-scripts-menu) in `~/Library/Application Support/Hopper/Scripts/`. Choose **Scripts → Reload Script Folder Content** in Hopper. Keep the command-line tools and their Python modules together in the checkout.
+[Install the nine standalone scripts](docs/preview-universal.md#install-the-scripts-menu) in `~/Library/Application Support/Hopper/Scripts/`. Choose **Scripts → Reload Script Folder Content** in Hopper. Keep the command-line tools and their Python modules together in the checkout.
 
 ```sh
 python3 tools/install_hopper.py

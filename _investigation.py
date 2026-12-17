@@ -61,7 +61,7 @@ def make_investigation(report, candidate=None, destination=None):
 # End shared investigation record.
 
 # Shared investigation (edit in _investigation.py, then run tools/sync_hopper.py).
-def _read_investigation(path):
+def _read_record(path):
     import stat
 
     def unique(pairs):
@@ -95,6 +95,11 @@ def _read_investigation(path):
         )
     except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError("Invalid investigation JSON") from error
+    return data
+
+
+def _read_investigation(path):
+    data = _read_record(path)
     _investigation_header(data)
     if data.get("kind") != "dispatch_investigation":
         return make_investigation(data)
@@ -167,6 +172,8 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
                     return False
                 if old["version"].startswith("1.10."):
                     ignore.update({"result_flow", "selected_caller"} - old.keys())
+            if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
+                ignore.update({"callee_results","replay_limit"} - old.keys())
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:
