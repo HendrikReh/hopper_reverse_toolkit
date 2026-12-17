@@ -1,6 +1,6 @@
 # enrich_hopper_exports.py
 
-**Version**: 1.8.0
+**Version**: 1.9.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose
@@ -34,6 +34,16 @@ The merger rejects differing identified slices or a mix of identified and uniden
 
 Multiple references from one caller and call site become one call. The unique direct destination supplies the edge. Additional references, including Objective-C candidate methods, stay in `references`. Unresolved destinations remain null and count as outgoing calls without creating guessed incoming edges. Records without a call-site address remain separate.
 
+### Physical and logical calls
+
+The physical `calls` array retains Hopper's grouped targets, references and call-site addresses. Only these calls contribute to function degrees and rankings. Each call also has a `kind`, a `confidence` and an `evidence` object. Direct Hopper references are `reported`. Section ranges can identify a linker stub. A matching instruction can confirm a direct destination. A disagreement keeps the exported address, sets confidence to `unknown` and adds a warning.
+
+The separate `logical_calls` array follows a recognized immediate forwarding branch or uses an import binding such as `import:libA/_foo`. Its evidence records the intermediate address in `via`. An Objective-C selector match or an aligned register value in `__text` yields a `candidate` edge. Dispatch can still reach another destination, so the array also retains an unresolved edge with a null target. Candidate method entries remain in the evidence when a recognized adapter leads to a different body.
+
+Use `--binary` to check instructions, distinguish tail transfers from other branches and ask [Explain This Call](hopper_explain_call.md) about stubs and register calls. Both exports need a matching Mach-O identity. The selected slice must match the UUID, SHA-256, CPU, subtype, architecture and preferred base. The analyzer reads unslid addresses and reports results at the metadata document's base.
+
+Analysis checks the first 8,192 grouped calls, explains up to 128 stub or register calls and uses up to 64 matching methods per explanation. Warnings indicate when a limit is reached. Remaining calls keep the exported evidence. The tool considers sites in the graph and does not scan for omitted calls.
+
 ### Interestingness scoring
 
 - In-degree contributes up to 24 points (capped at 20 callers, x1.2)
@@ -54,12 +64,22 @@ python enrich_hopper_exports.py <metadata.json> <callgraph.json> \
     --out-md architecture_summary.md
 ```
 
+To compare the two views for a matching export, run
+
+```bash
+python enrich_hopper_exports.py app.hopper_export.json app.callgraph.json --binary ./app
+python generate_mermaid.py enriched_analysis.json --view physical --callflow physical.mmd
+python generate_mermaid.py enriched_analysis.json --view logical --callflow logical.mmd
+python export_graphml.py enriched_analysis.json logical.graphml --view logical
+```
+
 ### Arguments
 
 | Argument | Required | Default | Description |
 |---|---|---|---|
 | `metadata_json` | yes | -- | Path to `*.hopper_export.json` |
 | `callgraph_json` | yes | -- | Path to `*.callgraph.json` |
+| `--binary` | no | omitted | Original arm64 or arm64e Mach-O, including a universal binary |
 | `--out-json` | no | `enriched_analysis.json` | Output enriched JSON path |
 | `--out-md` | no | `architecture_summary.md` | Output Markdown summary path |
 
