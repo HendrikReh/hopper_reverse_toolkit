@@ -1,9 +1,9 @@
 title: Hopper Reverse Toolkit
-description: Export Hopper analysis with Python, map function calls, and generate architecture diagrams.
+description: Trace calls and register values on Apple silicon, export Hopper analysis and generate architecture diagrams.
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v1.7.0
+release: v1.8.0
 include:
   - _hopper_utils.md
 exclude:

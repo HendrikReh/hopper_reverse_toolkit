@@ -9,7 +9,7 @@ layout: default
         <path fill="currentColor" d="M1 14Q122-5 271 4q26 2 38 7l-6 2 4 3C212 4 81 10 8 19l-7-2 5-2Z"/>
         <path fill="none" stroke="currentColor" stroke-width="2" d="M25 19Q147 2 277 11"/>
       </svg></span>.</h1>
-      <p>Turn Hopper Disassembler exports into call graphs and architecture diagrams. Send reviewed labels and comments back to Hopper.</p>
+      <p>Trace calls and register values on Apple silicon in Hopper Disassembler. Map the call graph and send reviewed comments back to Hopper.</p>
       <div class="buttons">
         <a class="cta main-action" href="#quick-start">Get started <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
         <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Download ZIP</a>
@@ -48,11 +48,14 @@ layout: default
   <div>
     <h2>Quick start</h2>
     <ol>
-      <li><h3>Install the five scripts</h3>
-        <p>Unzip the toolkit, <a href="preview-universal.html#install-the-scripts-menu">copy the scripts into Hopper’s Scripts folder</a> and choose <strong>Scripts → Reload Script Folder Content</strong>.</p>
+      <li><h3>Install the six scripts</h3>
+        <p>Unzip the toolkit and run <code>python3 tools/install_hopper.py</code> from its folder in Terminal. For an existing installation, <a href="preview-universal.html#install-the-scripts-menu">check and back up your scripts</a>. In Hopper, choose <strong>Scripts → Reload Script Folder Content</strong>.</p>
       </li>
       <li><h3>Explore a call in Hopper</h3>
         <p>Open <code>examples/PreviewUniversal</code> as AArch64e. After analysis finishes, select the <code>bl</code> at <code>0x100001090</code> and choose <a href="hopper_explain_call.html">Scripts → Explain This Call</a>. Look for two methods matching <code>renderPage:</code>.</p>
+      </li>
+      <li><h3>Trace the page number</h3>
+        <p>At the same call, choose <a href="hopper_explain_value.html">Scripts → Explain This Value</a> and enter <code>x2</code>. Follow the value <code>3</code> back to the caller. Run it again with <code>strings</code> to find <code>--poster</code>.</p>
       </li>
       <li><h3>Generate a diagram</h3>
         <p>Run <a href="hopper_export_metadata.html">Export Metadata</a> and <a href="hopper_export_callgraph.html">Export Call Graph</a> from the Scripts menu. In Terminal, open the toolkit folder and run the commands for your format, replacing <code>/path/to/App</code> with your binary’s path.</p>
