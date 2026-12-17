@@ -359,3 +359,28 @@ class PreviewFlowTests(unittest.TestCase):
                     "Sends renderPage:",
                 )
                 self.assertIn("--poster", calls.describe(report))
+                self.assertTrue(hasattr(calls, "call_dialog"))
+                summary = calls.call_dialog(report)
+                self.assertLessEqual(len(summary.splitlines()), 12)
+                for fact in (
+                    "renderPage:",
+                    "Receiver unknown",
+                    "ThumbnailRenderer",
+                    "PosterRenderer",
+                    "x2",
+                    "3 [confirmed]",
+                    "--poster",
+                    "add x0, x0, #1",
+                ):
+                    self.assertIn(fact, summary)
+                self.assertIn("Go to", summary)
+
+
+class DialogTests(unittest.TestCase):
+    def test_long_output_points_to_full_log(self):
+        message = "\n".join(f"Finding {i}" for i in range(50))
+        self.assertTrue(hasattr(values, "dialog_text"))
+        shown = values.dialog_text(message)
+        self.assertLessEqual(len(shown.splitlines()), 12)
+        self.assertIn("log", shown)
+        self.assertEqual(values.dialog_text("Trace\n3 [confirmed]"), "Trace\n3 [confirmed]")

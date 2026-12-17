@@ -13,7 +13,7 @@ A report for the [Swift fixture](../tests/fixtures/Preview.swift) shows a direct
 
 ## Read the call evidence
 
-The `flow` section in the JSON report describes the selected instruction and the direct callers used for the trace. Existing report and proposal fields keep their v1.7 meaning.
+Hopper shows a short summary. Open the log for the full list of numbered methods and instructions. The `flow` section in the JSON report describes the selected instruction and the direct callers used for the trace. Existing report and proposal fields keep their v1.7 meaning.
 
 | Field in `flow` | How to read it |
 |---|---|

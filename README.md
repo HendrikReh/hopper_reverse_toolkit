@@ -12,7 +12,7 @@
 
 This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
 
-**v1.8.0 is in development.** [Explain This Call](docs/hopper_explain_call.md) follows arguments through direct callers, links possible receivers to branches and shows immediate uses of the return value. [Explain This Value](docs/hopper_explain_value.md) traces a selected register or finds text assembled from immediate instructions. [View the changes](CHANGELOG.md).
+**New in [v1.8.0](CHANGELOG.md#v180)** [Explain This Call](docs/hopper_explain_call.md) follows arguments through direct callers, links possible receivers to branches and shows immediate uses of the return value. [Explain This Value](docs/hopper_explain_value.md) traces a selected register or finds text assembled from immediate instructions. [View the changes](CHANGELOG.md).
 
 **[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
 

@@ -808,6 +808,14 @@ def show_steps(steps):
     return [f"{i}. {item['address']}  {item['instruction']}" for i, item in enumerate(steps, 1)]
 
 
+def dialog_text(message):
+    """Leave room for Hopper's buttons. The complete report stays in the log."""
+    lines = message.splitlines()
+    if len(lines) <= 12 and len(message) <= 1800:
+        return message
+    return "\n".join(lines[:11])[:1750] + "\nSee the Hopper log for the full report."
+
+
 def go_to_step(document, steps):
     selected = Document.ask("Evidence number from the report in the log")
     if selected:
@@ -999,7 +1007,7 @@ def run_in_hopper():
     if steps:
         buttons.append("Go to evidence…")
     document.log(message)
-    choice = Document.message(message[:1800], buttons)
+    choice = Document.message(dialog_text(message), buttons)
     if choice == 1:
         output = Document.askFile("Save JSON", str(path.parent), True)
         if output:

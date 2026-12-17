@@ -861,6 +861,14 @@ def show_steps(steps):
     return [f"{i}. {item['address']}  {item['instruction']}" for i, item in enumerate(steps, 1)]
 
 
+def dialog_text(message):
+    """Leave room for Hopper's buttons. The complete report stays in the log."""
+    lines = message.splitlines()
+    if len(lines) <= 12 and len(message) <= 1800:
+        return message
+    return "\n".join(lines[:11])[:1750] + "\nSee the Hopper log for the full report."
+
+
 def go_to_step(document, steps):
     selected = Document.ask("Evidence number from the report in the log")
     if selected:
@@ -1108,6 +1116,28 @@ def flow_steps(flow):
     return list(by_address.values())
 
 
+def describe_origins(flow):
+    lines = []
+    lines.append("  x0  possible receiver origins")
+    for origin in flow["receiver_origins"]:
+        branch = origin.get("condition")
+        label = "    " + value_label(origin)
+        if branch:
+            outcome = "taken" if branch["taken"] else "fallthrough"
+            op = branch["instruction"]
+            if "register" in branch:
+                op += " " + branch["register"]
+            if "bit" in branch:
+                op += f", #{branch['bit']}"
+            label += f" via {op} at {branch['address']} ({outcome})"
+            if "input_text" in branch:
+                label += f" · possible helper input {branch['input_text']!r}"
+        lines.append(label)
+    if flow["inputs"]["x0"]["status"] == "unknown":
+        lines.append("    Additional unresolved path")
+    return lines
+
+
 def describe_flow(report):
     flow = report["flow"]
     lines = ["Register inputs before the call (" + flow["scope"] + ")"]
@@ -1115,23 +1145,7 @@ def describe_flow(report):
         lines.append("Callers  " + ", ".join(flow["callers"]))
     for reg, value in flow["inputs"].items():
         if reg == "x0" and flow["receiver_origins"]:
-            lines.append("  x0  possible receiver origins")
-            for origin in flow["receiver_origins"]:
-                branch = origin.get("condition")
-                label = "    " + value_label(origin)
-                if branch:
-                    outcome = "taken" if branch["taken"] else "fallthrough"
-                    op = branch["instruction"]
-                    if "register" in branch:
-                        op += " " + branch["register"]
-                    if "bit" in branch:
-                        op += f", #{branch['bit']}"
-                    label += f" via {op} at {branch['address']} ({outcome})"
-                    if "input_text" in branch:
-                        label += f" · possible helper input {branch['input_text']!r}"
-                lines.append(label)
-            if value["status"] == "unknown":
-                lines.append("    Additional unresolved path")
+            lines.extend(describe_origins(flow))
         else:
             role = " (target register)" if reg == flow.get("target_register") else ""
             lines.append(f"  {reg}{role}  {value_label(value)}")
@@ -1374,6 +1388,30 @@ def describe(report):
     return "\n".join(lines)
 
 
+def call_dialog(report):
+    """Fit the branch evidence and return use into Hopper's short message sheet."""
+    flow = report["flow"]
+    if not flow["receiver_origins"] or "selector" not in report:
+        return dialog_text(describe(report))
+    inputs = flow["inputs"]
+    lines = [
+        f"{report['image']['architecture']}  {report['call_site']}  {report['mnemonic']} → {report['target']}",
+        f"{report['stub']['section']}  {report['stub']['branch']} via {report['stub']['import_slot']}",
+        f"{report['import']['symbol']} ({report['import']['binding']})  ·  x1 ← {report['selector']}",
+        f"Sends {report['selector']} via {report['selector_ref']}. Receiver unknown.",
+    ]
+    if report["analysis_state"] == "incomplete":
+        lines.append("Hopper is still analyzing. Repeat after analysis finishes.")
+    lines.extend(report["warnings"])
+    lines.append(f"x2  {value_label(inputs['x2'])}  ({flow['scope']})")
+    if "return_use" in flow:
+        effect = flow["return_use"]
+        lines.append(f"After return  {effect['address']}  {effect['instruction']}")
+    lines.append("Go to method… and Go to evidence… use the numbers in the log.")
+    lines.extend(describe_origins(flow))
+    return dialog_text("\n".join(lines))
+
+
 def run_in_hopper():
     document = Document.getCurrentDocument()
     if document is None:
@@ -1390,7 +1428,7 @@ def run_in_hopper():
         buttons.append("Go to method…")
     if steps:
         buttons.append("Go to evidence…")
-    choice = Document.message(message[:1800], buttons)
+    choice = Document.message(call_dialog(report), buttons)
     if choice is None or not 0 < choice < len(buttons):
         return
     if buttons[choice] == "Go to evidence…":

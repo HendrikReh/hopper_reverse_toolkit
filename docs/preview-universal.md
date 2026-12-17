@@ -13,7 +13,7 @@ How can the same call site reach two different page renderers? Use Hopper to fol
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-The screenshots show **Hopper Disassembler 6.6.3 on macOS** with toolkit v1.7.0. In v1.8 the Scripts menu adds Explain This Value and the call report includes register evidence. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The screenshots show **Hopper Disassembler 6.6.3 on macOS** with the bundled PreviewUniversal sample. The menu, register traces and two main call reports show v1.8.0. Some earlier screenshots show v1.7.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions](../examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
 
 ## Install the Scripts menu
 
@@ -34,7 +34,7 @@ python3 tools/install_hopper.py
 | Export Call Graph | `hopper_export_callgraph.py` |
 | Export Rust Analysis | `hopper_export_rust_analysis.py` |
 
-![Hopper Scripts menu with toolkit v1.7 with Reload Script Folder Content, Apply Annotations, Explain This Call and all three exporters](assets/preview-universal/scripts-menu.png)
+![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, Explain This Call, Explain This Value and all three exporters](assets/preview-universal/scripts-menu.png)
 
 **Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the six files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
@@ -149,26 +149,27 @@ The **virtual address** is what the CPU sees at this mapping. The **image offset
 
 Run **Scripts → Explain This Call** on the highlighted `bl`. No export or AI service is required. Check the architecture and address on the first line. The report identifies the selector and leaves the runtime receiver unknown.
 
-![Explain This Call on arm64e with the direct target, authenticated import, renderPage: selector, two candidate methods and four action buttons](assets/preview-universal/arm64e-report.png)
+![Explain This Call on arm64e with the direct target, authenticated import, renderPage: selector, two receiver candidates, the page argument and the return instruction](assets/preview-universal/arm64e-report.png)
 
 <details>
-<summary>Read the original v1.7 arm64e report as text</summary>
+<summary>Read the arm64e summary as text</summary>
 
 ```text
-arm64e  0x100001090  bl
-Caller  sub_100001080
-Direct target  0x1000013c0
+arm64e  0x100001090  bl → 0x1000013c0
 __objc_stubs  braa x16, x17 via 0x100004068
-libobjc / _objc_msgSend (auth-bind)
+_objc_msgSend (auth-bind)  ·  x1 ← renderPage:
 Sends renderPage: via 0x100008148. Receiver unknown.
-Matching methods in this image (2)
-  1. -[Preview.ThumbnailRenderer renderPage:]  0x1000010c8 → 0x100001198
-  2. -[Preview.PosterRenderer renderPage:]  0x1000010d4 → 0x100001230
+x2  3 [confirmed]  (direct callers)
+After return  0x100001094  add x0, x0, #1
+Go to method… and Go to evidence… use the numbers in the log.
+  x0  possible receiver origins
+    Preview.ThumbnailRenderer [candidate] via tbz w20, #0 at 0x100000eb8 (taken) · possible helper input '--poster'
+    Preview.PosterRenderer [candidate] via tbz w20, #0 at 0x100000eb8 (fallthrough) · possible helper input '--poster'
 ```
 
 </details>
 
-**In v1.8**, look below the method list for `x2  3`, the branch at `0x100000eb8` and the addition at `0x100001094`. Choose **Go to evidence…** and enter the number from the log beside `0x100000f10`. This takes you to the instruction that supplies the page number. Use **Navigate → Go Back** to return to the call.
+Look for `x2  3`, the branch at `0x100000eb8` and the addition at `0x100001094`. Choose **Go to evidence…** and enter the number beside `0x100000f10` in the log. This takes you to the instruction that supplies the page number. Use **Navigate → Go Back** to return to the call.
 
 To check the direct target, close the report and jump to `0x1000013c0`. The final `braa x16, x17` is the branch shown in the report. Use **Navigate → Go Back** to return to the original `bl` before running the script again.
 
@@ -191,7 +192,7 @@ flowchart LR
 
 Each dialog performs one action. Run the command again on the same `bl` to take the next action. **Close** leaves the full report in Hopper's log. For each save, check **Where** and select the correct slice folder. Hopper may initially show its parent directory.
 
-**Save report…** writes `call.json`. Find `hopper.caller`, `hopper.block`, `hopper.call_references`, `stub`, `import`, `selector` and `candidates`. The `receiver` field is `null`.
+**Save report…** writes `call.json`. Find `hopper.caller`, `hopper.block`, `hopper.call_references`, `stub`, `import`, `selector` and `candidates`. The `receiver` field is `null`. Check `flow.inputs.x2`, `flow.receiver_origins` and `flow.return_use` against the summary.
 
 ![Hopper Save JSON dialog with call.json as the filename and arm64e as the destination](assets/preview-universal/save-report.png)
 
@@ -201,7 +202,7 @@ Each dialog performs one action. Run the command again on the same `bl` to take 
 
 ### Visit a candidate method
 
-Choose **Go to method…** and enter the number beside PosterRenderer in the report, here `2`. Click **OK**.
+Choose **Go to method…** and enter the number beside PosterRenderer in the full method list in Hopper’s log, here `2`. Click **OK**.
 
 ![Hopper asks for the method number from the report with 2 entered](assets/preview-universal/method-number.png)
 
@@ -217,7 +218,7 @@ Repeat on **arm64** at `0x100000fb8` and save the two JSON files in `arm64/`. Th
 
 ### Try two more calls on arm64e
 
-Return to the arm64e copy. Explain `0x100000f14`. This direct call stays in the image. Its report ends at the helper.
+Return to the arm64e copy. Explain `0x100000f14`. This direct call stays in the image. Check the helper address and the incoming value of `x1` in the log.
 
 ![Explain This Call identifies _main calling sub_100001080 directly](assets/preview-universal/local-call.png)
 
@@ -243,9 +244,15 @@ Follow the red path through `sub_1000010a0` or the green path through `sub_10000
 
 Select the call at `0x100001090` and choose **Scripts → Explain This Value**. Enter `x2`. Check the three addresses in the trace against the [register guide](hopper_explain_value.md#reproduce-the-page-argument). Select `0x10000108c` and enter `x2 after` to verify the copy. On arm64, use `0x100000fb8` for the call and `0x100000fb4` for the move.
 
+![Explain This Value traces x2 from the caller’s move of 3 through the helper to the selected call](assets/preview-universal/value-trace.png)
+
+Choose **Go to evidence…** and enter `1`. In the arm64e document Hopper jumps to `0x100000f10`. Run **Explain This Value** there with `w1 after` to confirm the value `3`.
+
 ### Recover the switch
 
 Run **Scripts → Explain This Value** again and enter `strings`. On arm64e the scan finds a possible `--poster` at `0x100000e90`. On arm64 the same text starts at `0x100000dec`. Choose **Go to evidence…** to inspect its first instruction.
+
+![Hopper lists the possible ASCII string --poster in x0 at 0x100000e90](assets/preview-universal/constructed-strings.png)
 
 Above the test, `0x100000e88` reads the process arguments. The helper called at `0x100000ea8` checks for a value. A search for `--poster` in Strings can miss it. At `0x100000e90` through `0x100000e9c`, `mov` and `movk` build `0x726574736f702d2d` in `x0`. Read the bytes from least significant to most significant. `2d 2d 70 6f 73 74 65 72` spells `--poster`. With bit zero set, the program selects PosterRenderer. With it clear, the program selects ThumbnailRenderer.
 
