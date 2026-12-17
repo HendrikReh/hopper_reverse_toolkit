@@ -1,4 +1,5 @@
 Inside Hopper:
+  preview-universal: PreviewUniversal walkthrough
   hopper_export_metadata: Export metadata
   hopper_export_callgraph: Export the call graph
   hopper_export_rust_analysis: Analyze Rust symbols

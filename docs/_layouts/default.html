@@ -7,7 +7,7 @@
   <meta name="description" content="{{ page.description | default: site.description | escape }}">
   <meta name="theme-color" content="#f9faf5">
   <meta property="og:title" content="{{ page.title | default: site.title | escape }}">
-  <meta property="og:description" content="{{ site.description | escape }}">
+  <meta property="og:description" content="{{ page.description | default: site.description | escape }}">
   <meta property="og:image" content="{{ '/assets/github-social-preview.png' | absolute_url }}">
   <meta property="og:url" content="{{ page.url | absolute_url }}">
   <meta name="twitter:card" content="summary_large_image">

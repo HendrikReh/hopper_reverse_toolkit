@@ -20,6 +20,9 @@ layout: default
         <li>Python 3.10+</li>
         <li>macOS</li>
       </ul>
+      <a class="walkthrough-link" href="{{ '/preview-universal.html' | relative_url }}">
+        PreviewUniversal walkthrough <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
     </div>
     <div class="illustration" aria-hidden="true">
       <img src="{{ '/assets/origami.svg' | relative_url }}" alt="" width="700" height="540" fetchpriority="high">
@@ -31,7 +34,7 @@ layout: default
     <h2>Quick start</h2>
     <ol>
       <li><h3>Export from Hopper</h3>
-        <p>Unzip the toolkit. Once Hopper finishes analyzing your binary, use <strong>Scripts → Run Script</strong> to run both exporters.</p>
+        <p>Unzip the toolkit. Copy both exporters to <code>~/Library/Application Support/Hopper/Scripts/</code> and choose <strong>Scripts → Reload Script Folder Content</strong>. Run them from <strong>Scripts</strong> after analysis finishes.</p>
         <a href="hopper_export_metadata.html"><code>hopper_export_metadata.py</code></a>
         <a href="hopper_export_callgraph.html"><code>hopper_export_callgraph.py</code></a>
       </li>

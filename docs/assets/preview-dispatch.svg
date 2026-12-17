@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="580" height="386" viewBox="0 0 580 386" role="img" aria-labelledby="title description">
+  <title id="title">PreviewUniversal method dispatch</title>
+  <desc id="description">Main calls the preview helper. The renderPage: stub jumps to objc_msgSend. The two dashed paths represent matching methods for the unknown receiver. The thumbnail body multiplies by 64 and the poster body by 512.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" viewBox="0 0 7 6">
+      <path d="M0 0 6 3 0 6Z" fill="#26613a"/>
+    </marker>
+  </defs>
+  <rect width="580" height="386" rx="12" fill="#f8faf5"/>
+  <g fill="#fff" stroke="#90ac90">
+    <rect x="177" y="12" width="226" height="38" rx="8"/>
+    <rect x="177" y="70" width="226" height="38" rx="8"/>
+    <rect x="177" y="128" width="226" height="38" rx="8"/>
+    <rect x="177" y="186" width="226" height="38" rx="8" fill="#e6f6cc"/>
+    <rect x="26" y="270" width="246" height="38" rx="8"/>
+    <rect x="308" y="270" width="246" height="38" rx="8"/>
+    <rect x="26" y="334" width="246" height="38" rx="8"/>
+    <rect x="308" y="334" width="246" height="38" rx="8"/>
+  </g>
+  <g stroke="#26613a" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M290 50v18"/>
+    <path d="M290 108v18"/>
+    <path d="M290 166v18"/>
+    <path d="M290 224v20H149v24" stroke-dasharray="6 4"/>
+    <path d="M290 224v20H431v24" stroke-dasharray="6 4"/>
+    <path d="M149 308v24"/>
+    <path d="M431 308v24"/>
+  </g>
+  <g fill="#122f1e" font-family="system-ui, sans-serif" font-size="18" font-weight="600" text-anchor="middle">
+    <text x="290" y="37">_main</text>
+    <text x="290" y="95">preview helper</text>
+    <text x="290" y="153">renderPage: stub</text>
+    <text x="290" y="211">_objc_msgSend</text>
+    <text x="149" y="295">Thumbnail method</text>
+    <text x="431" y="295">Poster method</text>
+    <text x="149" y="359">Swift body ×64</text>
+    <text x="431" y="359">Swift body ×512</text>
+  </g>
+</svg>

@@ -137,6 +137,16 @@ code, pre { font-family: var(--mono); }
 }
 .illustration img { width: 100%; height: auto; display: block; }
 
+.walkthrough-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 20px;
+  font-weight: 750;
+  color: var(--green);
+}
+.walkthrough-link:hover { text-decoration: underline; text-underline-offset: .2em; }
+
 /* Quick start */
 .start, .docs, .reference { padding-block: clamp(54px, 5vw, 76px); }
 .start { display: grid; grid-template-columns: 41% 52%; justify-content: space-between; }
@@ -197,7 +207,7 @@ code, pre { font-family: var(--mono); }
 .guide-group a { gap: 10px; font-weight: 700; border-top: 1px solid var(--line); padding-block: 15px; letter-spacing: -.015em; }
 .guide-group a:hover { color: #527a0c; }
 .guide-group span { min-width: 0; }
-.guide-group code { display: block; font-size: .8rem; font-weight: 400; color: #536755; padding: 0; margin-top: 3px; background: none; }
+.guide-group small, .guide-group code { display: block; font-size: .8rem; font-weight: 400; color: #536755; padding: 0; margin-top: 3px; background: none; }
 .guide-group svg { width: 17px; color: #537348; }
 footer .wrap { gap: 24px; padding-block: 32px; color: #506153; font-size: .9rem; flex-wrap: wrap; }
 footer a { font-weight: 650; gap: 4px; }
@@ -215,6 +225,19 @@ footer a:last-child { margin-left: auto; }
 article { max-width: 800px; min-width: 0; overflow-wrap: anywhere; }
 article h1 { font-size: clamp(1.8rem, 3.2vw, 2.55rem); letter-spacing: -.05em; }
 article h1 + p { white-space: pre-line; }
+article img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 6px; }
+article a:has(img) { display: inline-block; max-width: 100%; cursor: zoom-in; }
+article summary { cursor: pointer; color: var(--green); font-weight: 700; }
+article details { margin-top: 1em; }
+.walkthrough-download {
+  display: inline-block;
+  background: var(--accent);
+  color: var(--ink);
+  padding: 11px 16px;
+  border-radius: 8px;
+  text-decoration: none;
+}
+.walkthrough-download:hover { background: #ade442; }
 article h2 { font-size: 1.65rem; margin-top: 1.5em; letter-spacing: -.035em; }
 article h3, article h4 { margin: 1.6em 0 .4em; letter-spacing: -.02em; }
 article p, article ul, article ol, article pre, article table { margin-top: 1em; }

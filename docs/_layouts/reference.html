@@ -10,6 +10,6 @@ layout: default
     <a class="back" href="{{ '/' | relative_url }}#documentation"><svg aria-hidden="true"><use href="#arrow"/></svg> All guides</a>
     <h1>{{ page.title | escape | replace: "_", "_<wbr>" }}</h1>
     {{ content }}
-    <a class="source" href="https://github.com/{{ site.repository }}/blob/{{ site.release }}/docs/{{ page.name }}">View Markdown on GitHub <svg class="small" aria-hidden="true"><use href="#external"/></svg></a>
+    <a class="source" href="https://github.com/{{ site.repository }}/blob/{{ page.source_ref | default: site.release }}/docs/{{ page.name }}">View Markdown on GitHub <svg class="small" aria-hidden="true"><use href="#external"/></svg></a>
   </article>
 </div>
