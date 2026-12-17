@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if page.title %}{{ page.title | escape }} · {% endif %}{{ site.title }}</title>
   <meta name="description" content="{{ page.description | default: site.description | escape }}">
-  <meta name="theme-color" content="#f9faf5">
+  <meta name="theme-color" content="#fcfff6">
   <meta property="og:title" content="{{ page.title | default: site.title | escape }}">
   <meta property="og:description" content="{{ page.description | default: site.description | escape }}">
   <meta property="og:image" content="{{ '/assets/github-social-preview.png' | absolute_url }}">
@@ -15,6 +15,7 @@
   <link rel="icon" href="{{ '/assets/favicon.svg' | relative_url }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
   {% if page.url == '/' %}
+  <link rel="apple-touch-icon" href="{{ '/assets/cover/apple-touch-icon-light.png' | relative_url }}">
   <link rel="stylesheet" href="{{ '/assets/cover/front.css' | relative_url }}">
   {% else %}
   <link rel="preload" href="{{ '/assets/manrope.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
@@ -27,8 +28,12 @@
   <header class="masthead">
     <div class="wrap bar">
       <a class="brand" href="{{ '/' | relative_url }}">
+        {% if page.url == '/' %}
+        <img src="{{ '/assets/cover/hopper-current-transparent-for-light.svg' | relative_url }}" width="206" height="48" alt="{{ site.title }}">
+        {% else %}
         <img src="{{ '/assets/hopper-logo.svg' | relative_url }}" width="48" height="48" alt="">
         {{ site.title }}
+        {% endif %}
       </a>
       <button type="button" class="menu" aria-label="Toggle navigation" aria-controls="navigation" aria-expanded="false" hidden>
         <svg aria-hidden="true"><use href="#menu"/></svg>
@@ -44,6 +49,9 @@
   <main id="main">{{ content }}</main>
   <footer>
     <div class="wrap">
+      {% if page.url == '/' %}
+      <a class="banner" href="#top"><img src="{{ '/assets/cover/hopper-banner-transparent-for-light.svg' | relative_url }}" width="312" height="104" loading="lazy" alt="Hopper Reverse Toolkit home"></a>
+      {% endif %}
       <span>© 2026 Hendrik Reh</span>
       <a href="https://github.com/{{ site.repository }}/blob/master/LICENSE">Noncommercial license</a>
       <a href="https://github.com/{{ site.repository }}/releases">Releases</a>
