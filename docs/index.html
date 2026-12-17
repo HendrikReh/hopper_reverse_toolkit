@@ -1,34 +1,49 @@
 ---
 layout: default
 ---
-<section class="hero">
-  <div class="wrap">
-    <div class="intro">
-      <a class="release" href="https://github.com/{{ site.repository }}/releases/tag/{{ site.release }}">
-        <span>{{ site.release }}</span> Release notes <svg class="small" aria-hidden="true"><use href="#external"/></svg>
-      </a>
-      <h1>Hopper<br>Reverse Toolkit</h1>
-      <p>Map function calls, generate architecture diagrams, and write annotations back to Hopper Disassembler.</p>
-      <div class="actions">
-        <a class="button download" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip">
-          <svg aria-hidden="true"><use href="#download"/></svg>Download ZIP
-        </a>
-        <a class="button" href="#documentation"><svg aria-hidden="true"><use href="#book"/></svg>View docs</a>
+<div class="front">
+  <section class="frame intro-grid" aria-labelledby="headline">
+    <div class="pitch">
+      <a class="tag" href="https://github.com/{{ site.repository }}/releases/tag/{{ site.release }}">{{ site.release }}<span>Python tools</span></a>
+      <h1 id="headline">See how your<br> <span>code connects<svg viewBox="0 0 310 20" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="currentColor" d="M1 14Q122-5 271 4q26 2 38 7l-6 2 4 3C212 4 81 10 8 19l-7-2 5-2Z"/>
+        <path fill="none" stroke="currentColor" stroke-width="2" d="M25 19Q147 2 277 11"/>
+      </svg></span>.</h1>
+      <p>Turn Hopper Disassembler exports into call graphs and architecture diagrams. Send reviewed labels and comments back to Hopper.</p>
+      <div class="buttons">
+        <a class="cta main-action" href="#quick-start">Get started <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+        <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Download ZIP</a>
       </div>
-      <ul class="requirements" aria-label="Requirements">
-        <li>Hopper v6</li>
-        <li>Python 3.10+</li>
-        <li>macOS</li>
-      </ul>
+      <div class="hint"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM1 20h22M8 17l-1 3m9-3 1 3"/></svg> Hopper 6 · Python 3.10+ · macOS</div>
       <a class="walkthrough-link" href="{{ '/preview-universal.html' | relative_url }}">
         PreviewUniversal walkthrough <svg aria-hidden="true"><use href="#arrow"/></svg>
       </a>
     </div>
-    <div class="illustration" aria-hidden="true">
-      <img src="{{ '/assets/origami.svg' | relative_url }}" alt="" width="700" height="540" fetchpriority="high">
+    <div class="art"><img src="assets/cover/hopper-origami-transparent-for-light.svg" width="1024" height="704" fetchpriority="high" alt=""></div>
+  </section>
+  <section class="walk" id="how-it-works" aria-labelledby="walk-title">
+    <div class="frame">
+      <h2 id="walk-title">How it works</h2>
+      <ol>
+        <li>
+          <img src="assets/cover/file.svg" width="100" height="84" alt="">
+          <h3>Export from Hopper</h3>
+          <p>Run the metadata and call graph scripts inside Hopper to save two JSON files.</p>
+        </li>
+        <li>
+          <img src="assets/cover/graph.svg" width="100" height="84" alt="">
+          <h3>Map the calls</h3>
+          <p>Combine the exports for Mermaid or C4 diagrams, or open the call graph in a GraphML viewer.</p>
+        </li>
+        <li>
+          <img src="assets/cover/comment.svg" width="100" height="84" alt="">
+          <h3>Bring notes back</h3>
+          <p>Check each suggested name and comment before applying annotations to your Hopper document.</p>
+        </li>
+      </ol>
     </div>
-  </div>
-</section>
+  </section>
+</div>
 <section class="wrap start" id="quick-start">
   <div>
     <h2>Quick start</h2>
