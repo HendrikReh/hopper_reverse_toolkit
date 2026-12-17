@@ -2,17 +2,17 @@
 
 # ![Hopper Reverse Toolkit](docs/assets/hopper-banner.png)
 
-[![GitHub release](https://img.shields.io/github/v/release/HendrikReh/hopper_reverse_toolkit)](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v1.6.1)
+[![GitHub release](https://img.shields.io/github/v/release/HendrikReh/hopper_reverse_toolkit)](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org)
 [![Hopper](https://img.shields.io/badge/Hopper-v6-orange)](https://www.hopperapp.com/)
 
-**Version**: 1.6.1
-**Last updated**: 2026-12-16
+**Version**: 1.7.0
+**Last updated**: 2026-12-17
 **Maintained by**: <hendrik.reh@blacksmith-consulting.ai>
 
 This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
 
-**New in [v1.6.1](CHANGELOG.md#v161)** — Exports include the last instruction of each basic block, Rust names on Mach-O binaries demangle correctly, and architecture diagrams connect the runtime to each subsystem.
+**New in [v1.7.0](CHANGELOG.md#v170)** — [Explain This Call](docs/hopper_explain_call.md) follows Apple silicon calls through linker stubs, identifies Objective-C selectors and lists matching methods. Mach-O annotations now require a matching build, slice and instruction bytes.
 
 ## Table of contents
 
@@ -48,25 +48,40 @@ For Hopper scripting details beyond the toolkit workflow, see [`docs/hopper_6_2_
 
 | File | Version | Purpose |
 |---|---:|---|
-| `hopper_export_metadata.py` | 1.6.1 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
-| `hopper_export_callgraph.py` | 1.6.1 | Export a procedure call graph with call-site and call-type metadata |
-| `hopper_export_rust_analysis.py` | 1.6.1 | Export Rust-oriented function data with demangling, signatures, and call metadata |
-| `hopper_apply_annotations.py` | 1.6.1 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
-| `enrich_hopper_exports.py` | 1.6.1 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
+| `hopper_explain_call.py` | 1.7.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_export_metadata.py` | 1.7.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
+| `hopper_export_callgraph.py` | 1.7.0 | Export a procedure call graph with call-site and call-type metadata |
+| `hopper_export_rust_analysis.py` | 1.7.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
+| `hopper_apply_annotations.py` | 1.7.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
+| `enrich_hopper_exports.py` | 1.7.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
 | `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
-| `export_graphml.py` | 1.6.1 | Convert `*.callgraph.json` into GraphML |
-| `generate_mermaid.py` | 1.6.1 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
-| `json_to_mermaid_architecture.py` | 1.6.1 | Synthesize a higher-level Mermaid architecture diagram |
-| `generate_c4_architecture.py` | 1.6.1 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
-| `prompt_pack/` | 1.6.1 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
+| `export_graphml.py` | 1.7.0 | Convert `*.callgraph.json` into GraphML |
+| `generate_mermaid.py` | 1.7.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
+| `json_to_mermaid_architecture.py` | 1.7.0 | Synthesize a higher-level Mermaid architecture diagram |
+| `generate_c4_architecture.py` | 1.7.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
+| `prompt_pack/` | 1.7.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
 | `CHANGELOG.md` | n/a | Bundle history |
 | `README.md` | n/a | This document |
 
 ## Quick start
 
-Download and extract the [v1.6.1 source archive](https://github.com/HendrikReh/hopper_reverse_toolkit/archive/refs/tags/v1.6.1.zip). Each Hopper script runs on its own. Keep the command-line tools and their Python modules together in the extracted folder.
+Use the scripts in this checkout. Each Hopper script runs on its own. Keep the command-line tools and their Python modules together.
 
-### 1. Export inside Hopper
+### Explain a single call
+
+In Hopper, select a call instruction in an arm64 or arm64e Mach-O file and run **Scripts → Run Script → hopper_explain_call.py**. No prior export is needed. Inspect the direct target, import binding, selector and candidate methods. Navigate to a candidate or save the evidence and a comment proposal separately.
+
+For offline analysis, pass a virtual address from the selected slice. Replace the sample path and address with your own.
+
+```sh
+python3 hopper_explain_call.py ./Preview 0x100001090 --arch arm64e --out-json report.json --annotations proposed.json
+```
+
+[Try the compiled Swift example](docs/hopper_explain_call.md#reproduce-the-swift-case). Apple Command Line Tools provide import and method resolution and Swift demangling.
+
+### Analyze a whole image
+
+#### 1. Export inside Hopper
 Run these from `Scripts → Run Script`:
 1. `hopper_export_metadata.py`
 2. `hopper_export_callgraph.py`
@@ -79,7 +94,7 @@ Typical outputs written next to the executable:
 
 Let Hopper finish background analysis before exporting. If analysis is still running, the scripts log a warning and continue. Run the export again after analysis finishes to capture missing results.
 
-### 2. Enrich and render outside Hopper
+#### 2. Enrich and render outside Hopper
 ```bash
 python enrich_hopper_exports.py /path/to/binary.hopper_export.json /path/to/binary.callgraph.json --out-json enriched_analysis.json --out-md architecture_summary.md
 python generate_mermaid.py enriched_analysis.json --subsystems subsystems.mmd --hotspots hotspots.mmd --callflow callflow.mmd
@@ -88,13 +103,11 @@ python generate_c4_architecture.py enriched_analysis.json --mermaid-out c4_archi
 python export_graphml.py /path/to/binary.callgraph.json /path/to/binary.graphml
 ```
 
-### 3. Analyze with the prompt pack
+#### 3. Analyze with the prompt pack
 Use the templates in `prompt_pack/` with the generated JSON, summary, Mermaid, GraphML, and optional Rust analysis artifacts.
 
-### 4. Write annotations back into Hopper
-Run `hopper_apply_annotations.py` inside Hopper with a JSON payload generated manually or via `prompt_pack/06_annotation_candidates.md`.
-
-Choose the reviewed file in Hopper’s file picker. The script checks the entire payload and verifies that addresses map to the open document before applying any changes.
+#### 4. Write annotations back into Hopper
+Run `hopper_apply_annotations.py` in Hopper and choose the proposal. Review the changes in the log before confirming. For a Mach-O document, start with a fresh proposal or versioned procedure context. Older address-only files must be regenerated.
 
 ## Artifact guide
 
@@ -134,27 +147,7 @@ Recommended prompt selection:
 
 ## Applying annotations inside Hopper
 
-`hopper_apply_annotations.py` accepts a JSON payload with any of these top-level keys:
-- `labels`
-- `comments`
-- `inline_comments`
-- `tags`
-- `colors`
-- `bookmarks`
-
-Example payload:
-```json
-{
-  "labels": [{"address": "0x1000", "name": "entry_main"}],
-  "comments": [{"address": "0x1000", "comment": "Recovered entry point"}],
-  "inline_comments": [{"address": "0x1004", "comment": "Calls helper"}],
-  "tags": [{"address": "0x1000", "tag": "review"}],
-  "colors": [{"address": "0x1000", "color": "#FF112233"}],
-  "bookmarks": [{"address": "0x1000", "name": "main entry"}]
-}
-```
-
-Use conservative payloads. A wrong label or comment in Hopper is more damaging than no annotation.
+The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments, inline comments, tags, colors and bookmarks. Versioned Mach-O proposals include the source image, relative offsets, expected bytes and previous values. The importer refuses a different slice, supports rebased documents and skips edits already present. The original executable stays unchanged.
 
 ## Documentation
 
@@ -164,6 +157,7 @@ The `docs/` directory contains detailed documentation for every script and modul
 
 | Document | Covers |
 |---|---|
+| [`hopper_explain_call.md`](docs/hopper_explain_call.md) | Selected call, CLI, evidence and compiled Swift example |
 | [`hopper_export_metadata.md`](docs/hopper_export_metadata.md) | Structural metadata export -- segments, procedures, locals, basic blocks |
 | [`hopper_export_callgraph.md`](docs/hopper_export_callgraph.md) | Call graph export with call-site and call-type metadata |
 | [`hopper_export_rust_analysis.md`](docs/hopper_export_rust_analysis.md) | Rust-specific export with demangling and crate inference |
@@ -183,9 +177,9 @@ The `docs/` directory contains detailed documentation for every script and modul
 
 ## Development
 
-Run `python3 -m unittest` from the repository root. Tests use a simulated Hopper document and require no third-party packages.
+Run `python3 -m unittest` from the repository root. The portable suite uses simulated Hopper documents. On macOS, the compiled Swift test requires recent Apple Command Line Tools. Run `python3 -m unittest tests.test_hopper_tools tests.test_apple` for the portable suite.
 
-Each Hopper script works as a standalone file. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
+Each Hopper script works as a standalone file. Edit the image reader and Apple tool adapters in `_apple.py`. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
 
 ## Notes
 

@@ -1,5 +1,5 @@
 # LLM-Ready Prompt Pack
-Version: 1.6.1
+Version: 1.7.0
 
 This folder contains reusable prompt templates for architecture reconstruction, security triage, flow mapping, and Hopper annotation generation from Hopper-derived artifacts.
 

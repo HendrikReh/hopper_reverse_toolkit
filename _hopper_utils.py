@@ -63,6 +63,22 @@ def write_text(path: str | Path, content: str) -> None:
 
 
 def guess_subsystem(name: str) -> str:
+    for module in (
+        "Foundation",
+        "AppKit",
+        "UIKit",
+        "SwiftUI",
+        "Combine",
+        "CoreData",
+        "Metal",
+        "Swift",
+    ):
+        if name.startswith(module + "."):
+            return module
+    if name.startswith(("_objc_", "objc_")):
+        return "Objective-C runtime"
+    if name.startswith(("_swift_", "swift_")):
+        return "Swift runtime"
     return SUBSYSTEMS.get(guess_crate(name), "application-or-unknown")
 
 

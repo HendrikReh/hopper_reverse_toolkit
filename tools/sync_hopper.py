@@ -8,11 +8,18 @@ ROOT = Path(__file__).resolve().parents[1]
 def updated_scripts():
     graph = (ROOT / "hopper_export_callgraph.py").read_text(encoding="utf-8")
     metadata = (ROOT / "hopper_export_metadata.py").read_text(encoding="utf-8")
+    apple = (ROOT / "_apple.py").read_text(encoding="utf-8")
+    identity = {"image identity": apple}
+    tools = {**identity, "Apple tools": apple}
     for filename, sections in (
-        ("hopper_export_metadata.py", {"exporter helpers": graph}),
+        ("hopper_export_callgraph.py", identity),
+        ("hopper_explain_call.py", {**tools, "JSON output": graph}),
+        ("hopper_apply_annotations.py", identity),
+        ("hopper_export_metadata.py", {**tools, "exporter helpers": graph}),
         (
             "hopper_export_rust_analysis.py",
             {
+                **identity,
                 "exporter helpers": graph,
                 "call collection": graph,
                 "block bounds": metadata,

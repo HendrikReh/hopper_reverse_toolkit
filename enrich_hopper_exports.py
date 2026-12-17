@@ -6,6 +6,7 @@ from collections.abc import Callable
 from heapq import nlargest
 from typing import Any
 
+from _apple import SCHEMA_VERSION, VERSION, swift_names
 from _hopper_utils import (
     guess_subsystem,
     identifier,
@@ -17,7 +18,6 @@ from _hopper_utils import (
 from hopper_export_callgraph import write_json
 from hopper_export_rust_analysis import demangle_symbols
 
-VERSION = "1.6.1"
 INTERESTING_TOKENS = (
     "auth",
     "token",
@@ -47,6 +47,8 @@ def parse_args() -> argparse.Namespace:
 
 FUNCTION_FIELDS = (
     "entry_point",
+    "hopper_demangled",
+    "annotation_context",
     "start",
     "end",
     "signature",
@@ -62,11 +64,84 @@ FUNCTION_FIELDS = (
 CALL_FIELDS = ("call_site", "call_type", "call_type_name", "target_name")
 
 
+def aligned_graph(metadata, graph):
+    """Match verified slices and express graph addresses in the metadata document."""
+    for data in (metadata, graph):
+        version = data.get("schema_version")
+        if "schema_version" in data and (type(version) is not int or version != SCHEMA_VERSION):
+            raise ValueError("Unsupported export schema")
+    first, second = metadata.get("image"), graph.get("image")
+    if first is None and second is None:
+        return graph
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        raise TypeError("Cannot combine identified and unidentified images")
+    for key in (
+        "uuid",
+        "cpu_type",
+        "cpu_subtype",
+        "architecture",
+        "sha256",
+        "preferred_base",
+    ):
+        if first.get(key) is None or first[key] != second.get(key):
+            raise ValueError(f"Different Mach-O images ({key})")
+    delta = int(first.get("image_base", ""), 16) - int(second.get("image_base", ""), 16)
+    if not delta:
+        return graph
+
+    def shifted(item, keys):
+        copy = item.copy()
+        for key in keys:
+            if copy.get(key) is not None:
+                copy[key] = hex(int(copy[key], 16) + delta)
+        return copy
+
+    return {
+        "nodes": [
+            shifted(n, ("id", "entry_point", "start", "end")) for n in graph.get("nodes", [])
+        ],
+        "edges": [shifted(e, ("source", "target", "call_site")) for e in graph.get("edges", [])],
+    }
+
+
+def call_sites(edges):
+    """Hopper can return the stub and multiple Objective-C methods for one instruction."""
+    groups = {}
+    for index, edge in enumerate(edges):
+        site = identifier(edge, "call_site")
+        key = (identifier(edge, "source"), site) if site else index
+        groups.setdefault(key, []).append(edge)
+    for group in groups.values():
+        direct = [
+            e for e in group if e.get("call_type") == 2 or e.get("call_type_name") == "direct"
+        ]
+        if (
+            len(group) == 1
+            and group[0].get("call_type") != 3
+            and group[0].get("call_type_name") != "objc"
+        ):
+            yield group[0]
+            continue
+        if len(direct) == 1:
+            call = direct[0].copy()
+        else:
+            call = {
+                **group[0],
+                "target": None,
+                "call_type": 1,
+                "call_type_name": "unknown",
+            }
+            call.pop("target_name", None)
+        call["references"] = group
+        yield call
+
+
 def normalize(
     metadata: dict[str, Any],
     callgraph: dict[str, Any],
     demangle_fn: Callable[[str], str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    callgraph = aligned_graph(metadata, callgraph)
     # Calls use entry points. A procedure's first block can start elsewhere.
     records = {}
     for items, keys in (
@@ -93,36 +168,55 @@ def normalize(
                 if key in item and record.get(key) is None:
                     record[key] = item[key]
 
+    for segment in metadata.get("segments", []):
+        for string in segment.get("strings", []):
+            for ref in string.get("references", []):
+                proc = records.get(ref.get("procedure"))
+                if proc is not None:
+                    proc.setdefault("string_references", []).append(
+                        {
+                            "site": ref.get("site"),
+                            "address": string.get("address"),
+                            "value": string.get("value"),
+                        }
+                    )
+
     edges = []
-    for edge in callgraph.get("edges", []):
+    for edge in call_sites(callgraph.get("edges", [])):
         source = identifier(edge, "source")
         target = identifier(edge, "target")
-        if not source or not target:
+        if not source or (not target and not identifier(edge, "call_site")):
             continue
         if source in records:
             caller = records[source]
             caller["out_degree"] += 1
-            if len(caller["callees"]) < MAX_NEIGHBORS:
+            if target and len(caller["callees"]) < MAX_NEIGHBORS:
                 caller["callees"].append(target)
         if target in records:
             callee = records[target]
             callee["in_degree"] += 1
             if len(callee["callers"]) < MAX_NEIGHBORS:
                 callee["callers"].append(source)
-        normalized = {"source": source, "target": target}
-        for key in CALL_FIELDS:
+        normalized = {"source": source, "target": target or None}
+        for key in (*CALL_FIELDS, "references"):
             if key in edge:
                 normalized[key] = edge[key]
         edges.append(normalized)
 
     names = {}
     if demangle_fn is None:
-        names = demangle_symbols(f["name_mangled"] for f in records.values())
+        symbols = [f["name_mangled"] for f in records.values()]
+        names = demangle_symbols(symbols)
+        names.update(swift_names(symbols))
     functions = []
     for address in sorted(records):
         record = records[address]
         name = record["name_mangled"]
-        demangled = names.get(name, name) if demangle_fn is None else demangle_fn(name)
+        demangled = demangle_fn(name) if demangle_fn else record.get("hopper_demangled")
+        if not demangled or demangled == name:
+            demangled = names.get(name, name)
+        if metadata.get("image"):
+            record["offset"] = hex(int(address, 16) - int(metadata["image"]["image_base"], 16))
         record["name_demangled"] = demangled
         record["subsystem"] = guess_subsystem(demangled)
         record["interesting_score"] = score_function(record)
@@ -158,7 +252,10 @@ def render_summary(functions: list[dict[str, Any]], edges: list[dict[str, Any]])
     ranked = nlargest(
         TOP_FUNCTIONS,
         (
-            (f["interesting_score"] if "interesting_score" in f else score_function(f), f)
+            (
+                f["interesting_score"] if "interesting_score" in f else score_function(f),
+                f,
+            )
             for f in functions
         ),
         key=lambda pair: pair[0],
@@ -183,21 +280,47 @@ def render_summary(functions: list[dict[str, Any]], edges: list[dict[str, Any]])
     return "".join(lines)
 
 
+def enrich(metadata, graph):
+    functions, calls = normalize(metadata, graph)
+    result = {
+        key: metadata[key]
+        for key in (
+            "document",
+            "image",
+            "segments",
+            "symbols",
+            "libraries",
+            "imports",
+            "entry_points",
+        )
+        if key in metadata
+    }
+    states = {data.get("analysis_state", "unknown") for data in (metadata, graph)}
+    result.update(
+        tool="enrich_hopper_exports.py",
+        version=VERSION,
+        schema_version=SCHEMA_VERSION,
+        analysis_state="incomplete"
+        if "incomplete" in states
+        else ("ready" if states == {"ready"} else "unknown"),
+        functions=functions,
+        calls=calls,
+        warnings=metadata.get("warnings", []) + graph.get("warnings", []),
+    )
+    if not result.get("image"):
+        result["warnings"].append("Unverified address-only join. No image identity available.")
+    return result
+
+
 def main() -> int:
     args = parse_args()
     try:
-        functions, edges = normalize(
+        payload = enrich(
             load_json(args.metadata_json, "procedures"),
             load_json(args.callgraph_json, "nodes", "edges"),
         )
-        payload = {
-            "tool": "enrich_hopper_exports.py",
-            "version": VERSION,
-            "functions": functions,
-            "calls": edges,
-        }
         write_json(args.out_json, payload)
-        write_text(args.out_md, render_summary(functions, edges))
+        write_text(args.out_md, render_summary(payload["functions"], payload["calls"]))
     except (OSError, TypeError, ValueError) as error:
         raise SystemExit(f"Failed to enrich Hopper exports: {error}") from error
 
