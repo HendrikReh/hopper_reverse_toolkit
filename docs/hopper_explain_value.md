@@ -15,6 +15,18 @@ Open an arm64 or arm64e Mach-O in Hopper, wait for background analysis and selec
 
 Choose **Go to evidence…** and enter a number from the log to jump to that instruction. For a string, the number takes you to the start of its construction. **Save report…** writes JSON. **Close** leaves the cursor in place.
 
+## Follow uses
+
+Enter a register and choose **Follow Uses…**. With an incoming value the search includes the selected instruction. With `x0 after` it starts at the next instruction. Choose a numbered use, then **Return to origin**. If the list is long, choose **More…** and enter a number from the log.
+
+The trace follows copies, arithmetic, stores, comparisons, selections and possible argument or return uses for up to 64 instructions in this function. It stops at a control transfer, an unsupported instruction or the end of the tracked values. A store is evidence of a write. It does not establish a later reload through an alias. JSON includes `uses`. Add `--follow-uses` for the list in text or Markdown.
+
+Try [the two selections in StateUniversal](state-universal.md#follow-the-comparison).
+
+```sh
+python3 hopper_explain_value.py examples/StateUniversal 0x1000014c0 x0 --arch arm64e --after --follow-uses
+```
+
 ## Reproduce the page argument
 
 Open `examples/PreviewUniversal` as AArch64e. Select the `bl` at `0x100001090` and enter `x2`. The three instructions in the report connect the caller's literal to the page argument.

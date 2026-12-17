@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.10.0"
+VERSION = "1.11.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -203,6 +203,7 @@ class Text:
         self.data_ranges = []
         self.data_sections = []
         self.dispatch_index = None
+        self.result_bodies = {}
         for kind, cmd in mach_commands(header):
             if kind == 0x19 and cmd[8:24].rstrip(b"\0") in (
                 b"__DATA_CONST",
@@ -274,6 +275,26 @@ class Text:
             if not segment or segment.readBytes(mapped, size) != data:
                 raise ValueError(f"Trace at {mapped:#x} differs from the original image")
         return data
+
+    def read_data(self, address, size, sections):
+        """Read a scalar, not a relocated pointer, from exactly one file-backed range."""
+        matches = [
+            offset + address - lo
+            for lo, hi, offset, name in self.data_sections
+            if lo <= address and address + size <= hi and name in sections
+        ]
+        if size not in (4, 8) or address % size or len(matches) != 1:
+            raise ValueError("Invalid metadata scalar")
+        self.file.seek(self.image["slice_offset"] + matches[0])
+        raw = self.file.read(size)
+        if len(raw) != size:
+            raise ValueError("Truncated metadata scalar")
+        if self.document is not None:
+            va = address + self.slide
+            seg = self.document.getSegmentAtAddress(va)
+            if not seg or seg.readBytes(va, size) != raw:
+                raise ValueError(f"Metadata differs at {va:#x}")
+        return raw
 
     def read_slot(self, address, section=None, relocated=None, binding=None):
         """Read one unambiguous slice-backed pointer slot, with a live mapping check."""
@@ -883,6 +904,16 @@ class Registers:
                     imm if mode else ~imm,
                     f"mov{'z' if mode else 'n'} {prefix}{dst}, #{imm:#x}",
                 )
+        elif w & 0x7FE0FC00 == 0x0A200000:  # BIC, unshifted
+            other = w >> 16 & 31
+            left, right = self.read(src, bits), self.read(other, bits)
+            proof = left["evidence"] + right["evidence"]
+            value = (
+                numeric(left["value"] & ~right["value"], bits, proof, "inferred")
+                if "value" in left and "value" in right
+                else unknown("Unknown operand of bic", proof)
+            )
+            put(value, f"bic {prefix}{dst}, {prefix}{src}, {prefix}{other}")
         elif register_operation(w):
             op = register_operation(w)
             other = w >> 16 & 31
@@ -1168,6 +1199,143 @@ def check_outputs(binary, *paths):
         raise ValueError("Use separate paths for the input, report and annotation proposal")
 
 
+def result_operation(word):
+    """Integer register operations supported by expressions and forward uses."""
+    if word & 0x7FE08000 == 0x1B000000:
+        return "mul" if word >> 10 & 31 == 31 else "madd"
+    if word & 0x7FE0FC00 == 0x0A200000:
+        return "bic"
+    if word & 0x3FE00000 == 0x0B000000 and (word >> 31 or not word & 0x8000):
+        return "sub" if word >> 30 & 1 else "add"
+    return None
+
+
+def follow_uses(flow, pc, reg=0, after=True):
+    """Follow a register definition through copies up to the first control-flow boundary."""
+    active = {reg}
+    flags = False
+    uses = []
+    words = flow.words(flow.entry(pc))
+    start = pc + 4 if after else pc
+    for loc in range(start, start + 4 * 64, 4):
+        w = words.get(loc)
+        if w is None or not (active or flags):
+            break
+        dst, src, other = w & 31, w >> 5 & 31, w >> 16 & 31
+
+        def add(kind, label, loc=loc, w=w):
+            uses.append({**flow.step(loc, w, label), "kind": kind})
+
+        def assign(used, kind, label, dst=dst, add=add):
+            active.discard(dst)
+            if used and dst != 31:
+                active.add(dst)
+                add(kind, label)
+
+        if w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
+            if 0 in active:
+                add("return", "Return x0")
+            break
+        if w >> 26 == 37 or indirect_call(w):
+            if indirect_call(w) and src in active:
+                add("target", f"Indirect call through x{src}")
+            args = sorted(active.intersection(range(8)))
+            if args:
+                add("argument", "Possible call argument " + ", ".join(f"x{i}" for i in args))
+            break
+        if w & 0x7E000000 in (0x34000000, 0x36000000) or w & 0xFF000000 == 0x54000000:
+            depends_on_value = flags if w & 0xFF000000 == 0x54000000 else dst in active
+            if depends_on_value:
+                add("branch", branch_mnemonic(w) + " decision")
+            break
+        if w & 0x7FE0FFE0 == 0x2A0003E0:
+            assign(other in active, "copy", f"Copy x{other} to x{dst}")
+        elif w & 0x7FE00800 == 0x1A800000:
+            assign(
+                flags or src in active or other in active,
+                "selection",
+                f"Conditional selection into x{dst}",
+            )
+        elif w & 0x7FE0FC00 in (0x6A000000, 0x6B000000) and dst == 31:
+            flags = src in active or other in active
+            if flags:
+                add("comparison", f"Test x{src} against x{other}")
+        elif (operation := result_operation(w)) or w & 0x1F800000 in (
+            0x11000000,
+            0x12000000,
+            0x13000000,
+            0x53000000,
+        ):
+            used = (
+                src in active
+                or bool(operation and other in active)
+                or (operation == "madd" and (w >> 10 & 31) in active)
+            )
+            if (
+                w & 0x1F800000 in (0x11000000, 0x12000000)
+                and w >> 29 & 1
+                and (w & 0x1F800000 == 0x11000000 or w >> 29 & 3 == 3)
+            ):
+                flags = used
+                if flags:
+                    add("comparison", f"Set flags from x{src}")
+            assign(used, "arithmetic", f"Calculate x{dst} from tracked input")
+        elif w & 0x1F000000 == 0x10000000 or w & 0x7F800000 in (0x12800000, 0x52800000):
+            active.discard(dst)
+        elif (
+            (w & 0x3B000000 == 0x39000000 or w & 0x3F200000 == 0x38000000 and w >> 10 & 3 != 2)
+            and not w & 0x04000000
+            and w >> 22 & 3 < 2
+            or w & 0x3A000000 == 0x28000000
+            and not w & 0x04000000
+            and w >> 30 in (0, 2)
+        ):
+            pair = w & 0x3A000000 == 0x28000000
+            regs = (dst, w >> 10 & 31) if pair else (dst,)
+            if src in active:
+                add("address", f"Memory access through x{src}")
+            if w >> 22 & 1:
+                active.difference_update(regs)
+            else:
+                for n in regs:
+                    if n in active:
+                        add("store", f"Store x{n} through " + ("sp" if src == 31 else f"x{src}"))
+        elif w not in (0xD503201F, 0xD503233F, 0xD503237F, 0xD50323BF, 0xD50323FF):
+            break
+    return uses
+
+
+def describe_uses(uses):
+    return "Forward uses\n" + (
+        "\n".join(show_steps(uses)) if uses else "No supported uses before a boundary."
+    )
+
+
+def visit_uses(document, origin, uses):
+    if not uses:
+        Document.message(
+            "No supported uses before an overwrite or control-flow boundary.", ["Close"]
+        )
+        return
+    document.log(describe_uses(uses))
+    buttons = ["Cancel", *[str(i) for i in range(1, min(4, len(uses)) + 1)]]
+    preview = ["Follow Uses", *show_steps(uses[:6])]
+    if len(uses) > 4:
+        buttons.append("More…")
+        preview.append(f"More… selects any of the {len(uses)} uses in the log.")
+    choice = Document.message(dialog_text("\n".join(preview)), buttons)
+    if choice is None or not 0 < choice < len(buttons):
+        return
+    selected = buttons[choice]
+    if selected == "More…":
+        selected = Document.ask(f"Follow use number from the log (1–{len(uses)})")
+    if selected:
+        n = int(selected) - 1
+        if not 0 <= n < len(uses):
+            raise ValueError("Choose a use from the log")
+        navigate(document, origin, int(uses[n]["address"], 16))
+
+
 # End shared ARM64 analysis.
 
 
@@ -1279,8 +1447,11 @@ def explain_value(path, address, register, arch=None, document=None, caller=None
             if document.backgroundProcessActive()
             else "ready",
         }
+        report["uses"] = []
         try:
             flow = Flow(text, header, document)
+            # A loop can defeat the backwards trace without hiding later consumers.
+            report["uses"] = follow_uses(flow, pc, int(register[1:]), after)
             details = flow.trace(
                 pc, [register], None if caller is None else caller - text.slide, after
             )
@@ -1351,7 +1522,7 @@ def run_in_hopper():
         if steps:
             buttons.append("Go to evidence…")
         if "strings" not in report:
-            buttons.append("Choose caller…")
+            buttons.extend(["Choose caller…", "Follow Uses…"])
         document.log(message)
         choice = Document.message(dialog_text(message), buttons)
         if choice is None or not 0 < choice < len(buttons):
@@ -1371,6 +1542,8 @@ def run_in_hopper():
                 save_markdown(output, "Explain This Value", message, [])
             else:
                 write_json(output, report)
+    elif buttons[choice] == "Follow Uses…":
+        visit_uses(document, address, report.get("uses", []))
     elif choice == 2 and steps:
         go_to_step(document, steps)
 
@@ -1394,13 +1567,22 @@ def main():
         help="Direct BL into the selected function",
     )
     parser.add_argument("--after", action="store_true", help="Include the selected instruction")
+    parser.add_argument(
+        "--follow-uses", action="store_true", help="Show forward uses of the selected value"
+    )
     parser.add_argument("--out-json", type=Path)
     parser.add_argument("--out-md", type=Path)
     args = parser.parse_args()
     try:
         check_outputs(args.binary, args.out_json, args.out_md)
         if args.strings:
-            if args.address is not None or args.register or args.caller is not None or args.after:
+            if (
+                args.address is not None
+                or args.register
+                or args.caller is not None
+                or args.after
+                or args.follow_uses
+            ):
                 parser.error("--strings takes only a binary, architecture and optional output")
             report = constructed_strings(args.binary, args.arch)
         else:
@@ -1416,9 +1598,12 @@ def main():
             )
         if args.out_json:
             write_json(args.out_json, report)
+        summary = describe_value(report)
+        if args.follow_uses:
+            summary += "\n" + describe_uses(report.get("uses", []))
         if args.out_md:
-            save_markdown(args.out_md, "Explain This Value", describe_value(report), [])
-        print(describe_value(report))
+            save_markdown(args.out_md, "Explain This Value", summary, [])
+        print(summary)
     except (ValueError, OSError) as error:
         parser.error(str(error))
 

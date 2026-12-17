@@ -335,7 +335,11 @@ class _DispatchRegisters(Registers):
                 return None
             proof.extend(value["evidence"])
             values.append(value["value"])
-        return {"capture_values": sorted(set(values)), "evidence": _unique_steps(evidence, proof)}
+        return {
+            "capture_values": sorted(set(values)),
+            "capture_map": values,
+            "evidence": _unique_steps(evidence, proof),
+        }
 
     def call(self, pc, w):
         meta = self.read(20)

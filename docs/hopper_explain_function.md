@@ -4,6 +4,10 @@
 
 Select any instruction inside an arm64 or arm64e function after Hopper finishes analysis. Choose **Scripts → Explain This Function**. The report starts at the function entry even when the cursor is on a call or its next instruction. It uses the original Mach-O file and Hopper’s mapped bytes. The sample never needs to run.
 
+## Explain a result
+
+Choose **Explain Result…** to inspect the call under the cursor. In a function with one call, any instruction selects it. If there are several calls and you start elsewhere, enter the number from the Hopper log. **Choose caller…** also scopes the calculation. Check the [result controls and evidence](hopper_explain_call.md#explain-a-result) or follow [the nested calculation in StateUniversal](state-universal.md#start-with-a-known-input).
+
 ## Read the report
 
 At `0x100001090` in the arm64e PreviewUniversal image, the helper starts at `0x100001080`. It copies the incoming page from `x1` to `x2`, sends `renderPage:` and adds one to the result. The two candidate methods yield different possible values, 193 and 1537. Each calculation assumes the matching method actually executes. The receiver remains unknown.
@@ -15,7 +19,7 @@ At `0x100001090` in the arm64e PreviewUniversal image, the helper starts at `0x1
 | `calls`, `tails`, `branches` | [Call reports](hopper_explain_call.md), possible tail transfers and [branch conditions](hopper_explain_branch.md). The optional `argument_sources` map records tracked register copies. |
 | `calls[].dispatch` | Possible implementations, table slots, authentication evidence and limitations for a [dispatch site](hopper_explain_call.md#read-the-dispatch-report) |
 | `leaf` | A 64-bit arithmetic expression and its supporting instructions for a small, supported function with no calls |
-| `returns`, `possibilities` | Values at supported returns and separate conditional calculations through recognized Objective-C adapters |
+| `returns`, `possibilities` | Values at supported returns and separate conditional calculations from supported direct calls, Objective-C adapters and indirect implementations. Each call retains its own `result_flow` |
 | `references`, `imports` | Immediate constants, possible strings, address calculations, library bindings and Swift or Objective-C runtime calls |
 | `swift` | Slice-wide type, field, protocol, conformance and possible witness table records. Inclusion alone supplies no association with this function. |
 | `evidence`, `coverage`, `warnings` | Supporting bytes and reasons for a partial result. Bounded coverage can include unknown values. |

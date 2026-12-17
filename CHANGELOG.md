@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.11.0 (unreleased)
+
+- [Explain Result…](docs/hopper_explain_call.md#explain-a-result) connects call, function and dispatch reports to conditional calculations. Inspect field records, candidate returns, wrapper arithmetic and supporting instructions.
+- Compare results that depend on the same tested bit. Follow a returned register or a [selected value](docs/hopper_explain_value.md#follow-uses) to its uses and return to the original instruction.
+- Save and reopen investigations against the original slice. Generate a separate conditional comment proposal for review. The schema remains at version 1 and the Scripts menu still has eight entries.
+- Try the new [StateUniversal walkthrough](docs/state-universal.md), [compare dispatch results](docs/dispatch-universal.md#compare-related-results) or [revisit PreviewUniversal](docs/preview-universal.md#explain-the-result). The guides add 17 screenshots captured in Hopper 6.7.0.
+
 ## v1.10.0
 
 - [Follow Dispatch…](docs/hopper_explain_call.md#follow-a-dispatch) in Explain This Call connects Objective-C messages and indirect arm64 and arm64e calls to candidate implementations. Inspect the evidence, explain a destination, return to the original instruction, copy a summary or save an investigation as JSON or Markdown.
