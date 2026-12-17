@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 from _hopper_utils import identifier, links
-from hopper_explain_call import STUB_SECTIONS
+from hopper_explain_call import STUB_SECTIONS, TraceLimit, indirect_call, reachable
 
 MAX_SITES = 8192
 MAX_EXPLANATIONS = 128
 MAX_METHODS = 64
+
+DISPATCH_ROLES = {
+    "swift_protocol": "protocol witness",
+    "swift_class": "class method",
+    "swift_closure": "Swift closure",
+    "c_callback": "C callback",
+    "cpp_virtual": "virtual method",
+    "objc": "Objective-C method",
+    "indirect": "indirect target",
+    "forward": "forwarding thunk",
+}
 
 
 def verify_image(first, second):
@@ -73,6 +84,87 @@ def hopper_edge(call, stubs):
     call.update(kind=kind, confidence=confidence, evidence=evidence)
 
 
+def dispatch_evidence(record, slide):
+    """Move structured addresses to the export base. Preserve offsets and instruction text."""
+    result = {}
+    for key, value in record.items():
+        if key == "candidates":
+            continue
+        if key == "signing" and isinstance(value, dict):
+            value = dispatch_evidence(value, slide)
+        elif key == "evidence":
+            value = [dispatch_evidence(step, slide) for step in value]
+        elif (
+            isinstance(value, str)
+            and value.startswith("0x")
+            and (
+                key.endswith("_address")
+                or key
+                in (
+                    "address",
+                    "entry",
+                    "implementation",
+                    "witness_table",
+                    "caller",
+                    "target",
+                    "origin",
+                )
+            )
+        ):
+            value = hex(int(value, 16) + slide)
+        result[key] = value
+    return result
+
+
+def legacy_candidates(call, report, ctx, slide):
+    """Keep earlier register reports and entries identified by Objective-C metadata."""
+    dispatch = report.get("dispatch")
+    flow = report.get("flow", {})
+    register = flow.get("target_register")
+    candidates = {}
+
+    def shown(address):
+        return hex(int(address, 16) + slide)
+
+    # A classified site owns its candidate set, even when it is empty.
+    # A Hopper target or register hint must not bypass the analysis.
+    if not dispatch:
+        if call["kind"] == "indirect" and call["target"]:
+            target = call["target"]
+            candidates[target] = ("indirect", target, {"reference": "Hopper"})
+        if register:
+            value = flow["inputs"].get(register, {})
+            for item in value.get("alternatives", [value]):
+                addr = item.get("value")
+                if item.get("unsigned_origin"):
+                    addr = int(item["unsigned_origin"], 16)
+                if (
+                    isinstance(addr, int)
+                    and not addr % 4
+                    and ctx.text.location(addr)[0] == "__text"
+                ):
+                    target = hex(addr + slide)
+                    candidates[target] = ("indirect", target, {"register": register})
+
+    if not dispatch or dispatch["kind"] == "objc":
+        for ref in call.get("references", []):
+            target = identifier(ref, "target")
+            if target and (ref.get("call_type") == 3 or ref.get("call_type_name") == "objc"):
+                candidates[target] = ("objc", target, {"reference": "Hopper objc"})
+        if report.get("selector"):
+            for method in report.get("candidates", [])[:MAX_METHODS]:
+                entry = shown(method["entry"])
+                target = shown(method["tail_target"]) if method.get("tail_target") else entry
+                proof = {"method_entry": entry}
+                if method.get("display_class"):
+                    proof["class"] = method["display_class"]
+                if target != entry:
+                    proof["tail_target"] = target
+                candidates[entry] = ("objc", target, proof)
+
+    return candidates
+
+
 def logical_edges(call, report, ctx, slide):
     """Project a site through recognized adapters. Dispatch stays conditional."""
     base = {
@@ -80,46 +172,37 @@ def logical_edges(call, report, ctx, slide):
         for key in ("source", "call_site", "target", "kind", "confidence", "evidence")
     }
     evidence = base["evidence"]
-    candidates = {}
-
-    def shown(address):
-        return hex(int(address, 16) + slide)
-
-    if call["kind"] == "indirect" and base["target"]:
-        target = base["target"]
-        candidates[target] = ("indirect", target, {"reference": "Hopper"})
-    for ref in call.get("references", []):
-        target = identifier(ref, "target")
-        if target and (ref.get("call_type") == 3 or ref.get("call_type_name") == "objc"):
-            candidates[target] = ("objc", target, {"reference": "Hopper objc"})
-
+    dispatch = report.get("dispatch") or {}
+    register = report.get("flow", {}).get("target_register")
+    candidates = legacy_candidates(call, report, ctx, slide)
     if report.get("selector"):
         evidence["selector"] = report["selector"]
-        for method in report.get("candidates", [])[:MAX_METHODS]:
-            entry = shown(method["entry"])
-            target = shown(method["tail_target"]) if method.get("tail_target") else entry
-            proof = {"method_entry": entry}
-            if method.get("display_class"):
-                proof["class"] = method["display_class"]
-            if target != entry:
-                proof["tail_target"] = target
-            candidates[entry] = ("objc", target, proof)
-    flow = report.get("flow", {})
-    register = flow.get("target_register")
-    if register:
-        value = flow["inputs"].get(register, {})
-        for item in value.get("alternatives", [value]):
-            addr = item.get("value")
-            if item.get("unsigned_origin"):
-                addr = int(item["unsigned_origin"], 16)
-            if isinstance(addr, int) and not addr % 4 and ctx.text.location(addr)[0] == "__text":
-                target = hex(addr + slide)
-                candidates[target] = ("indirect", target, {"register": register})
-
     if "import" in report:
         binding = report["import"]
         evidence["import"] = binding["library"] + "/" + binding["symbol"]
-    if candidates or report.get("selector") or register:
+
+    if dispatch:
+        evidence = {**evidence, "dispatch": dispatch_evidence(dispatch, slide)}
+        if register:
+            evidence["register"] = register
+        for index, item in enumerate(dispatch.get("candidates", [])[:MAX_METHODS]):
+            if not item.get("implementation") or item.get("confidence") != "candidate":
+                continue
+            candidate = dispatch_evidence(item, slide)
+            target = candidate["implementation"]
+            entry = candidate.get("entry") or target
+            # Merge a legacy Objective-C method by entry. Distinct conformers
+            # or callers may share both an entry and an implementation.
+            previous = candidates.pop(entry, None)
+            proof = previous[2] if previous else {}
+            candidates[index] = (dispatch["kind"], target, {**proof, "candidate": candidate})
+
+    if dispatch or candidates or report.get("selector") or register:
+        kind = dispatch.get("kind")
+        if not kind:
+            objc = report.get("selector") or any(k == "objc" for k, _, _ in candidates.values())
+            kind = "objc" if objc else "indirect"
+        base["dispatch_kind"] = call["dispatch_kind"] = kind
         # Keep a null destination as well: other receivers or paths may exist.
         if base["target"] and call["kind"] != "indirect":
             evidence = {**evidence, "via": base["target"]}
@@ -129,6 +212,8 @@ def logical_edges(call, report, ctx, slide):
                 base,
                 target=target,
                 kind=kind,
+                dispatch_kind=kind,
+                role=DISPATCH_ROLES.get(kind, kind),
                 confidence="candidate",
                 evidence={**evidence, **proof},
             )
@@ -140,10 +225,13 @@ def logical_edges(call, report, ctx, slide):
             evidence={**evidence, "via": base["target"]},
         )
     elif "forward_to" in report:
+        call["dispatch_kind"] = "forward"
         yield dict(
             base,
             kind="forward",
-            target=shown(report["forward_to"]),
+            dispatch_kind="forward",
+            role=DISPATCH_ROLES["forward"],
+            target=hex(int(report["forward_to"], 16) + slide),
             evidence={
                 **evidence,
                 "via": base["target"],
@@ -201,6 +289,60 @@ def check_site(ctx, call, slide, entries):
     return {}
 
 
+def discover_calls(data, ctx, slide):
+    """Hopper can omit calls with no xrefs. Require both a verified start and a reported block."""
+    known = {e["call_site"] for e in data["calls"] if e.get("call_site")}
+    warnings = data.setdefault("warnings", [])
+    budget = 4 << 20
+    count = 0
+    for i, func in enumerate(data["functions"]):
+        if i >= MAX_SITES or budget <= 0 or count >= MAX_EXPLANATIONS:
+            warnings.append("Additional indirect call discovery reached its scan limit")
+            return
+        blocks = func.get("basic_blocks")
+        if not blocks or not isinstance(blocks, list):
+            continue
+        try:
+            entry = int(func["address"], 16) - slide
+            if ctx.text.location(entry)[0] != "__text":
+                continue
+            flow = ctx.flow()
+            if flow.entry(entry) != entry:
+                continue
+            words = flow.words(entry)
+            budget -= 4 * len(words)
+            if budget < 0:
+                warnings.append("Additional indirect call discovery reached its byte limit")
+                return
+            spans = [
+                (int(b["start"], 16) - slide, int(b["end"], 16) - slide)
+                for b in blocks[:4096]
+                if isinstance(b, dict) and b.get("start") and b.get("end")
+            ]
+            for pc in reachable(words, entry):
+                if not indirect_call(words[pc]):
+                    continue
+                site = hex(pc + slide)
+                if site in known or not any(a <= pc and pc + 4 <= b for a, b in spans):
+                    continue
+                if count >= MAX_EXPLANATIONS:
+                    warnings.append("Additional indirect call discovery reached its site limit")
+                    return
+                known.add(site)
+                count += 1
+                yield {
+                    "source": func["address"],
+                    "call_site": site,
+                    "target": None,
+                    "references": [],
+                    "kind": "indirect",
+                    "discovered": True,
+                }
+        except (TraceLimit, ValueError, TypeError):
+            # Missing or oversized boundaries are not evidence of another call.
+            continue
+
+
 def analyze_sites(data, ctx=None):
     """Bound binary work independently of the size of the input graph."""
     image = data.get("image")
@@ -214,7 +356,14 @@ def analyze_sites(data, ctx=None):
     entries = {f["address"] for f in data["functions"]} if ctx else set()
     warnings = data.setdefault("warnings", [])
     explanations = 0
-    for i, call in enumerate(data["calls"]):
+    data.pop("discovered_calls", None)
+    discovered = []
+    if ctx:
+        discovered = list(discover_calls(data, ctx, slide))
+        if discovered:
+            data["discovered_calls"] = discovered
+    for i, call in enumerate([*data["calls"], *discovered]):
+        call.pop("dispatch_kind", None)
         hopper_edge(call, stubs)
         report = {}
         if ctx and i == MAX_SITES:
@@ -232,9 +381,15 @@ def analyze_sites(data, ctx=None):
                         warnings.extend(
                             f"{call['call_site']}: {w}" for w in report.get("warnings", [])
                         )
-                        if len(report.get("candidates", [])) > MAX_METHODS:
+                        if (
+                            max(
+                                len(report.get("candidates", [])),
+                                len((report.get("dispatch") or {}).get("candidates", [])),
+                            )
+                            > MAX_METHODS
+                        ):
                             warnings.append(
-                                f"Method list limited to {MAX_METHODS} at {call['call_site']}"
+                                f"Candidate list limited to {MAX_METHODS} at {call['call_site']}"
                             )
                     elif explanations == MAX_EXPLANATIONS + 1:
                         warnings.append(
@@ -242,6 +397,8 @@ def analyze_sites(data, ctx=None):
                         )
             except (OSError, ValueError) as error:
                 warnings.append(f"{call['call_site']}: {error}")
+        if call.get("discovered"):
+            call["evidence"]["discovered"] = True
         # A stub’s own branch is already represented by the originating transfer.
         if call["kind"] == "stub" and call["evidence"].get("mnemonic") in ("br", "braa"):
             continue
@@ -278,6 +435,9 @@ def view_edges(data, view):
                     or not {"kind", "confidence"} <= edge.keys()
                 ):
                     raise TypeError(f"Expected kind, confidence and an evidence object for {key}")
+                for field in ("dispatch", "candidate"):
+                    if not isinstance(edge["evidence"].get(field, {}), dict):
+                        raise TypeError(f"Expected an evidence.{field} object for {key}")
             return edges
     calls = data.get("calls")
     if calls is None:
@@ -292,6 +452,54 @@ def view_edges(data, view):
     converted = {"calls": [call.copy() for call in calls], "segments": data.get("segments", [])}
     enrich_views(converted)
     return converted[key]
+
+
+def add_view_arguments(parser):
+    parser.add_argument("--view", choices=("physical", "logical"), help="Show labeled call sites")
+    filters = parser.add_argument_group("Edge filters", "Filters default to the logical view.")
+    filters.add_argument(
+        "--dispatch-kind", choices=DISPATCH_ROLES, help="Include unknown alternatives"
+    )
+    filters.add_argument("--confidence", choices=("candidate", "unknown", "reported", "confirmed"))
+    filters.add_argument("--source", help="Originating function address in the export")
+
+
+def select_edges(data, view, dispatch_kind, confidence, source):
+    """Apply the same filters to both graph formats before ranking or emitting nodes."""
+    filtered = any(value is not None for value in (dispatch_kind, confidence, source))
+    if filtered and not view:
+        view = "logical"
+    if not view:
+        return None, data.get("edges", data.get("calls", [])), False
+    edges = view_edges(data, view)
+    if dispatch_kind is not None:
+        # Older logical graphs tag the candidates but leave their unresolved
+        # counterpart unclassified. Match those by caller and instruction.
+        sites = {
+            (identifier(e, "source"), identifier(e, "call_site"))
+            for e in edges
+            if e.get("kind") == dispatch_kind
+            and identifier(e, "call_site")
+            and "dispatch_kind" not in e
+        }
+        edges = [
+            e
+            for e in edges
+            if e.get("dispatch_kind", e["kind"]) == dispatch_kind
+            or (
+                e["kind"] == "unresolved"
+                and "dispatch_kind" not in e
+                and (identifier(e, "source"), identifier(e, "call_site")) in sites
+            )
+        ]
+    if confidence is not None or source is not None:
+        edges = [
+            edge
+            for edge in edges
+            if (confidence is None or edge["confidence"] == confidence)
+            and (source is None or identifier(edge, "source") == source)
+        ]
+    return view, edges, filtered
 
 
 def endpoint(edge, index):

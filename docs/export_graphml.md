@@ -1,6 +1,6 @@
 # export_graphml.py
 
-**Version**: 1.9.0
+**Version**: 1.10.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose
@@ -16,7 +16,7 @@ A `.graphml` file containing the call graph as a directed graph with named nodes
 - Nodes include a `name` data attribute from the callgraph export.
 - The default deduplicates edges by (source, target) pair.
 - `--view physical` groups references by instruction and preserves the exported destination. `--view logical` includes dispatch candidates and follows recognized forwarding edges. Raw exports support Hopper references only. Use enriched JSON produced with `--binary` for instruction and binding evidence.
-- Both explicit views keep distinct sites, represent a null target with a separate `unresolved:<index>` node and include edge data for `kind`, `confidence`, `call_site` when available and JSON-encoded `evidence`. Filter on `confidence=candidate` to highlight possible targets.
+- Both explicit views keep distinct sites, represent a null target with a separate `unresolved:<index>` node and include edge data for `kind`, `confidence`, JSON-encoded `evidence` and, when available, `call_site`, `dispatch_kind` and `role`. Parallel edges can represent different types or roles at the same target. See [Reading a dispatch site](enrich_hopper_exports.md#reading-a-dispatch-site).
 - Nodes referenced in edges but missing from the node list are auto-created without a name attribute.
 - IDs are quoted as XML attributes. Names are XML-escaped and invalid XML characters in names become `�`. Invalid identifier characters cause an error before the output file is replaced.
 - Repeated node IDs retain the first node, and the command-line exporter writes the graph incrementally.
@@ -34,12 +34,19 @@ python export_graphml.py <callgraph.json> <output.graphml>
 | `input_json` | yes | Path to raw callgraph or enriched JSON |
 | `output_graphml` | yes | Destination GraphML file path |
 | `--view` | no | `physical` or `logical` for labeled call sites |
+| `--dispatch-kind` | no | A [dispatch kind](enrich_hopper_exports.md#reading-a-dispatch-site) or `forward` |
+| `--confidence` | no | `candidate`, `unknown`, `reported` or `confirmed` |
+| `--source` | no | Exact originating function address from the export |
+
+Filters apply together and select the logical view unless you explicitly choose `--view physical`. The output contains only matching edges and their endpoints. Filtering by dispatch kind alone retains unresolved alternatives. Add `--confidence candidate` to isolate possible implementations.
 
 ### Example
 
 ```bash
 python export_graphml.py myapp.callgraph.json myapp.graphml
 python export_graphml.py enriched_analysis.json logical.graphml --view logical
+python export_graphml.py enriched_analysis.json witnesses.graphml --dispatch-kind swift_protocol
+python export_graphml.py enriched_analysis.json callbacks.graphml --dispatch-kind c_callback --confidence candidate
 ```
 
 ## Output format

@@ -23,4 +23,4 @@ python3 hopper_explain_branch.py examples/PreviewUniversal 0x100000eb8 --arch ar
 python3 hopper_explain_branch.py examples/PreviewUniversal 0x100000e14 --arch arm64
 ```
 
-Use **Choose caller…** in Hopper or `--caller` in Terminal to scope the trace to a direct call site. **Save report…** writes Markdown for a `.md` name or JSON otherwise. Branch reports are read-only and make no annotation proposals. The [register tracer limits](hopper_explain_value.md#what-the-reader-can-follow) apply.
+Use **Choose caller…** with a number or address in Hopper or `--caller` in Terminal to scope the trace to a direct call site. **Save report…** writes Markdown for a `.md` name or JSON otherwise. Branch reports are read-only and make no annotation proposals. The [register tracer limits](hopper_explain_value.md#what-the-reader-can-follow) apply.

@@ -6,7 +6,8 @@
 |---|---|
 | `_hopper_utils.py` | Read and validate JSON, write text, classify subsystems and prepare labels and links for diagrams |
 | `_semantic_graph.py` | Group Hopper references by call site, verify the matching slice and build the physical and logical graph views |
-| `_swift_metadata.py` | Read bounded Swift type, field, protocol and conformance records for Explain This Function |
+| `_swift_metadata.py` | Read bounded Swift type, field, protocol and conformance records |
+| `_dispatch.py` | Trace dispatch, verify table slots and collect evidence for possible implementations |
 | `_architecture.py` | Rank subsystems, select representative functions and count cross-subsystem calls for Mermaid and PlantUML |
 | `hopper_export_callgraph.py` | Provide `atomic_output` and `write_json` for all output formats |
 | `hopper_export_rust_analysis.py` | Provide `demangle_symbols` and `guess_crate` for enrichment and Rust analysis |
@@ -17,7 +18,7 @@ The generators prefer the full `calls` array, even when it is empty. If it is ab
 
 Hopper provides `Document` at runtime. The eight scripts can run without sibling files or a module search path. The exporters share procedure traversal, optional property access, nonblocking background checks and output handling. The call graph and Rust exporters also share call collection.
 
-Edit the canonical Mach-O reader and Apple tool adapters in `_apple.py`. All four explainers and the exporters share JSON output code. Edit the shared ARM64 reader and trace engine in `hopper_explain_call.py`. The sync tool embeds those sections in the standalone explainers, including the branch engine from `hopper_explain_branch.py` and Swift descriptors from `_swift_metadata.py` in the function script. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py`. Edit the block bounds shared by the metadata and Rust exporters in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` from the repository root, then `python3 -m unittest` to verify the copies. The annotation parsers live in `hopper_apply_annotations.py`.
+Edit the canonical Mach-O reader and Apple tool adapters in `_apple.py`. All four explainers and the exporters share JSON output code. Edit the shared ARM64 reader and trace engine in `hopper_explain_call.py`. Edit the shared Swift and dispatch readers in `_swift_metadata.py` and `_dispatch.py`. The sync tool embeds these sections in Explain This Call, copies the call engine into Explain This Branch and the branch engine into Explain This Function. It also copies just the analysis sections needed by **Explain Destination…** back into the standalone call script. Each file retains its own menu entry point. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py`. Edit the block bounds shared by the metadata and Rust exporters in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` from the repository root, then `python3 -m unittest` to verify the copies. The annotation parsers live in `hopper_apply_annotations.py`.
 
 ## Subsystem tokens
 

@@ -8,9 +8,9 @@ from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
 from _hopper_utils import atomic_output, identifier, label_for, load_json
-from _semantic_graph import endpoint, view_edges
+from _semantic_graph import add_view_arguments, endpoint, select_edges
 
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 INVALID_XML = re.compile(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
@@ -20,7 +20,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("input_json", help="Path to raw callgraph or enriched JSON")
     parser.add_argument("output_graphml", help="Destination GraphML file")
-    parser.add_argument("--view", choices=("physical", "logical"), help="Show labeled call sites")
+    add_view_arguments(parser)
     return parser.parse_args()
 
 
@@ -30,14 +30,19 @@ def attribute(value: str) -> str:
     return quoteattr(value)
 
 
-def graphml_lines(data: dict[str, Any], view=None) -> Iterator[str]:
+def graphml_lines(
+    data: dict[str, Any], view=None, *, dispatch_kind=None, confidence=None, source=None
+) -> Iterator[str]:
+    view, edges, filtered = select_edges(data, view, dispatch_kind, confidence, source)
+    if filtered:
+        endpoints = {identifier(edge, key) for edge in edges for key in ("source", "target")}
     seen_nodes = set()
     seen_edges = set()
 
     yield '<?xml version="1.0" encoding="UTF-8"?>\n'
     yield '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">\n'
     yield '  <key id="name" for="node" attr.name="name" attr.type="string"/>\n'
-    fields = ("kind", "confidence", "call_site", "evidence")
+    fields = ("kind", "dispatch_kind", "role", "confidence", "call_site", "evidence")
     if view:
         for field in fields:
             yield f'  <key id="{field}" for="edge" attr.name="{field}" attr.type="string"/>\n'
@@ -45,14 +50,13 @@ def graphml_lines(data: dict[str, Any], view=None) -> Iterator[str]:
 
     for node in data.get("nodes", data.get("functions", [])):
         node_id = identifier(node, "id", "address", "entry_point", "start")
-        if not node_id or node_id in seen_nodes:
+        if not node_id or node_id in seen_nodes or (filtered and node_id not in endpoints):
             continue
         seen_nodes.add(node_id)
         label = node.get("name") or (label_for(node) if "address" in node else "")
         name = escape(INVALID_XML.sub("\ufffd", str(label)))
         yield f'    <node id={attribute(node_id)}><data key="name">{name}</data></node>\n'
 
-    edges = view_edges(data, view) if view else data.get("edges", data.get("calls", []))
     for index, edge in enumerate(edges):
         source = identifier(edge, "source")
         target = endpoint(edge, index) if view else identifier(edge, "target")
@@ -83,8 +87,8 @@ def graphml_lines(data: dict[str, Any], view=None) -> Iterator[str]:
     yield "  </graph>\n</graphml>\n"
 
 
-def render_graphml(data: dict[str, Any], view=None) -> str:
-    return "".join(graphml_lines(data, view))
+def render_graphml(data: dict[str, Any], view=None, **filters) -> str:
+    return "".join(graphml_lines(data, view, **filters))
 
 
 def main() -> int:
@@ -92,7 +96,15 @@ def main() -> int:
     try:
         data = load_json(args.input_json, "nodes", "edges", "functions", "calls")
         with atomic_output(args.output_graphml) as stream:
-            stream.writelines(graphml_lines(data, args.view))
+            stream.writelines(
+                graphml_lines(
+                    data,
+                    args.view,
+                    dispatch_kind=args.dispatch_kind,
+                    confidence=args.confidence,
+                    source=args.source,
+                )
+            )
     except (OSError, TypeError, ValueError) as error:
         raise SystemExit(f"Failed to export GraphML: {error}") from error
     print("GraphML written:", args.output_graphml)

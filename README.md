@@ -6,13 +6,13 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org)
 [![Hopper](https://img.shields.io/badge/Hopper-v6-orange)](https://www.hopperapp.com/)
 
-**Version**: 1.9.0
+**Version**: 1.10.0 (in development)
 **Last updated**: 2026-12-17
 **Maintained by**: <hendrik.reh@blacksmith-consulting.ai>
 
 This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
 
-**New in [v1.9.0](CHANGELOG.md#v190)** [Explain This Function](docs/hopper_explain_function.md) follows a function from inputs to possible returns. [Explain This Branch](docs/hopper_explain_branch.md) compares both paths at a conditional instruction. [Compare two callers in DispatchUniversal](docs/dispatch-universal.md) or [view the changes](CHANGELOG.md).
+**New in [v1.10.0](CHANGELOG.md#v1100-unreleased)** [Follow Dispatch…](docs/hopper_explain_call.md#follow-a-dispatch) takes you from an indirect call to possible implementations. Inspect each candidate’s evidence, explain its function and return to the call site. [Try the illustrated DispatchUniversal walkthrough](docs/dispatch-universal.md#inspect-native-swift-dispatch).
 
 **[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
 
@@ -53,21 +53,21 @@ For Hopper scripting details beyond the toolkit workflow, see [`docs/hopper_6_2_
 
 | File | Version | Purpose |
 |---|---:|---|
-| `hopper_explain_function.py` | 1.9.0 | Explain a function, its calls and possible return values |
-| `hopper_explain_branch.py` | 1.9.0 | Explain a branch or conditional selection |
-| `hopper_explain_value.py` | 1.9.0 | Trace a register before or after an instruction and recover possible text |
-| `hopper_explain_call.py` | 1.9.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
-| `hopper_export_metadata.py` | 1.9.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
-| `hopper_export_callgraph.py` | 1.9.0 | Export a procedure call graph with call-site and call-type metadata |
-| `hopper_export_rust_analysis.py` | 1.9.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
-| `hopper_apply_annotations.py` | 1.9.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
-| `enrich_hopper_exports.py` | 1.9.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
+| `hopper_explain_function.py` | 1.10.0 | Explain a function, its calls and possible return values |
+| `hopper_explain_branch.py` | 1.10.0 | Explain a branch or conditional selection |
+| `hopper_explain_value.py` | 1.10.0 | Trace a register before or after an instruction and recover possible text |
+| `hopper_explain_call.py` | 1.10.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_export_metadata.py` | 1.10.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
+| `hopper_export_callgraph.py` | 1.10.0 | Export a procedure call graph with call-site and call-type metadata |
+| `hopper_export_rust_analysis.py` | 1.10.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
+| `hopper_apply_annotations.py` | 1.10.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
+| `enrich_hopper_exports.py` | 1.10.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
 | `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
-| `export_graphml.py` | 1.9.0 | Convert `*.callgraph.json` into GraphML |
-| `generate_mermaid.py` | 1.9.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
-| `json_to_mermaid_architecture.py` | 1.9.0 | Synthesize a higher-level Mermaid architecture diagram |
-| `generate_c4_architecture.py` | 1.9.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
-| `prompt_pack/` | 1.9.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
+| `export_graphml.py` | 1.10.0 | Convert `*.callgraph.json` into GraphML |
+| `generate_mermaid.py` | 1.10.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
+| `json_to_mermaid_architecture.py` | 1.10.0 | Synthesize a higher-level Mermaid architecture diagram |
+| `generate_c4_architecture.py` | 1.10.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
+| `prompt_pack/` | 1.10.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
 | `CHANGELOG.md` | n/a | Bundle history |
 | `README.md` | n/a | This document |
 
@@ -90,7 +90,13 @@ python3 hopper_explain_function.py examples/PreviewUniversal 0x100001090 --arch 
 python3 hopper_explain_branch.py examples/PreviewUniversal 0x100000eb8 --arch arm64e --out-json branch.json
 ```
 
-Use [DispatchUniversal](examples/dispatch/README.md) to practice selecting callers and inspecting native Swift metadata.
+### Follow an indirect call
+
+Open [DispatchUniversal](examples/dispatch/README.md) as **AArch64e** and select `0x100001504`. Choose **Scripts → Explain This Call → Follow Dispatch… → 1 → Explain Destination…**. Compare the implementation with the witness table slot for `Thumbnail`. Choose **Return to origin** to inspect `Poster`. The sample also includes a Swift class override, a closure, a C callback and a C++ virtual call.
+
+```sh
+python3 hopper_explain_call.py examples/DispatchUniversal 0x100001504 --arch arm64e --out-json call.json
+```
 
 ### Explain a single call
 
@@ -220,7 +226,7 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 Run `python3 -m unittest` from the repository root. The portable suite uses simulated Hopper documents. On macOS, the compiled Swift, C and C++ tests require recent Apple Command Line Tools. Run `python3 -m unittest tests.test_hopper_tools tests.test_apple tests.test_value_flow tests.test_install` for the portable suite.
 
-Each Hopper script works as a standalone file. Edit the image reader and Apple tool adapters in `_apple.py`. Edit the shared ARM64 analysis in `hopper_explain_call.py`. Edit branch analysis and shared report controls in `hopper_explain_branch.py`, function summaries in `hopper_explain_function.py` and Swift descriptors in `_swift_metadata.py`. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
+Each Hopper script works as a standalone file. Edit the image reader and Apple tool adapters in `_apple.py`. Edit the shared ARM64 analysis in `hopper_explain_call.py`. Edit branch analysis and shared report controls in `hopper_explain_branch.py`, function summaries in `hopper_explain_function.py`, Swift descriptors in `_swift_metadata.py` and indirect call analysis in `_dispatch.py`. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
 
 ## Notes
 
