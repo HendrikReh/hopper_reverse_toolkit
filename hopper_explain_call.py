@@ -17,7 +17,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -254,6 +254,8 @@ class Text:
         self.bindings = {}
         self.document = None
         self.data_ranges = []
+        self.data_sections = []
+        self.dispatch_index = None
         for kind, cmd in mach_commands(header):
             if kind == 0x19 and cmd[8:24].rstrip(b"\0") in (
                 b"__DATA_CONST",
@@ -267,6 +269,26 @@ class Text:
                 if start + size > 1 << 64:
                     raise ValueError("Invalid data address range")
                 self.data_ranges.append((start, start + size))
+                fileoff, length = struct.unpack_from("<QQ", cmd, 40)
+                count = struct.unpack_from("<I", cmd, 64)[0]
+                if 72 + 80 * count != len(cmd) or fileoff + length > image["slice_size"]:
+                    raise ValueError("Malformed data mapping")
+                for pos in range(72, len(cmd), 80):
+                    name, addr, span, offset = struct.unpack_from("<16s16xQQI", cmd, pos)
+                    flags = struct.unpack_from("<I", cmd, pos + 64)[0]
+                    if not span or flags & 255 in (1, 12, 18):  # zero-fill
+                        continue
+                    if (
+                        addr < start
+                        or offset < fileoff
+                        or addr - start != offset - fileoff
+                        or addr + span > start + size
+                        or offset + span > fileoff + length
+                    ):
+                        raise ValueError("Data section exceeds segment")
+                    self.data_sections.append(
+                        (addr, addr + span, offset, name.rstrip(b"\0").decode())
+                    )
             if kind != 0x19 or cmd[8:24].rstrip(b"\0") != b"__TEXT":
                 continue
             segment_start, _, _, segment_size = struct.unpack_from("<4Q", cmd, 24)
@@ -305,6 +327,45 @@ class Text:
             if not segment or segment.readBytes(mapped, size) != data:
                 raise ValueError(f"Trace at {mapped:#x} differs from the original image")
         return data
+
+    def read_slot(self, address, section=None, relocated=None, binding=None):
+        """Read one unambiguous slice-backed pointer slot, with a live mapping check."""
+        hits = [
+            (off + address - a, name)
+            for a, b, off, name in self.data_sections
+            if a <= address and address + 8 <= b
+        ]
+        if address % 8 or len(hits) != 1 or (section and hits[0][1] != section):
+            raise ValueError(f"Unmapped, ambiguous or misaligned data slot at {address:#x}")
+        self.file.seek(self.image["slice_offset"] + hits[0][0])
+        raw = self.file.read(8)
+        if len(raw) != 8:
+            raise ValueError("Truncated pointer slot")
+        if self.document is not None:
+            va = address + self.slide
+            segment = self.document.getSegmentAtAddress(va)
+            live = segment.readBytes(va, 8) if segment else None
+            if live != raw:
+                # Hopper applies local rebases and represents linked imports
+                # by external symbols, sometimes including the binding addend.
+                if live is not None and len(live) == 8:
+                    pointer = int.from_bytes(live, "little")
+                    if relocated is not None and pointer == relocated + self.slide:
+                        return raw
+                    if binding:
+                        expected, addend = binding
+                        for symbol in (pointer, pointer - addend):
+                            if not 0 <= symbol < 1 << 63:
+                                continue
+                            external = self.document.getSegmentAtAddress(symbol)
+                            if (
+                                external
+                                and external.getName() == "External Symbols"
+                                and self.document.getNameAtAddress(symbol) == expected
+                            ):
+                                return raw
+                raise ValueError(f"Data slot at {va:#x} differs from original image")
+        return raw
 
     def display(self, address):
         return hex(address + self.slide)
@@ -592,7 +653,7 @@ class Flow:
             "instruction": instruction,
         }
 
-    def states(self, site, caller=None, after=False):
+    def states(self, site, caller=None, after=False, machine_factory=None):
         entry = self.entry(site)
         paths = self.paths(site)
         caller_sites = self.callers(entry, caller)
@@ -602,7 +663,7 @@ class Flow:
                 for suffix in paths:
                     if len(states) >= MAX_PATHS:
                         raise TraceLimit("Too many caller paths")
-                    machine = Registers(self)
+                    machine = (machine_factory or Registers)(self)
                     if source is not None:
                         machine.run(prefix, source)
                         w = self.words(self.entry(source))[source]
@@ -650,6 +711,14 @@ def logical_mask(w, bits):
     ones = (1 << run) - 1
     pattern = (ones >> rot | ones << (width - rot)) & ((1 << width) - 1)
     return sum(pattern << i for i in range(0, bits, width))
+
+
+def register_operation(word):
+    if word & 0xFFE0FC00 == 0x9B007C00:
+        return "mul"
+    if word & 0xFFE00000 == 0x8B000000:
+        return "add"
+    return None
 
 
 class Registers:
@@ -824,20 +893,31 @@ class Registers:
             return
         elif w in (0xD503233F, 0xD503237F, 0xD50323BF, 0xD50323FF):
             self.regs.pop(30, None)  # pac/aut i[ab]sp
-        elif w & 0xFFFFFFE0 in (0xDAC123E0, 0xDAC127E0):
+        elif w & 0xFFFFE000 == 0xDAC10000 or w & 0xFFFFFFE0 in (0xDAC123E0, 0xDAC127E0):
             old = self.read(dst)
-            op = "pacizb" if w & 0x400 else "paciza"
-            if old.get("kind") == "address":
-                put(
-                    {
-                        "unsigned_origin": hex(old["value"]),
-                        "status": "candidate",
-                        "evidence": old["evidence"],
-                    },
-                    f"{op} x{dst}",
-                )
+            signing = not w & 0x1000
+            key = ("ia", "ib", "da", "db")[w >> 10 & 3]
+            zero = bool(w & 0x2000)
+            op = ("pac" if signing else "aut") + key
+            if zero:
+                op = "paciz" + key[-1]
+            label = f"{op} x{dst}" + ("" if zero else f", x{src}" if src != 31 else ", sp")
+            if signing and old.get("kind") == "address" and "value" in old:
+                v = {
+                    "unsigned_origin": hex(old["value"]),
+                    "status": "candidate",
+                    "evidence": old["evidence"],
+                    "signing_key": key,
+                    "modifier": 0 if zero else self.read(src).get("value") if src != 31 else None,
+                }
+                put(v, label)
             else:
-                put(unknown("Unknown input to pointer signing", old["evidence"]), op)
+                reason = (
+                    "Unknown input to pointer signing"
+                    if signing
+                    else "Pointer authentication requires runtime evidence"
+                )
+                put(unknown(reason, old["evidence"]), label)
         elif w & 0x7F800000 in (0x12800000, 0x52800000, 0x72800000) and (
             bits == 64 or not w & 0x400000
         ):
@@ -856,6 +936,22 @@ class Registers:
                     imm if mode else ~imm,
                     f"mov{'z' if mode else 'n'} {prefix}{dst}, #{imm:#x}",
                 )
+        elif register_operation(w):
+            op = register_operation(w)
+            other = w >> 16 & 31
+            left, right = self.read(src), self.read(other)
+            shift = w >> 10 & 63 if op == "add" else 0
+            name = f"{op} x{dst}, x{src}, x{other}" + (f", lsl #{shift}" if shift else "")
+            proof = list(
+                {step["address"]: step for step in left["evidence"] + right["evidence"]}.values()
+            )
+            if "value" in left and "value" in right:
+                a, b = left["value"], right["value"]
+                put(
+                    numeric(a * b if op == "mul" else a + (b << shift), 64, proof, "inferred"), name
+                )
+            else:
+                put(unknown("Unknown operand of " + op, proof), name)
         elif w & 0x7FE0FFE0 == 0x2A0003E0:  # ORR Rd, ZR, Rm
             other = w >> 16 & 31
             put(self.read(other, bits), f"mov {prefix}{dst}, {prefix}{other}")
@@ -893,13 +989,17 @@ class Registers:
             a, b = self.read(src, bits), self.read(w >> 16 & 31, bits)
             op = "cmp" if w & 0x01000000 else "tst"
             self.compare(op, a, b, bits, step(f"{op} {prefix}{src}, {prefix}{w >> 16 & 31}"))
-        elif w & 0x7FE00C00 == 0x1A800000:
+        elif w & 0x7FE00800 == 0x1A800000:
             cond = w >> 12 & 15
             holds = self.condition_holds(cond)
             if holds is None:
                 put(unknown("Unresolved selection condition"), "csel")
             else:
                 selected = self.read(src if holds else w >> 16 & 31, bits)
+                if not holds and w & 0x400 and "value" in selected:
+                    selected = numeric(
+                        selected["value"] + 1, bits, selected["evidence"], "inferred"
+                    )
                 # Repeated selects can share definitions. Keep each instruction once.
                 proof = {
                     e["address"]: e
@@ -907,7 +1007,7 @@ class Registers:
                 }
                 put(
                     {**selected, "evidence": list(proof.values())},
-                    "csel " + CONDITIONS[cond],
+                    ("csinc " if w & 0x400 else "csel ") + CONDITIONS[cond],
                 )
         elif w & 0x1F800000 == 0x11000000:
             old = self.read(src, bits) if src != 31 else unknown("Stack address")
@@ -945,17 +1045,15 @@ class Registers:
         elif w & 0x3B000000 == 0x39000000 and not w & 0x04000000 and (w >> 22 & 3) < 2:
             size = 1 << (w >> 30)
             self.memory(pc, w, src, dst, (w >> 10 & 4095) * size, size)
+        elif w & 0x3F200000 == 0x38000000 and (w >> 22 & 3) < 2 and (w >> 10 & 3) != 2:
+            self.transfer_memory(
+                pc, w, src, [dst], signed(w >> 12 & 511, 9), 1 << (w >> 30), w >> 10 & 3
+            )
         elif w & 0x3A000000 == 0x28000000 and not w & 0x04000000 and w >> 30 in (0, 2):
             size = 8 if w >> 31 else 4
-            offset = signed(w >> 15 & 127, 7) * size
-            mode = w >> 23 & 3
-            if mode in (1, 3):  # post/pre-index changes the base
-                self.stack.clear()
-                self.regs.pop(src, None)
-            for i, reg in enumerate((dst, w >> 10 & 31)):
-                self.memory(pc, w, src, reg, offset + i * size, size)
-            if mode in (1, 3):
-                self.stack.clear()
+            self.transfer_memory(
+                pc, w, src, [dst, w >> 10 & 31], signed(w >> 15 & 127, 7) * size, size, w >> 23 & 3
+            )
         elif w & 0x3F000000 == 0x3D000000:  # unsigned SIMD load/store
             if not (w >> 22 & 1):
                 self.stack.clear()
@@ -966,6 +1064,38 @@ class Registers:
             self.flags = None
             self.flow.unsupported.add(pc)
             self.missing = f"Unsupported instruction at {self.flow.text.display(pc)}"
+
+    def transfer_memory(self, pc, w, base, registers, delta, size, mode):
+        # Post-index uses the old address. LDP must read both operands before
+        # clobbering a base register that is also a destination.
+        writeback = mode in (1, 3)
+        old = self.read(base)
+        if (writeback and base != 31 and base in registers) or (
+            w >> 22 & 1 and len(set(registers)) != len(registers)
+        ):
+            self.regs.clear()
+            self.stack.clear()
+            self.flow.unsupported.add(pc)
+            self.missing = "Overlapping load or writeback registers"
+            return
+        offset = 0 if mode == 1 else delta
+        order = sorted(enumerate(registers), key=lambda item: item[1] == base)
+        for i, reg in order:
+            self.memory(pc, w, base, reg, offset + i * size, size)
+        if not writeback:
+            return
+        if base == 31:
+            self.stack = {(p - delta, n): v for (p, n), v in self.stack.items() if p >= delta}
+        elif "value" in old:
+            event = self.flow.step(pc, w, f"writeback x{base} by {delta}")
+            self.regs[base] = {
+                **old,
+                "value": (old["value"] + delta) & ((1 << 64) - 1),
+                "status": "inferred",
+                "evidence": old["evidence"] + [event],
+            }
+        else:
+            self.regs.pop(base, None)
 
     def memory(self, pc, w, base, reg, offset, size):
         load = w >> 22 & 1
@@ -1043,13 +1173,24 @@ def save_markdown(output, title, summary, steps):
         stream.write(report_markdown(title, summary, steps))
 
 
-def choose_caller(document):
-    answer = Document.ask("Address of a direct bl into this function (hex, as shown in Hopper)")
-    if answer and answer.strip():
-        if Document.getCurrentDocument() != document:
-            raise ValueError("Active document changed")
-        return int(answer.strip(), 16)
-    return None
+def choose_caller(document, callers=()):
+    rows = [f"{i}. {address}" for i, address in enumerate(callers, 1)]
+    prompt = "Address of a direct bl into this function (hex, as shown in Hopper)"
+    if rows:
+        prompt = "Enter a caller number or a direct bl address (0x…)."
+        if len(rows) > 8:
+            document.log("Direct callers\n" + "\n".join(rows))
+            prompt += " See the log for all callers."
+        prompt += "\n" + "\n".join(rows[:8])
+    answer = Document.ask(prompt)
+    if not answer or not answer.strip():
+        return None
+    if Document.getCurrentDocument() != document:
+        raise ValueError("Active document changed")
+    answer = answer.strip()
+    if answer.isdecimal() and 1 <= int(answer) <= len(callers):
+        return int(callers[int(answer) - 1], 16)
+    return int(answer, 16)
 
 
 def navigate(document, origin, destination):
@@ -1446,6 +1587,958 @@ def explain_stub(path, text, target, section, result):
     return ObjCBindings(text, fixups, result["candidates"])
 
 
+# Shared Swift metadata (edit in _swift_metadata.py, then run tools/sync_hopper.py).
+_SWIFT_DESCRIPTORS = {"__const", "__constg_swiftt"}
+_SWIFT_KINDS = {16: "class", 17: "struct", 18: "enum"}
+
+
+class _SwiftMetadata:
+    """Read direct, signed relative offsets in Swift 5 reflection sections."""
+
+    MAX_RECORDS = 4096
+    MAX_FIELDS = 8192
+
+    def __init__(self, text):
+        self.text = text
+        self.warnings = []
+        self.remaining_fields = self.MAX_FIELDS
+
+    def warn(self, address, reason):
+        if len(self.warnings) < 32:
+            self.warnings.append(f"{self.text.display(address)}: {reason}")
+
+    def unpack(self, address, fmt, sections=None):
+        import struct
+
+        name = self.text.location(address)[0]
+        if address % 4 or name not in (sections or _SWIFT_DESCRIPTORS):
+            raise ValueError("Invalid Swift descriptor location or unsupported pointer tag")
+        fmt = "<" + fmt
+        return struct.unpack(fmt, self.text.read(address, struct.calcsize(fmt)))
+
+    def records(self, section):
+        ranges = [(a, b) for a, b, _, name in self.text.sections if name == section]
+        if not ranges:
+            return
+        start, end = ranges[0]
+        if len(ranges) != 1 or start % 4:
+            self.warn(start, f"Ambiguous or misaligned {section}")
+            return
+        count, tail = divmod(end - start, 4)
+        if tail or count > self.MAX_RECORDS:
+            self.warn(start, f"Truncated {section} or record limit reached")
+        seen = set()
+        for slot in range(start, start + 4 * min(count, self.MAX_RECORDS), 4):
+            try:
+                (delta,) = self.unpack(slot, "i", {section})
+                target = slot + delta
+                if not delta or target % 4 or target in seen:
+                    raise ValueError(f"Invalid, tagged or duplicate {section} reference")
+                seen.add(target)
+                yield target
+            except ValueError as exc:
+                self.warn(slot, exc)
+
+    def name(self, address, sections):
+        section, _, remaining = self.text.location(address)
+        if section not in sections:
+            raise ValueError("Invalid Swift name location")
+        data = self.text.read(address, min(remaining, 256))
+        raw, nul, _ = data.partition(b"\0")
+        value = raw.decode("utf-8")
+        if not nul or not value or not value.isprintable():
+            raise ValueError("Invalid or oversized Swift name")
+        return value
+
+    def context(self, address, kinds):
+        parts = []
+        for _ in range(8):
+            flags, parent, name = self.unpack(address, "Iii")
+            kind = flags & 31
+            if flags & 0xFF00 or kind not in kinds or not name:
+                raise ValueError("Unsupported Swift context kind, version or name")
+            if not parts:
+                leaf = kind
+            parts.append(self.name(address + 8 + name, _SWIFT_DESCRIPTORS | {"__cstring"}))
+            if kind == 0 and not parent:
+                return leaf, ".".join(reversed(parts))
+            if not parent or parent & 1:
+                raise ValueError("Missing or indirect Swift parent context")
+            address += 4 + parent
+            kinds = {0, 3, 16, 17, 18}
+        raise ValueError("Swift parent context cycle or depth limit reached")
+
+    def fields(self, address, kind, output):
+        section = {"__swift5_fieldmd"}
+        tag, stride, count = self.unpack(address, "8xHHI", section)
+        expected = {"class": (1, 7), "struct": (0,), "enum": (2, 3)}
+        if tag not in expected[kind] or stride != 12:
+            raise ValueError("Unsupported Swift field descriptor")
+        if 16 + stride * count > self.text.location(address)[2]:
+            raise ValueError("Truncated Swift field records")
+        if count > self.remaining_fields:
+            self.warn(address, "Swift field limit reached")
+        for i in range(min(count, self.remaining_fields)):
+            self.remaining_fields -= 1
+            record = address + 16 + stride * i
+            try:
+                (relative,) = self.unpack(record, "8xi", section)
+                if not relative:
+                    raise ValueError("Missing Swift field name")
+                name = self.name(record + 8 + relative, {"__swift5_reflstr", "__cstring"})
+                output.append({"address": self.text.display(record), "name": name})
+            except ValueError as exc:
+                self.warn(record, exc)
+
+    def types(self):
+        result = {}
+        for address in self.records("__swift5_types"):
+            try:
+                code, name = self.context(address, _SWIFT_KINDS)
+                kind = _SWIFT_KINDS[code]
+                (fields,) = self.unpack(address, "16xi24x" if code == 16 else "16xi8x")
+                row = {
+                    "address": self.text.display(address),
+                    "name": name,
+                    "kind": kind,
+                    "fields": [],
+                }
+                result[address] = row
+                if fields:
+                    self.fields(address + 16 + fields, kind, row["fields"])
+            except ValueError as exc:
+                self.warn(address, exc)
+        return result
+
+    def protocols(self):
+        result = {}
+        for address in self.records("__swift5_protos"):
+            try:
+                _, name = self.context(address, {3})
+                signature, count = self.unpack(address, "12xII4x")
+                if 24 + 12 * signature + 8 * count > self.text.location(address)[2]:
+                    raise ValueError("Truncated Swift protocol requirements")
+                result[address] = {
+                    "address": self.text.display(address),
+                    "name": name,
+                    "requirement_count": count,
+                }
+            except ValueError as exc:
+                self.warn(address, exc)
+        return result
+
+    def conformances(self, types, protocols):
+        result = []
+        for address in self.records("__swift5_proto"):
+            try:
+                proto, nominal, pattern, flags = self.unpack(address, "iiiI")
+            except ValueError as exc:
+                self.warn(address, exc)
+                continue
+            # A tagged protocol reference or a non-direct type reference can name
+            # a pointer slot or an Objective-C class. Never follow it as a descriptor.
+            protocol = protocols.get(address + proto) if proto and not proto & 1 else None
+            target = types.get(address + 4 + nominal) if nominal and not flags & 0x38 else None
+            if not protocol or not target:
+                self.warn(address, "Indirect, external or unknown Swift conformance reference")
+            # This is the relative pattern reference only. The table normally
+            # lives outside __TEXT. Do not dereference it or infer a method body.
+            witness = None
+            if pattern:
+                candidate = address + 8 + pattern
+                ranges = getattr(self.text, "data_ranges", None)
+                if ranges is None:  # Older Text readers expose only the slice extent.
+                    base = int(self.text.image["preferred_base"], 16)
+                    ranges = [(base, base + self.text.image["slice_size"])]
+                if candidate % 8 or not any(a <= candidate <= b - 8 for a, b in ranges[:256]):
+                    self.warn(address, "Unsupported Swift witness table reference")
+                else:
+                    witness = self.text.display(candidate)
+            result.append(
+                {
+                    "address": self.text.display(address),
+                    "type_address": target and target["address"],
+                    "type": target and target["name"],
+                    "protocol_address": protocol and protocol["address"],
+                    "protocol": protocol and protocol["name"],
+                    "witness_table": witness,
+                    "witness_table_status": "candidate" if witness else "unknown",
+                }
+            )
+        return result
+
+
+def swift_metadata(text):
+    """Return bounded Swift metadata in displayed image coordinates."""
+    reader = _SwiftMetadata(text)
+    types, protocols, conformances = {}, {}, []
+    if len(text.sections) > 256:
+        reader.warnings.append("Swift metadata section limit reached")
+    else:
+        types = reader.types()
+        protocols = reader.protocols()
+        conformances = reader.conformances(types, protocols)
+    return {
+        "types": list(types.values()),
+        "protocols": list(protocols.values()),
+        "conformances": conformances,
+        "partial": bool(reader.warnings),
+        "warnings": reader.warnings,
+    }
+
+
+# End shared Swift metadata.
+
+
+# Shared dispatch (edit in _dispatch.py, then run tools/sync_hopper.py).
+def _unique_steps(*groups):
+    return list({e["address"]: e for group in groups for e in group}.values())
+
+
+class _DispatchIndex:
+    """All index keys are preferred VAs. Convert to Hopper coordinates only at the boundary."""
+
+    def __init__(self, ctx):
+        self.text = ctx.text
+        self.path = ctx.path
+        self.metadata = swift_metadata(self.text)
+        self.witnesses = {}
+        self.accessors = {}
+        self.classes = {}
+        self.types = {self.native(t["address"]): t for t in self.metadata["types"]}
+        self.protocols = {self.native(p["address"]): p for p in self.metadata["protocols"]}
+        for c in self.metadata["conformances"]:
+            if c["witness_table"]:
+                self.witnesses.setdefault(self.native(c["witness_table"]), []).append(c)
+        for pc, typ in self.types.items():
+            if typ["kind"] == "class":
+                delta = self.i32(pc + 12)
+                if delta and self.text.location(pc + 12 + delta)[0] == "__text":
+                    self.accessors.setdefault(pc + 12 + delta, []).append(pc)
+        self.allocators = {}
+        self.fixups = None
+
+    def native(self, address):
+        return int(address, 16) - self.text.slide
+
+    def i32(self, pc):
+        return int.from_bytes(self.text.read(pc, 4), "little", signed=True)
+
+    def bindings(self):
+        if self.fixups is None:
+            if not self.text.bindings:
+                self.text.bindings.update(read_bindings(self.path, self.text))
+            self.fixups = self.text.bindings["fixups"]
+            for slot, row in self.fixups.items():
+                if row[1] in ("__data", "__objc_data") and row[3] in ("rebase", "auth-rebase"):
+                    pc = int(row[4], 16)
+                    if pc in self.types and self.types[pc]["kind"] == "class":
+                        self.classes.setdefault(pc, []).append(slot - 64)
+        return self.fixups
+
+    def pointer(self, slot, sections):
+        row = self.bindings().get(slot)
+        if not row or row[1] not in sections or row[3] not in ("rebase", "auth-rebase"):
+            raise ValueError(f"No supported local rebase at {self.text.display(slot)}")
+        addr = int(row[4], 16)
+        raw = self.text.read_slot(slot, row[1], addr)
+        step = {
+            "address": self.text.display(slot),
+            "bytes": raw.hex(),
+            "instruction": f"{row[3]} → {self.text.display(addr)}",
+        }
+        if row[3] == "auth-rebase":
+            step["authentication"] = " ".join(row[5:])[:96]
+        return addr, step
+
+    def class_metadata(self, desc):
+        self.bindings()
+        choices = self.classes.get(desc, [])
+        if len(choices) != 1 or self.i32(desc) & 0x80:
+            raise ValueError("Missing, generic or ambiguous Swift class metadata")
+        base = choices[0]
+        if self.i32(desc + 28) < 10 or self.i32(desc + 28) > 4096:
+            raise ValueError("Unsupported Swift class metadata bounds")
+        actual, step = self.pointer(base + 64, {"__data", "__objc_data"})
+        if actual != desc:
+            raise ValueError("Class descriptor mismatch")
+        return base, step
+
+    def class_method(self, desc, offset):
+        # A supported fixed-layout class has a bounded vtable. Walk its local
+        # superclass chain to find the declaring class of an inherited slot.
+        base, step = self.class_metadata(desc)
+        data = {"type": self.types[desc]["name"], "metadata_address": self.text.display(base)}
+        proof = [step]
+        if offset < 80 or offset % 8 or offset // 8 >= self.i32(desc + 28):
+            raise ValueError("Class slot outside metadata bounds")
+        current = desc
+        for _ in range(8):
+            flags = self.i32(current)
+            if flags & (0x80 | 0x20000000):
+                raise ValueError("Unsupported generic or resilient superclass")
+            if flags & 0x80000000:
+                first, count = struct.unpack("<II", self.text.read(current + 44, 8))
+                if first <= offset // 8 < first + count <= self.i32(current + 28):
+                    method = current + 52 + 8 * (offset // 8 - first)
+                    if self.i32(method) & 15:
+                        raise ValueError("Vtable entry is not an ordinary method")
+                    data["declaring_type"] = self.types[current]["name"]
+                    data["method_index"] = offset // 8 - first
+                    proof.append(
+                        {
+                            "address": self.text.display(method),
+                            "instruction": "Swift method descriptor",
+                        }
+                    )
+                    break
+            parent, p = self.pointer(self.class_metadata(current)[0] + 8, {"__data", "__objc_data"})
+            current, ref = self.pointer(parent + 64, {"__data", "__objc_data"})
+            if current not in self.types or self.types[current]["kind"] != "class":
+                raise ValueError("External or unsupported superclass")
+            proof.extend([p, ref])
+        else:
+            raise ValueError("Superclass chain depth limit")
+        target, slot = self.pointer(base + offset, {"__data", "__objc_data"})
+        data["slot_address"] = slot["address"]
+        return target, data, proof + [slot]
+
+    def witness(self, base, offset, paired):
+        choices = self.witnesses.get(base, [])
+        if len(choices) != 1:
+            raise ValueError("Missing or ambiguous Swift witness table reference")
+        c = choices[0]
+        if not c["protocol"] or not c["type"]:
+            raise ValueError("Unsupported indirect or external Swift conformance")
+        desc = self.native(c["address"])
+        proto = self.native(c["protocol_address"])
+        typ = self.native(c["type_address"])
+        flags = self.i32(desc + 12)
+        if flags or self.i32(typ) & 0x80:
+            raise ValueError("Unsupported generic, conditional or resilient Swift conformance")
+        count = self.protocols[proto]["requirement_count"]
+        signature = self.i32(proto + 12)
+        index = offset // 8 - 1
+        if signature or offset % 8 or not 0 <= index < count <= 1024:
+            raise ValueError("Unsupported Swift protocol signature or invalid requirement slot")
+        requirement = proto + 24 + index * 8
+        if self.i32(requirement) & 15 != 1:
+            raise ValueError("Unsupported non-method Swift protocol requirement")
+        actual, prefix = self.pointer(base, {"__const"})
+        if actual != desc:
+            raise ValueError("Witness table header does not match conformance")
+        meta, proof = self.pointer(paired + 8, {"__const", "__data"})
+        if meta != typ:
+            raise ValueError("Paired type metadata disagrees with conformance")
+        target, slot = self.pointer(base + offset, {"__const"})
+        evidence = [
+            proof,
+            prefix,
+            {"address": c["address"], "instruction": c["type"] + " conforms to " + c["protocol"]},
+            {
+                "address": self.text.display(requirement),
+                "instruction": f"Protocol requirement {index}",
+            },
+            slot,
+        ]
+        return (
+            target,
+            {
+                "type": c["type"],
+                "witness_table": c["witness_table"],
+                "slot_address": slot["address"],
+                "protocol": c["protocol"],
+                "requirement_index": index,
+            },
+            evidence,
+        )
+
+    def virtual_method(self, base, offset):
+        if (
+            offset < 0
+            or offset % 8
+            or offset >= 2048
+            or self.text.read_slot(base - 16, "__const") != bytes(8)
+        ):
+            raise ValueError("Unsupported secondary or out-of-range C++ virtual table")
+        rtti, head = self.pointer(base - 8, {"__const"})
+        row = self.bindings().get(rtti)
+        if (
+            not row
+            or row[3] not in ("bind", "auth-bind")
+            or not row[4].endswith(
+                (
+                    "__ZTVN10__cxxabiv117__class_type_infoE",
+                    "__ZTVN10__cxxabiv120__si_class_type_infoE",
+                )
+            )
+        ):
+            raise ValueError("Unsupported or missing C++ RTTI, possibly multiple inheritance")
+        addend = int(row[6], 0) if len(row) > 6 and row[5] == "+" else 0
+        self.text.read_slot(rtti, "__const", binding=(row[4].rsplit("/", 1)[1], addend))
+        name, ref = self.pointer(rtti + 8, {"__const"})
+        section, _, remaining = self.text.location(name)
+        if section not in ("__cstring", "__const"):
+            raise ValueError("Unsupported RTTI name location")
+        raw, sep, _ = self.text.read(name, min(remaining, 256)).partition(b"\0")
+        match = re.fullmatch(rb"([1-9][0-9]{0,2})([A-Za-z_][A-Za-z0-9_]*)", raw)
+        if not sep or not match or len(match[2]) != int(match[1]):
+            raise ValueError("Unsupported C++ type name")
+        # A gap, data pointer or secondary table header ends a primary table.
+        for delta in range(0, offset + 1, 8):
+            target, slot = self.pointer(base + delta, {"__const"})
+            if self.text.location(target)[0] != "__text":
+                raise ValueError("C++ virtual slot is outside local code")
+        return (
+            target,
+            {"type": match[2].decode(), "slot_address": slot["address"]},
+            [head, ref, slot],
+        )
+
+    def allocation(self, flow, target):
+        """Recognize a straight Swift initializer using the receiver metadata in x20."""
+        if target in self.allocators and self.text.document is None:
+            return self.allocators[target]
+        evidence = []
+        for _ in range(3):
+            if self.text.location(target)[0] != "__text" or flow.entry(target) != target:
+                return None
+            first = flow.words(target)[target]
+            if first >> 26 != 5:
+                break
+            evidence.append(flow.step(target, first, "Forwarded initializer"))
+            target = branch_target(target, first)
+        else:
+            return None
+        if target not in self.allocators or self.text.document is not None:
+            # Require metadata forwarding and the actual allocator import.
+            alloc = []
+            reader = Registers(flow)
+            reader.regs[20] = {**unknown("Self metadata"), "self_metadata": True}
+            for pc, w in list(flow.words(target).items())[:32]:
+                if w >> 26 == 37:
+                    stub = branch_target(pc, w)
+                    section = self.text.location(stub)[0]
+                    if (
+                        not reader.read(0).get("self_metadata")
+                        or section not in STUB_SECTIONS
+                        or alloc
+                    ):
+                        return None
+                    slot = stub_addresses(self.text, stub, section)[1]
+                    row = self.bindings().get(slot)
+                    if not row or not row[4].endswith("/_swift_allocObject"):
+                        return None
+                    alloc = reader.read(0)["evidence"] + [
+                        flow.step(pc, w, "Allocates Swift instance")
+                    ]
+                    reader.call(pc, w)
+                    reader.regs[0]["allocated"] = True
+                elif w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
+                    if not alloc or not reader.read(0).get("allocated"):
+                        return None
+                    self.allocators[target] = alloc
+                    break
+                elif branch_edges(pc, w) != (pc + 4,) or indirect_call(w):
+                    return None
+                else:
+                    reader.execute(pc, w, pc + 4)
+            else:
+                return None
+        return evidence + self.allocators[target]
+
+
+class _DispatchRegisters(Registers):
+    """Separate path-local hints from the numeric register trace.
+
+    Stores to an exact address can suggest a receiver after calls. Aliasing
+    is possible, so none of these hints may prune paths or confirm targets.
+    """
+
+    def __init__(self, flow, index):
+        super().__init__(flow)
+        self.index = index
+        self.cells = {}
+        self.frame = 0
+        self.boolean_load = None
+        self.limits = []
+
+    def enter(self, call):
+        super().enter(call)
+        for reg in range(8):
+            self.regs[reg] = {**self.read(reg), "parameter": reg}
+        self.frame += 1
+
+    def flag_result(self, pc, w):
+        """Replay a short straight-line calculation for both possible values of a stored bit."""
+        if not self.boolean_load or w >> 26 != 37:
+            return None
+        start, reg, evidence = self.boolean_load
+        if not 0 < pc - start <= 32:
+            return None
+        target = branch_target(pc, w)
+        if self.flow.text.location(target)[0] != "__text" or self.flow.entry(target) != target:
+            return None
+        caller = self.flow.words(self.flow.entry(pc))
+        if start not in caller:
+            return None
+        prefix = [(p, caller[p]) for p in range(start + 4, pc, 4)]
+        body = []
+        for p, op in list(self.flow.words(target).items())[:12]:
+            if op in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
+                break
+            body.append((p, op))
+        else:
+            return None
+        for p, op in prefix + body:
+            if branch_edges(p, op) != (p + 4,) or op >> 26 == 37 or indirect_call(op):
+                return None
+        values = []
+        proof = []
+        for bit in (0, 1):
+            machine = Registers(self.flow)
+            machine.regs[reg] = numeric(bit, 32, evidence, "candidate")
+            machine.run(prefix, pc)
+            machine.enter(self.flow.step(pc, w, "Evaluate both bit alternatives"))
+            machine.run(body, p)
+            value = machine.read(0)
+            if "value" not in value:
+                return None
+            proof.extend(value["evidence"])
+            values.append(value["value"])
+        return {"capture_values": sorted(set(values)), "evidence": _unique_steps(evidence, proof)}
+
+    def call(self, pc, w):
+        meta = self.read(20)
+        try:
+            alternative = self.flag_result(pc, w)
+        except (TraceLimit, ValueError):
+            alternative = None
+        self.boolean_load = None
+        super().call(pc, w)
+        if w >> 26 != 37:
+            return
+        dest = branch_target(pc, w)
+        if alternative:
+            self.regs[0].update(alternative)
+        choices = self.index.accessors.get(dest, [])
+        value = self.read(0)
+        if len(choices) == 1:
+            value.update(class_descriptor=choices[0])
+        elif meta.get("class_descriptor") and self.flow.text.location(dest)[0] == "__text":
+            try:
+                trace = self.index.allocation(self.flow, dest)
+                if trace:
+                    value.update(
+                        instance=meta["class_descriptor"],
+                        evidence=_unique_steps(meta["evidence"], value["evidence"], trace),
+                    )
+            except (OSError, subprocess.SubprocessError, TraceLimit, ValueError) as exc:
+                self.limits.append(str(exc))
+
+    def execute(self, pc, w, next_pc):
+        dst, src = w & 31, w >> 5 & 31
+        if w & 0xFFC00000 == 0x91000000 and dst != 31:
+            source = self.read(src)
+            if src == 31 or "frame" in source:
+                offset = w >> 10 & 4095
+                op = self.flow.step(pc, w, f"Add {offset} to stack-relative address")
+                self.regs[dst] = {
+                    **unknown("Stack address", source["evidence"] + [op]),
+                    "frame": source.get("frame", self.frame),
+                    "offset": source.get("offset", 0) + offset,
+                }
+                return
+        old = self.read(dst)
+        super().execute(pc, w, next_pc)
+        if pc in self.flow.unsupported:
+            self.cells.clear()
+            self.boolean_load = None
+        if w & 0xFFFFFC00 == 0x12000000 and dst != 31:
+            self.regs[dst]["low_bit"] = True
+        if w & 0xFFFFFC00 in (0xDAC10800, 0xDAC10C00, 0xDAC11800, 0xDAC11C00) and dst != 31:
+            # Preserve a reference through data signing/authentication only as
+            # symbolic evidence. Never materialize an authenticated value.
+            for k in ("vtable", "instance_metadata", "witness", "table_hint"):
+                if k in old:
+                    self.regs[dst][k] = old[k]
+        if dst == 31 and w & 0xBF8003FF == 0x910003FF:
+            self.frame += 1
+
+    def memory(self, pc, w, base, reg, offset, size):
+        addr = self.read(base)
+        source = self.read(reg)
+        event = self.flow.step(
+            pc, w, ("Load" if w >> 22 & 1 else "Store") + f" {size} bytes at offset {offset}"
+        )
+        key = None
+        if base == 31:
+            key = (self.frame, offset)
+        elif "frame" in addr:
+            key = (addr["frame"], addr["offset"] + offset)
+        elif addr.get("kind") == "address":
+            key = (-1, addr["value"] - self.index.text.slide + offset)
+        super().memory(pc, w, base, reg, offset, size)
+        if not w >> 22 & 1:
+            if key is not None:
+                for cell in list(self.cells):
+                    if cell[0] == key[0] and cell[1] < key[1] + size and key[1] < cell[1] + 8:
+                        del self.cells[cell]
+                if size == 1 and source.get("low_bit"):
+                    self.cells[key] = {
+                        "low_bit": True,
+                        "evidence": _unique_steps(source["evidence"], [event]),
+                    }
+                if size == 8:
+                    stored = {
+                        **source,
+                        "evidence": _unique_steps(source["evidence"], addr["evidence"], [event]),
+                    }
+                    origin = source.get("value") if source.get("kind") == "address" else None
+                    if source.get("signing_key") in ("da", "db"):
+                        origin = int(source["unsigned_origin"], 16)
+                    if origin is not None:
+                        stored["table_hint"] = origin - self.index.text.slide
+                    self.cells[key] = stored
+            return
+        if size == 1 and self.cells.get(key, {}).get("low_bit") and reg != 31:
+            self.boolean_load = (pc, reg, self.cells[key]["evidence"] + [event])
+        if reg == 31 or size != 8:
+            return
+        result = self.regs[reg]
+        if (
+            "witness" not in addr
+            and addr.get("kind") == "address"
+            and addr["value"] - self.index.text.slide in self.index.witnesses
+        ):
+            result["reason"] = "Generic witness argument without a verified existential type pair"
+            result["evidence"] = _unique_steps(addr["evidence"], [event])
+            return
+        if key in self.cells:
+            stored = self.cells[key]
+            # The base tracer knows when the exact stack slot survived. Its
+            # value (including a spilled code address) takes precedence. Our
+            # longer-lived cell hints alone must never recover a numeric value.
+            result = {
+                **result,
+                "evidence": _unique_steps(stored["evidence"], addr["evidence"], result["evidence"]),
+            }
+            if "instance" in stored:
+                result["instance"] = stored["instance"]
+            if "table_hint" in stored:
+                table = stored["table_hint"]
+                if table in self.index.witnesses:
+                    sibling = self.cells.get((key[0], key[1] - 8), {})
+                    if sibling.get("table_hint") is not None:
+                        result["witness"] = (table, sibling["table_hint"])
+                        result["evidence"] = _unique_steps(sibling["evidence"], result["evidence"])
+                elif key[0] != -1:
+                    result["vtable"] = table
+            if "capture_values" in stored:
+                result["capture_values"] = stored["capture_values"]
+            self.regs[reg] = result
+        elif "instance" in addr and offset == 0:
+            result["instance_metadata"] = addr["instance"]
+            result["evidence"] = _unique_steps(addr["evidence"], [event])
+        else:
+            for hint, kind in (
+                ("instance_metadata", "swift_class"),
+                ("witness", "swift_protocol"),
+                ("vtable", "cpp_virtual"),
+            ):
+                if hint in addr:
+                    result.update(
+                        dispatch_slot=(kind, addr[hint], offset),
+                        evidence=_unique_steps(addr["evidence"], [event]),
+                    )
+                    break
+
+
+def _dispatch_destination(flow, pc):
+    text = flow.text
+    steps = []
+    seen = set()
+    for _ in range(4):
+        if pc in seen or pc % 4 or text.location(pc)[0] != "__text" or flow.entry(pc) != pc:
+            raise ValueError(f"Unverified function entry at {text.display(pc)}")
+        seen.add(pc)
+        w = flow.words(pc)[pc]
+        if w >> 26 != 5:
+            steps.append(flow.step(pc, w, "Candidate implementation"))
+            return pc, steps
+        steps.append(flow.step(pc, w, "Forwarding branch"))
+        pc = branch_target(pc, w)
+    raise ValueError("Forwarding chain exceeds three branches")
+
+
+def _closure_values(machine, body, info):
+    """Only compose load/add/return with a captured integer and a proven wrapper adjustment."""
+    words = machine.flow.words(body)
+    op = words.get(body, 0)
+    if op & 0xFFC003E0 != 0xF9400280 or op & 31 in (0, 31) or words.get(body + 8) != 0xD65F03C0:
+        return
+    reg = op & 31
+    if words.get(body + 4) not in (0x8B000000 | reg << 5, 0x8B000000 | reg << 16):
+        return
+    offset = (op >> 10 & 4095) * 8
+    context = machine.read(20)
+    stored = machine.cells.get((context["frame"], context["offset"] + offset))
+    if not stored or not stored.get("capture_values"):
+        return
+    info["capture_values"] = stored["capture_values"]
+    info["context"]["capture_offset"] = offset
+    add = machine.flow.step(body + 4, words[body + 4], "Add captured integer to argument")
+    info["evidence"] = _unique_steps(info["evidence"], stored["evidence"], [add])
+    arg = machine.read(0).get("value")
+    if arg is not None:
+        info["closure_results"] = [(arg + x) % (1 << 64) for x in info["capture_values"]]
+
+
+def _wrapper_results(flow, site, info):
+    if not info.get("closure_results"):
+        return
+    words = flow.words(flow.entry(site))
+    add = words.get(site + 4, 0)
+    if add & 0xFF8003FF != 0x91000000:
+        return
+    amount = (add >> 10 & 4095) << (12 if add >> 22 & 1 else 0)
+    for pc in range(site + 8, site + 40, 4):
+        op = words.get(pc, 0)
+        if op in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
+            info["possible_results"] = [(n + amount) % (1 << 64) for n in info["closure_results"]]
+            info["evidence"].append(flow.step(site + 4, add, f"Wrapper adds {amount}"))
+            return
+        if op & 0xFE4003E0 != 0xA84003E0 or not (op & 31) or not (op >> 10 & 31):
+            return
+
+
+def _outer_states(flow, index, site, caller):
+    """Bound a selected forwarding chain to one additional incoming call."""
+    entry = flow.entry(caller)
+    parents = flow.callers(entry, None)
+    if not parents:
+        return []
+    paths = flow.paths(caller)
+    suffixes = flow.paths(site)
+    results = []
+    for parent in parents:
+        if flow.entry(parent) in (entry, flow.entry(site)):
+            continue
+        for prefix in flow.paths(parent):
+            for path in paths:
+                for suffix in suffixes:
+                    if len(results) >= 16:
+                        raise TraceLimit("Forwarder path budget exceeded")
+                    m = _DispatchRegisters(flow, index)
+                    for segment, src in ((prefix, parent), (path, caller)):
+                        m.run(segment, src)
+                        m.enter(
+                            flow.step(
+                                src, flow.words(flow.entry(src))[src], "Direct forwarding call"
+                            )
+                        )
+                    m.run(suffix, site)
+                    if m.feasible:
+                        results.append(m)
+    return results
+
+
+def _dispatch_candidate(index, machine, reg):
+    v = machine.read(reg)
+    text = index.text
+    evidence = v["evidence"]
+    data = {}
+    offset = None
+    if "dispatch_slot" in v:
+        kind, base, offset = v["dispatch_slot"]
+        if kind == "swift_protocol":
+            target, data, steps = index.witness(base[0], offset, base[1])
+        elif kind == "swift_class":
+            target, data, steps = index.class_method(base, offset)
+        else:
+            target, data, steps = index.virtual_method(base, offset)
+        evidence = _unique_steps(evidence, steps)
+        data["slot_offset"] = offset
+    else:
+        if v.get("unsigned_origin") and v.get("signing_key") in ("ia", "ib"):
+            target = index.native(v["unsigned_origin"])
+            data["signing"] = {
+                "key": v["signing_key"],
+                "origin": v["unsigned_origin"],
+                "modifier": v.get("modifier"),
+            }
+        elif v.get("kind") == "address":
+            target = v["value"] - text.slide
+        else:
+            raise ValueError(v.get("reason", "No supported code pointer or dispatch table"))
+        kind = "indirect"
+        if "parameter" in v:
+            context = machine.read(20)
+            if context.get("parameter") == v["parameter"] + 1 and "frame" in context:
+                kind = "swift_closure"
+                data["context"] = {
+                    "register": "x20",
+                    "source": "caller stack",
+                    "offset": context["offset"],
+                }
+                evidence = _unique_steps(evidence, context["evidence"])
+            elif machine.read(0).get("parameter") == v["parameter"] + 1:
+                kind = "c_callback"
+    body, steps = _dispatch_destination(machine.flow, target)
+    if body != target:
+        data["entry"] = text.display(target)
+    data.update(
+        implementation=text.display(body),
+        confidence="candidate",
+        evidence=_unique_steps(evidence, steps),
+    )
+    if kind == "swift_closure":
+        _closure_values(machine, body, data)
+    if machine.caller:
+        data["caller"] = machine.caller
+    return kind, data
+
+
+def analyze_dispatch(ctx, site, word, report, caller):
+    text = ctx.text
+    event = {
+        "address": text.display(site),
+        "bytes": report["bytes"],
+        "instruction": report["mnemonic"],
+    }
+    result = {
+        "kind": "indirect",
+        "runtime_target": None,
+        "candidates": [],
+        "evidence": [event],
+        "limitations": [],
+    }
+    if report.get("selector"):
+        result.update(kind="objc", selector=report["selector"])
+        for method in report.get("candidates", [])[:64]:
+            result["candidates"].append(
+                {
+                    "type": method["display_class"],
+                    "entry": method["entry"],
+                    "implementation": method.get("tail_target", method["entry"]),
+                    "confidence": "candidate",
+                    "evidence": [
+                        {
+                            "address": method["entry"],
+                            "instruction": "Responds to " + report["selector"],
+                        }
+                    ],
+                }
+            )
+        result["limitations"].append("Runtime receiver unknown.")
+        return result
+    register = word >> 5 & 31
+    result["target_register"] = f"x{register}"
+    if report["mnemonic"] != "blr":
+        result["authentication"] = {
+            "instruction": report["mnemonic"],
+            "key": "ib" if report["mnemonic"].startswith("blrab") else "ia",
+            "modifier": "zero" if report["mnemonic"].endswith("z") else f"x{word & 31}",
+        }
+    failures = result["limitations"]
+    candidates = result["candidates"]
+    try:
+        if text.dispatch_index is None or text.document is not None:
+            text.dispatch_index = _DispatchIndex(ctx)
+        index = text.dispatch_index
+        flow = ctx.flow()
+        _, _, states = flow.states(
+            site,
+            None if caller is None else caller - text.slide,
+            machine_factory=lambda flow: _DispatchRegisters(flow, index),
+        )
+        if caller is not None and not any(
+            "dispatch_slot" in m.read(register)
+            or m.read(register).get("kind") == "address"
+            or m.read(register).get("unsigned_origin")
+            for m in states
+        ):
+            states = _outer_states(flow, index, site, caller - text.slide) or states
+        kinds = set()
+        for state in states:
+            try:
+                kind, c = _dispatch_candidate(index, state, register)
+                signing = c.get("signing")
+                auth = result.get("authentication")
+                if signing and auth:
+                    if auth["key"] != signing["key"]:
+                        raise ValueError(
+                            "Pointer signing key differs from branch authentication key"
+                        )
+                    modifier = (
+                        0 if auth["modifier"] == "zero" else state.read(word & 31).get("value")
+                    )
+                    if (
+                        modifier is not None
+                        and signing["modifier"] is not None
+                        and modifier != signing["modifier"]
+                    ):
+                        raise ValueError("Pointer signing and branch modifiers disagree")
+                _wrapper_results(flow, site, c)
+                kinds.add(kind)
+                if c not in candidates:
+                    candidates.append(c)
+            except (TraceLimit, ValueError) as exc:
+                failures.extend(state.limits)
+                failures.append(str(exc))
+        if len(kinds) == 1:
+            result["kind"] = kinds.pop()
+        elif kinds:
+            failures.append("Caller paths disagree on dispatch mechanism")
+        for field in ("protocol", "slot_offset", "requirement_index"):
+            values = {c.get(field) for c in candidates}
+            if len(values) == 1 and None not in values:
+                result[field] = values.pop()
+    except (OSError, ValueError, TraceLimit, subprocess.SubprocessError) as exc:
+        failures.append(str(exc))
+    if candidates:
+        failures.append(
+            "Static evidence only. Other callers, writes or runtime substitutions may change the destination."
+        )
+    if "authentication" in result:
+        failures.append("Pointer authentication is not evaluated offline.")
+    result["limitations"] = list(dict.fromkeys(failures))
+    result["evidence"] = _unique_steps(*(c["evidence"] for c in candidates), [event])
+    return result
+
+
+def dispatch_lines(report):
+    d = report.get("dispatch")
+    if not d or d["kind"] == "objc":
+        return []
+    label = {
+        "swift_protocol": "Swift protocol",
+        "swift_class": "Swift class",
+        "swift_closure": "Swift closure",
+        "cpp_virtual": "C++ virtual method",
+        "c_callback": "C callback",
+        "indirect": "Indirect call",
+    }[d["kind"]]
+    lines = [label + " · runtime target unknown"]
+    if d.get("protocol"):
+        lines.append(f"{d['protocol']} · requirement {d['requirement_index']}")
+    if d.get("slot_offset") is not None:
+        lines.append(f"Table offset +{d['slot_offset']:#x}")
+    for c in d["candidates"]:
+        name = c.get("type") or label
+        lines.append(f"{name} → {c['implementation']} [candidate]")
+        if c.get("possible_results"):
+            lines.append(
+                f"Captured {c['capture_values']} · possible wrapper results {c['possible_results']}"
+            )
+    if not d["candidates"]:
+        lines.extend(d["limitations"][:2])
+    return lines
+
+
+# End shared dispatch.
+
+
 class AnalysisContext:
     """One checked slice for a bounded batch. Discard all caches on exit."""
 
@@ -1600,6 +2693,8 @@ class AnalysisContext:
             elif document is not None:
                 result["target_name"] = document.getNameAtAddress(target + text.slide)
         add_flow(result, text, header, site, word, document, bindings, caller)
+        if not direct or result.get("selector"):
+            result["dispatch"] = analyze_dispatch(self, site, word, result, caller)
 
         return result
 
@@ -1674,10 +2769,13 @@ def describe(report):
     if caller:
         lines.append(f"Caller  {caller}")
     if not report["target"]:
-        lines.append("Indirect call. Runtime destination unverified.")
+        if not report.get("dispatch"):
+            lines.append("Indirect call. Runtime destination unverified.")
     else:
         name = report.get("target_name")
         lines.append(f"Direct target  {report['target']}" + (f"  {name}" if name else ""))
+    if report.get("dispatch"):
+        lines.extend(dispatch_lines(report))
     if "stub" in report:
         stub = report["stub"]
         lines.append(f"{stub['section']}  {stub['branch']} via {stub['import_slot']}")
@@ -1703,6 +2801,19 @@ def describe(report):
 def call_dialog(report):
     """Fit the branch evidence and return use into Hopper's short message sheet."""
     flow = report["flow"]
+    if report.get("dispatch") and report.get("kind") == "indirect":
+        lines = [
+            f"{report['image']['architecture']}  {report['call_site']}  {report['mnemonic']}  {flow.get('target_register', '')}"
+        ]
+        lines.extend(dispatch_lines(report))
+        arg = flow["inputs"].get("x0", {})
+        if "value" in arg:
+            lines.append("Input x0  " + value_label(arg))
+        if flow.get("return_use"):
+            lines.append("After return  " + flow["return_use"]["instruction"])
+        if report["analysis_state"] == "incomplete":
+            lines.append("Analysis in progress. Repeat after it finishes.")
+        return dialog_text("\n".join(lines))
     if not flow["receiver_origins"] or "selector" not in report:
         return dialog_text(describe(report))
     inputs = flow["inputs"]
@@ -1721,10 +2832,939 @@ def call_dialog(report):
         lines.append(f"After return  {effect['address']}  {effect['instruction']}")
     lines.append("Go to method… and Go to evidence… use the numbers in the log.")
     lines.extend(describe_origins(flow))
+    if report.get("dispatch"):
+        lines.extend(dispatch_lines(report))
     return dialog_text("\n".join(lines))
 
 
 # End shared call engine.
+
+
+# Shared destination analysis (generated by tools/sync_hopper.py).
+def selection_report(ctx, address, tool):
+    text = ctx.text
+    pc = address - text.slide
+    if pc % 4 or text.location(pc)[0] != "__text":
+        raise ValueError("Select an aligned instruction in __text")
+    doc = ctx.document
+    state = "offline" if doc is None else "incomplete" if doc.backgroundProcessActive() else "ready"
+    return {
+        "tool": tool,
+        "version": VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "image": ctx.image.copy(),
+        "site": hex(address),
+        "analysis_state": state,
+        "bytes": text.read(pc, 4).hex(),
+        "warnings": [],
+        "evidence": [],
+    }
+
+
+def allocation_paths(ctx, flow, pc, word, report):
+    """Stop at another decision. Look for an allocation on each straight-line arm."""
+    text = ctx.text
+    if not any(s[3] == "__objc_stubs" for s in text.sections):
+        return
+    if not text.bindings:
+        text.bindings.update(read_bindings(ctx.path, text))
+    if "allocations" not in text.bindings:
+        classes = {
+            name
+            for group in text.bindings["methods"].values()
+            for _, kind, name in group
+            if kind == "-"
+        }
+        if len(classes) > 4096:
+            raise TraceLimit("Class lookup limit reached")
+        names = swift_names(sorted(classes))
+        candidates = [
+            {"class": c, "display_class": names.get(c, c), "kind": "-"} for c in sorted(classes)
+        ]
+        text.bindings["allocations"] = ObjCBindings(text, text.bindings["fixups"], candidates)
+    flow.bindings = text.bindings["allocations"]
+    words = flow.words(flow.entry(pc))
+    for label, dest in zip(("fallthrough", "taken"), branch_edges(pc, word)):
+        machine = Registers(flow)
+        seen = set()
+        for _ in range(16):
+            if dest not in words or dest in seen:
+                break
+            seen.add(dest)
+            w = words[dest]
+            edges = branch_edges(dest, w)
+            if len(edges) != 1:
+                break
+            machine.execute(dest, w, edges[0])
+            obj = machine.read(0)
+            if obj.get("kind") == "object":
+                report["outcomes"][label].update(obj)
+                break
+            dest = edges[0]
+
+
+def branch_report(ctx, address, caller=None):
+    report = selection_report(ctx, address, "hopper_explain_branch.py")
+    word = int.from_bytes(bytes.fromhex(report["bytes"]), "little")
+    op = branch_mnemonic(word)
+    if not op:
+        raise ValueError("Select a conditional branch or csel in __text")
+    text = ctx.text
+    pc = address - text.slide
+    select = op == "csel"
+    flag = select or op.startswith("b.")
+    prefix = "x" if word >> 31 else "w"
+    reg = word & 31
+    code = (word >> 12 if select else word) & 15
+    report.update(mnemonic=op, taken=None, target=None, status="unknown", callers=[], outcomes={})
+    if select:
+        report["destination"] = prefix + str(reg)
+        report["outcomes"] = {
+            "true": {"register": prefix + str(word >> 5 & 31)},
+            "false": {"register": prefix + str(word >> 16 & 31)},
+        }
+    else:
+        report["target"] = text.display(branch_edges(pc, word)[1])
+        report["outcomes"] = {
+            "taken": {"address": report["target"]},
+            "fallthrough": {"address": hex(address + 4)},
+        }
+    if flag:
+        report["condition"] = "flags " + CONDITIONS[code]
+    else:
+        report["register"] = prefix + str(reg)
+        desc = report["register"]
+        if op.startswith("tb"):
+            report["bit"] = (word >> 19 & 31) + (32 if word >> 31 else 0)
+            desc += f" bit {report['bit']}"
+        report["condition"] = desc + (" != 0" if "nz" in op else " == 0")
+    evidence = {}
+    try:
+        flow = ctx.flow()
+        _, sites, states = flow.states(pc, None if caller is None else caller - text.slide)
+        report["callers"] = [text.display(s) for s in sites]
+        if flow.caller_limit:
+            report["warnings"].append(flow.caller_limit)
+        results, values, operations, hints = [], [], set(), set()
+        for machine in states:
+            if flag:
+                flags = machine.flags or {}
+                operations.add(flags.get("operation", "flags"))
+                proof = flags.get("evidence", [])
+                decision = machine.condition_holds(code)
+                if select:
+                    machine.execute(pc, word, pc + 4)
+                    values.append(
+                        machine.result(report["destination"])
+                        if reg != 31
+                        else unknown("Discarded selection")
+                    )
+            else:
+                value = machine.read(reg)
+                proof = value["evidence"]
+                values.append(machine.result(report["register"]))
+                hints.add(value.get("input_text"))
+                mask = (
+                    (1 << report["bit"])
+                    if "bit" in report
+                    else (1 << (64 if word >> 31 else 32)) - 1
+                )
+                decision = (
+                    None if "value" not in value else bool(value["value"] & mask) == ("nz" in op)
+                )
+            results.append(decision)
+            for e in [*machine.decisions.values(), *proof]:
+                evidence[e["address"]] = e
+        if len(operations) == 1:
+            report["condition"] = operations.pop() + " · " + CONDITIONS[code]
+        if len(hints) == 1 and None not in hints:
+            report["input_text"] = hints.pop()
+        if values:
+            result = combined(values)
+            report["selection" if select else "input"] = result
+            for event in evidence_steps(result):
+                evidence[event["address"]] = event
+        if None not in results:
+            if len(set(results)) == 1:
+                report.update(taken=results[0], status="inferred")
+            else:
+                report["status"] = "conflicting"
+        if not select and branch_edges(pc, word)[0] != branch_edges(pc, word)[1]:
+            try:
+                allocation_paths(ctx, flow, pc, word, report)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                report["warnings"].append(f"Allocation evidence unavailable: {error}")
+        for outcome in report["outcomes"].values():
+            for event in outcome.get("evidence", []):
+                evidence[event["address"]] = event
+    except TraceLimit as error:
+        report["warnings"].append(str(error))
+    evidence[hex(address)] = {
+        "address": hex(address),
+        "instruction": op + " " + report["condition"],
+        "bytes": report["bytes"],
+    }
+    report["evidence"] = list(evidence.values())
+    return report
+
+
+def explain_branch(path, address, arch=None, document=None, caller=None):
+    with AnalysisContext(path, arch, document) as ctx:
+        return branch_report(ctx, address, caller)
+
+
+def describe_branch(report):
+    lines = [
+        f"{report['image']['architecture']}  {report['site']}  {report['mnemonic']}",
+        "Condition  " + report["condition"],
+    ]
+    if report.get("input_text"):
+        lines.append("Possible helper input  " + repr(report["input_text"]))
+    for label, item in report["outcomes"].items():
+        display = item.get("address") or item["register"]
+        if "class" in item:
+            display += "  " + item["class"] + " [candidate]"
+        lines.append(f"{label.title()}  {display}")
+    if "selection" in report:
+        lines.append(report["destination"] + " ← " + value_label(report["selection"]))
+    if report["taken"] is not None:
+        lines.append(f"Condition is {str(report['taken']).lower()} for traced paths [inferred]")
+    else:
+        lines.append("Outcome  " + report["status"])
+    if report["analysis_state"] == "incomplete":
+        lines.append("Hopper is still analyzing. Repeat after analysis finishes.")
+    return "\n".join(lines + report["warnings"])
+
+
+RETURNS = {0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF}
+ARGUMENTS = tuple(f"x{i}" for i in range(8))
+
+
+def reachable(words, entry):
+    pending, visited = [entry], set()
+    while pending:
+        pc = pending.pop()
+        if pc in words and pc not in visited:
+            visited.add(pc)
+            pending.extend(branch_edges(pc, words[pc]))
+    return sorted(visited)
+
+
+def straight_return(flow, entry):
+    """Require one linear body and a real return before evaluating an adapter."""
+    if flow.entry(entry) != entry:
+        return None
+    words = flow.words(entry)
+    body = []
+    for pc, word in words.items():
+        if word in RETURNS:
+            return body, pc
+        if branch_edges(pc, word) != (pc + 4,) or len(body) >= MAX_STEPS:
+            break
+        body.append((pc, word))
+    return None
+
+
+def argument_sources(flow, entry, site):
+    """Track only uninterrupted register copies from entry to the call site."""
+    words = flow.words(entry)
+    labels = {i: f"x{i}" for i in range(8)}
+    machine = Registers(flow)
+    machine.regs = {
+        i: {**unknown("Function argument"), "argument": name} for i, name in labels.items()
+    }
+    for pc, w in words.items():
+        if pc == site:
+            return {
+                f"x{i}": v["argument"]
+                for i, v in machine.regs.items()
+                if i < 8 and "argument" in v and v["evidence"]
+            }
+        if branch_edges(pc, w) != (pc + 4,) or pc - entry >= MAX_STEPS * 4:
+            break
+        machine.execute(pc, w, pc + 4)
+    return {}
+
+
+def direct_return(ctx, entry, call, exit_pc):
+    """Compose a simple local leaf and its caller without assuming an ABI for other registers."""
+    if call["kind"] != "direct" or call["warnings"] or call["analysis_state"] == "incomplete":
+        return None
+    flow = ctx.flow()
+    slide = ctx.text.slide
+    site = int(call["call_site"], 16) - slide
+    target = int(call["target"], 16) - slide
+    if target == entry:
+        return None
+    wrapper = straight_return(flow, entry)
+    body = straight_return(flow, target)
+    if not wrapper or wrapper[1] != exit_pc or not body:
+        return None
+    if any(w >> 26 == 37 or indirect_call(w) for pc, w in body[0]):
+        return None
+    inputs = call["flow"]["inputs"]
+    machine = Registers(flow)
+    for i in range(3):
+        value = inputs[f"x{i}"]
+        if value["status"] in ("confirmed", "inferred") and "value" in value:
+            machine.regs[i] = value
+    machine.run(body[0], body[1])
+    returned = machine.read(0)
+    if "value" not in returned or flow.unsupported:
+        return None
+    sent = flow.step(site, flow.words(entry)[site], "bl " + call["target"])
+    ret = flow.step(body[1], flow.words(target)[body[1]], "return to caller")
+    caller = Registers(flow)
+    caller.regs[0] = {**returned, "evidence": [sent, *returned["evidence"], ret]}
+    caller.run([item for item in wrapper[0] if item[0] > site], exit_pc)
+    result = caller.read(0)
+    if "value" in result and ret in result["evidence"] and not flow.unsupported:
+        return {**result, "status": "inferred"}
+    return None
+
+
+def method_calculation(value, proof):
+    """Render only shifts and immediate arithmetic proven by the value trace."""
+    expression = str(value)
+    for step in proof:
+        op = step["instruction"]
+        if op.startswith("mov x") or op == "return to caller":
+            continue
+        match = re.fullmatch(r"(lsl|add|sub) x\d+, x\d+, #(\d+)", op)
+        if not match:
+            return None
+        amount = int(match[2])
+        if match[1] == "lsl":
+            expression = f"({expression})" if " " in expression else expression
+            expression += f" × {1 << amount}"
+        else:
+            expression += (" + " if match[1] == "add" else " - ") + str(amount)
+    return expression
+
+
+def possible_returns(ctx, entry, call):
+    """Only propagate through a verified x2 → x0 adapter and straight-line body."""
+    if "selector" not in call or call["warnings"] or call["analysis_state"] == "incomplete":
+        return []
+    arg = call["flow"]["inputs"]["x2"]
+    if "value" not in arg or arg["status"] not in ("confirmed", "inferred"):
+        return []
+    text = ctx.text
+    flow = ctx.flow()
+    site = int(call["call_site"], 16) - text.slide
+    wrapper = straight_return(flow, entry)
+    if not wrapper or site not in dict(wrapper[0]):
+        return []
+    suffix = [item for item in wrapper[0] if item[0] > site]
+    results = []
+    for method in call["candidates"][:16]:
+        if method["kind"] != "-" or "tail_target" not in method:
+            continue
+        adapter = int(method["entry"], 16) - text.slide
+        dest = int(method["tail_target"], 16) - text.slide
+        if flow.entry(adapter) != adapter or flow.entry(dest) != dest:
+            continue
+        pair = flow.words(adapter)
+        if (
+            pair.get(adapter) != 0xAA0203E0
+            or pair.get(adapter + 4, 0) >> 26 != 5
+            or branch_target(adapter + 4, pair[adapter + 4]) != dest
+        ):
+            continue
+        body = straight_return(flow, dest)
+        if not body:
+            continue
+        machine = Registers(flow)
+        machine.regs[2] = arg.copy()
+        machine.execute(adapter, pair[adapter], adapter + 4)
+        hop = flow.step(adapter + 4, pair[adapter + 4], "b " + text.display(dest))
+        machine.regs[0]["evidence"].append(hop)
+        machine.run(body[0], body[1])
+        result = machine.read(0)
+        if "value" not in result or hop not in result["evidence"]:
+            continue
+        caller = Registers(flow)
+        returned = flow.step(body[1], flow.words(dest)[body[1]], "return to caller")
+        sent = flow.step(site, flow.words(entry)[site], "send " + call["selector"])
+        caller.regs[0] = {**result, "evidence": [sent, *result["evidence"], returned]}
+        caller.run(suffix, wrapper[1])
+        final = caller.read(0)
+        if "value" not in final or returned not in final["evidence"]:
+            continue
+        results.append(
+            {
+                "class": method["display_class"],
+                "method": method["entry"],
+                "body": method["tail_target"],
+                "argument": arg["value"],
+                "calculation": method_calculation(
+                    arg["value"], final["evidence"][final["evidence"].index(hop) + 1 :]
+                ),
+                "method_result": result["value"],
+                "value": final["value"],
+                "status": "candidate",
+                "evidence": final["evidence"],
+            }
+        )
+    return results
+
+
+def describe_call_site(call):
+    if call.get("selector"):
+        return "Sends " + call["selector"]
+    if call.get("import"):
+        return "Calls " + call["import"]["name"]
+    if call.get("target"):
+        return "Calls " + (call.get("target_name") or call["target"])
+    return "Indirect call via " + call["flow"].get("target_register", "unknown register")
+
+
+def references(flow, words, sites):
+    """Collect immediate constants and direct address constructions, without dereferencing data."""
+    result = []
+    for pc in sites:
+        word = words[pc]
+        if word & 0x1F000000 == 0x10000000:
+            machine = Registers(flow)
+            machine.execute(pc, word, pc + 4)
+            register = word & 31
+            second = words.get(pc + 4, 0)
+            if word >> 31:
+                if second & 0xFF8003E0 != 0x91000000 | register << 5:
+                    continue
+                register = second & 31
+                machine.execute(pc + 4, second, pc + 8)
+            value = machine.read(register)
+            if "value" not in value:
+                continue
+            address = value["value"] - flow.text.slide
+            section, _, size = flow.text.location(address)
+            record = {
+                "site": flow.text.display(pc),
+                "address": hex(value["value"]),
+                "section": section,
+                "evidence": value["evidence"],
+            }
+            if section in ("__cstring", "__objc_methname", "__objc_classname"):
+                raw, sep, _ = flow.text.read(address, min(size, 512)).partition(b"\0")
+                name = raw.decode("utf8", errors="replace")
+                if sep and name.isprintable():
+                    record["string"] = name
+            result.append(record)
+        elif word & 0x7F800000 in (0x12800000, 0x52800000) and word & 31 != 31:
+            machine = Registers(flow)
+            reg = word & 31
+            machine.execute(pc, word, pc + 4)
+            for loc in range(pc + 4, pc + 16, 4):
+                more = words.get(loc, 0)
+                if more & 0x7F80001F != 0x72800000 | reg or more >> 31 != word >> 31:
+                    break
+                machine.execute(loc, more, loc + 4)
+            value = machine.read(reg)
+            if "value" in value:
+                rec = {
+                    "site": flow.text.display(pc),
+                    "constant": value["value"],
+                    "evidence": value["evidence"],
+                }
+                if printable(value):
+                    rec["text_candidate"] = printable(value)
+                result.append(rec)
+        if len(result) >= 64:
+            break
+    return result
+
+
+def leaf_expression(flow, entry):
+    """Describe the register expression of a small integer leaf, independent of caller roles."""
+    expr = {i: f"x{i}" for i in range(31)}
+    expr[31] = "0"
+    steps = []
+    for pc, w in list(flow.words(entry).items())[:12]:
+        dst, src, other = w & 31, w >> 5 & 31, w >> 16 & 31
+        if w in RETURNS:
+            if steps and expr[0] != "x0":
+                return {"expression": expr[0], "bits": 64, "evidence": steps}
+            break
+        if dst == 31:
+            break
+        left, right = expr[src], expr[other]
+        if w & 0xFFC00000 == 0xF9400000 and src != 31:
+            offset = (w >> 10 & 4095) * 8
+            result = f"load64({left}" + (f" + {offset}" if offset else "") + ")"
+        elif register_operation(w):
+            shift = w >> 10 & 63
+            if register_operation(w) == "mul":
+                result = f"({left} × {right})"
+            elif shift:
+                result = f"({left} + ({right} << {shift}))"
+            else:
+                result = f"({left} + {right})"
+        elif w & 0xFFC00000 == 0x91000000 and src != 31:
+            result = f"({left} + {w >> 10 & 4095})"
+        elif w & 0xFFC00000 == 0xD3400000 and (w >> 16 & 63) == (w >> 10 & 63) + 1:
+            result = f"({left} << {64 - (w >> 16 & 63)})"
+        else:
+            break
+        if len(result) > 160:
+            break
+        expr[dst] = result
+        steps.append(flow.step(pc, w, f"x{dst} = {result}"))
+    return None
+
+
+def summarize_function(report):
+    facts = []
+    if report.get("leaf"):
+        facts.append("Returns " + report["leaf"]["expression"] + " using 64-bit arithmetic")
+    for call in report["calls"][:4]:
+        description = describe_call_site(call)
+        if call.get("selector") and ":" in call["selector"]:
+            arg = call["flow"]["inputs"]["x2"]
+            if "value" in arg:
+                description += " with x2 = " + str(arg["value"])
+        for dst, source in call["argument_sources"].items():
+            if dst == "x2" and call.get("selector") and ":" in call["selector"]:
+                description += " from " + source
+        facts.append(description)
+        effect = call["flow"].get("return_use")
+        if effect:
+            n = effect["immediate"]
+            facts.append(
+                f"Adds {n} to the result"
+                if effect["operation"] == "add"
+                else f"Subtracts {n} from the result"
+            )
+    if len(report["calls"]) > 4:
+        facts.append(f"{len(report['calls']) - 4} more calls")
+    if report["tails"]:
+        facts.append("Possible tail transfer to " + report["tails"][0]["target"])
+    if report["branches"]:
+        facts.append(f"Conditional decisions observed · {len(report['branches'])}")
+    for ret in report["returns"][:3]:
+        if "value" in ret["result"]:
+            facts.append("Returns " + value_label(ret["result"]) + " at " + ret["address"])
+    return ". ".join(facts or ["No supported behavior recovered"]) + "."
+
+
+def function_report(ctx, address, caller=None):
+    report = selection_report(ctx, address, "hopper_explain_function.py")
+    text, doc = ctx.text, ctx.document
+    pc = address - text.slide
+    selected = None if caller is None else caller - text.slide
+    report.update(
+        entry=None,
+        callers=[],
+        inputs={},
+        calls=[],
+        tails=[],
+        branches=[],
+        returns=[],
+        references=[],
+        possibilities=[],
+        coverage="partial",
+        imports=[],
+    )
+    warnings = report["warnings"]
+    evidence = {}
+
+    def add(steps):
+        for step in steps:
+            evidence[step["address"]] = step
+
+    try:
+        flow = ctx.flow()
+        entry = flow.entry(pc)
+        report["entry"] = text.display(entry)
+        report["entry_bytes"] = text.read(entry, 4).hex()
+        if selected is not None:
+            flow.callers(entry, selected)
+        if doc is not None:
+            current = entry + text.slide
+            segment = doc.getSegmentAtAddress(current)
+            report["previous"] = {
+                "name": segment.getNameAtAddress(current) or None,
+                "comment": segment.getCommentAtAddress(current) or None,
+            }
+        words = flow.words(entry)
+        sites = reachable(words, entry)
+        leaf = leaf_expression(flow, entry)
+        if leaf:
+            report["leaf"] = leaf
+        report["instruction_count"] = len(sites)
+        if pc not in sites:
+            warnings.append("Selection is outside the reachable instruction set")
+        indexed = flow.indexed_callers(entry)
+        if len(indexed) > 128:
+            warnings.append("Caller list limited to 128 sites")
+        for source in indexed[:128]:
+            flow.checked(source, 4)
+        report["callers"] = [text.display(c) for c in indexed[:128]]
+        if selected is not None:
+            report["selected_caller"] = hex(caller)
+        try:
+            trace = flow.trace(entry, ARGUMENTS, selected)
+            report["inputs"] = trace["inputs"]
+            if flow.caller_limit:
+                warnings.append(flow.caller_limit)
+        except TraceLimit as error:
+            warnings.append(str(error))
+        report["references"] = references(flow, words, sites)
+        if len(report["references"]) >= 64:
+            warnings.append("Reference list limited to 64 records")
+        for ref in report["references"]:
+            add(ref["evidence"])
+        if text.dispatch_index is None or text.document is not None:
+            text.dispatch_index = _DispatchIndex(ctx)
+        from copy import deepcopy
+
+        report["swift"] = deepcopy(text.dispatch_index.metadata)
+        if report["swift"].get("partial"):
+            warnings.append("Some Swift metadata is unavailable. See swift.warnings.")
+        for loc in sites:
+            w = words[loc]
+            mapped = loc + text.slide
+            if (
+                len(report["calls"])
+                + len(report["branches"])
+                + len(report["returns"])
+                + len(report["tails"])
+                >= 64
+            ):
+                warnings.append("Analysis stopped at 64 transfer or decision sites")
+                break
+            if w >> 26 == 37 or indirect_call(w):
+                call = ctx.explain(mapped, caller)
+                call["argument_sources"] = argument_sources(flow, entry, loc)
+                report["calls"].append(call)
+                add([flow.step(loc, w, describe_call_site(call)), *flow_steps(call["flow"])])
+                add(call.get("dispatch", {}).get("evidence", []))
+                warnings.extend(call["warnings"])
+                if "entry" not in call["flow"]:
+                    warnings.append(call["flow"]["scope"])
+                if call.get("import"):
+                    item = call["import"]
+                    library = item["library"]
+                    kind = (
+                        "Swift runtime"
+                        if item["symbol"].startswith("_swift_")
+                        else (
+                            "Swift"
+                            if item["symbol"].startswith(("_$s", "_$S"))
+                            else ("Objective-C runtime" if library == "libobjc" else "import")
+                        )
+                    )
+                    report["imports"].append({**item, "category": kind, "site": hex(mapped)})
+                if len(call.get("candidates", [])) > 16:
+                    warnings.append("Return analysis limited to 16 method candidates")
+                try:
+                    options = possible_returns(ctx, entry, call)
+                    report["possibilities"].extend(options)
+                    for option in options:
+                        add(option["evidence"])
+                except TraceLimit as error:
+                    warnings.append(str(error))
+            elif branch_mnemonic(w):
+                item = branch_report(ctx, mapped, caller)
+                if any(dest not in words for dest in branch_edges(loc, w)):
+                    warnings.append(f"Conditional successor outside function at {mapped:#x}")
+                report["branches"].append(item)
+                add(item["evidence"])
+                warnings.extend(item["warnings"])
+            elif w >> 26 == 5:
+                transfer = ctx.transfer(mapped)
+                if transfer["kind"] == "tail":
+                    transfer.update(site=hex(mapped), status="candidate")
+                    report["tails"].append(transfer)
+                    add([flow.step(loc, w, "b " + transfer["target"])])
+                elif branch_target(loc, w) not in words:
+                    warnings.append(f"Unresolved branch at {mapped:#x}")
+            elif w in RETURNS:
+                reader = ctx.flow()
+                try:
+                    result = reader.trace(loc, ["x0"], selected)["inputs"]["x0"]
+                    if result["status"] == "unknown" and len(report["calls"]) == 1:
+                        result = direct_return(ctx, entry, report["calls"][0], loc) or result
+                    for unsupported in sorted(reader.unsupported):
+                        warnings.append("Unsupported instruction at " + text.display(unsupported))
+                except TraceLimit as error:
+                    result = unknown(str(error))
+                    warnings.append(str(error))
+                report["returns"].append({"address": hex(mapped), "result": result})
+                add([*evidence_steps(result), flow.step(loc, w, "return")])
+            elif not branch_edges(loc, w):
+                warnings.append(f"Unsupported transfer at {mapped:#x}")
+        if leaf:
+            add(leaf["evidence"])
+        if not report["returns"] and not report["tails"]:
+            warnings.append("No supported exit found")
+    except TraceLimit as error:
+        warnings.append(str(error))
+    report["warnings"] = list(dict.fromkeys(warnings))
+    if not warnings and report["analysis_state"] != "incomplete":
+        report["coverage"] = "bounded"
+    report["evidence"] = list(evidence.values())
+    report["summary"] = summarize_function(report)
+    return report
+
+
+def explain_function(path, address, arch=None, document=None, caller=None):
+    with AnalysisContext(path, arch, document) as ctx:
+        return function_report(ctx, address, caller)
+
+
+def function_proposal(report):
+    """Suggest a label and comment only for a single verified message site."""
+    if (
+        report["coverage"] != "bounded"
+        or len(report["calls"]) != 1
+        or report["branches"]
+        or report["tails"]
+        or not report["calls"][0].get("selector")
+    ):
+        raise ValueError("No unambiguous single-message summary to propose")
+    previous = report.get("previous", {})
+    selector = report["calls"][0]["selector"]
+    label = "sends_" + re.sub("[^A-Za-z0-9_]+", "_", selector).strip("_")[:80]
+    base = {
+        "address": report["entry"],
+        "offset": hex(int(report["entry"], 16) - int(report["image"]["image_base"], 16)),
+        "expected_bytes": report["entry_bytes"],
+    }
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "image": report["image"],
+        "comments": [
+            {**base, "expected_value": previous.get("comment"), "comment": "Sends " + selector}
+        ],
+    }
+    if not previous.get("name") or re.fullmatch(r"sub_[\da-fA-F]+", previous["name"]):
+        payload["labels"] = [{**base, "expected_value": previous.get("name"), "name": label}]
+    return payload
+
+
+def describe_function(report):
+    lines = [
+        f"{report['image']['architecture']}  {report['entry'] or report['site']}  ·  {report['coverage']}",
+        report["summary"],
+    ]
+    if report["analysis_state"] == "incomplete":
+        lines.append("Hopper is still analyzing. Repeat after analysis finishes.")
+    if report["callers"]:
+        lines.append("Direct callers  " + ", ".join(report["callers"][:8]))
+    if "selected_caller" in report:
+        lines.append("Selected caller  " + report["selected_caller"])
+    for reg, value in report["inputs"].items():
+        if value["status"] != "unknown":
+            lines.append("Input " + reg + "  " + value_label(value))
+            for alt in value.get("alternatives", [])[:4]:
+                lines.append(f"  {alt.get('caller') or 'Path'}  {value_label(alt)}")
+    for case in report["possibilities"]:
+        math = case.get("calculation") or str(case["method_result"])
+        lines.append(f"{case['class']}  {math} → {case['value']} [candidate]")
+    if any("selector" in c for c in report["calls"]):
+        lines.append("Runtime receiver unknown.")
+    for site in report["branches"]:
+        lines.append(site["site"] + "  " + site["condition"] + " [" + site["status"] + "]")
+    for call in report["calls"]:
+        if call["kind"] == "indirect":
+            lines.extend(dispatch_lines(call))
+            reg = call["flow"].get("target_register")
+            info = call["flow"]["inputs"].get(reg)
+            if info:
+                lines.append("Target unresolved · " + reg + "  " + value_label(info))
+    for item in report["imports"]:
+        lines.append(item["category"] + "  " + item["library"] + " / " + item["name"])
+    for ref in report["references"]:
+        label = ref.get("string") or ref.get("text_candidate")
+        if label:
+            lines.append(ref["site"] + "  " + repr(label) + " [candidate]")
+    return "\n".join(lines + report["warnings"])
+
+
+# End shared destination analysis.
+
+
+def call_steps(report):
+    """Keep the original flow numbering, then add dispatch and candidate evidence."""
+    steps = flow_steps(report["flow"])
+    dispatch = report.get("dispatch") or {}
+    seen = {(s["address"], s["instruction"]) for s in steps}
+    for item in [dispatch, *dispatch.get("candidates", [])]:
+        for step in item.get("evidence", []):
+            key = (step["address"], step["instruction"])
+            if key not in seen:
+                steps.append(step)
+                seen.add(key)
+    return steps
+
+
+def verify_selection(ctx):
+    if Document.getCurrentDocument() != ctx.document:
+        raise ValueError("Active document changed")
+    ctx.verify()
+
+
+def dispatch_action(ctx, message, buttons):
+    choice = Document.message(dialog_text(message), buttons)
+    verify_selection(ctx)
+    if choice is None or not 0 <= choice < len(buttons):
+        return buttons[0]
+    return buttons[choice]
+
+
+def choose_candidate(ctx, candidates, why):
+    rows = []
+    for i, item in enumerate(candidates, 1):
+        name = " ".join((item.get("type") or "").split())
+        rows.append(f"{i}. {item['implementation']}  {name}")
+    heading = "Possible implementations · runtime target unknown"
+    ctx.document.log("\n".join([heading, *rows]))
+    buttons = ["Back", *[str(n) for n in range(1, min(len(rows), 3) + 1)]]
+    preview = [heading, *(row[:100] for row in rows[:3])]
+    if len(rows) > 3:
+        buttons.append("More…")
+        preview.append(f"More… selects any of the {len(rows)} candidates in the log.")
+    buttons.append("Why Unknown?")
+    while True:
+        action = dispatch_action(ctx, "\n".join(preview), buttons)
+        if action == "Back":
+            return None
+        if action == "Why Unknown?":
+            dispatch_action(ctx, why, ["Back"])
+            continue
+        if action == "More…":
+            action = Document.ask(f"Candidate number from the log (1–{len(rows)})")
+            verify_selection(ctx)
+            if not action or not action.strip():
+                continue
+        index = int(action) - 1
+        if not 0 <= index < len(rows):
+            raise ValueError("Choose a candidate number from the log")
+        return candidates[index]
+
+
+def candidate_detail(candidate):
+    lines = [f"Candidate  {candidate['implementation']}  {candidate.get('type') or ''}"]
+    if candidate.get("entry") and candidate["entry"] != candidate["implementation"]:
+        lines.append("Entry  " + candidate["entry"])
+    if candidate.get("witness_table"):
+        lines.append("Witness table  " + candidate["witness_table"])
+    if candidate.get("slot_address"):
+        lines.append("Method slot  " + candidate["slot_address"])
+    if candidate.get("declaring_type"):
+        lines.append("Declared by  " + candidate["declaring_type"])
+    return "\n".join(lines)
+
+
+def copy_summary(ctx, summary):
+    try:
+        subprocess.run(["/usr/bin/pbcopy"], input=summary, encoding="utf-8", check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        ctx.document.log(summary)
+        dispatch_action(ctx, "Copy failed. Select the summary in the log.", ["Back"])
+
+
+def save_investigation(ctx, report, candidate, destination, summary, steps):
+    output = Document.askFile("Save investigation (.json or .md)", str(ctx.path.parent), True)
+    if not output:
+        return
+    verify_selection(ctx)
+    check_outputs(ctx.path, ctx.document.getDatabaseFilePath(), output)
+    if Path(output).suffix.lower() in (".md", ".markdown"):
+        evidence = steps + (destination["evidence"] if destination else [])
+        save_markdown(output, "Dispatch investigation", summary, evidence)
+    else:
+        write_json(
+            output,
+            {
+                "tool": report["tool"],
+                "version": report["version"],
+                "schema_version": report["schema_version"],
+                "kind": "dispatch_investigation",
+                "call": report,
+                "candidate": candidate,
+                "destination": destination,
+            },
+        )
+
+
+def follow_dispatch(ctx, report, steps):
+    """Return True when the user has finished navigating away from the call sheet."""
+    verify_selection(ctx)
+    doc = ctx.document
+    origin = int(report["call_site"], 16)
+    dispatch = report["dispatch"]
+    candidates = dispatch.get("candidates", [])
+    reasons = []
+    reasons.extend(dispatch.get("limitations", []))
+    flow = report["flow"]
+    value = flow["inputs"].get(flow.get("target_register"), {})
+    if not candidates and value.get("reason"):
+        reasons.append(flow["target_register"] + "  " + value["reason"])
+    if not reasons:
+        reasons.append("Static evidence cannot verify which implementation ran.")
+    why = "\n".join(dict.fromkeys(reasons + report["warnings"]))
+    doc.log(why)
+    candidate = destination = None
+    detail = function_text = ""
+    while True:
+        if candidates and candidate is None:
+            candidate = choose_candidate(ctx, candidates, why)
+            if candidate is None:
+                return False
+            address = int(candidate["implementation"], 16)
+            pc = address - ctx.text.slide
+            if pc % 4 or ctx.text.location(pc)[0] != "__text":
+                raise ValueError("Candidate is outside aligned code in this image")
+            ctx.text.read(pc, 4)
+            detail = candidate_detail(candidate)
+            doc.log(detail)
+        if destination:
+            buttons = ["Return to origin", "Stay here"]
+            message = function_text + "\n" + detail
+        elif candidate:
+            buttons = ["Candidates", "Go to destination…", "Explain Destination…"]
+            evidence = [
+                f"{s['address']}  {s['instruction']}" for s in candidate.get("evidence", [])
+            ]
+            message = "\n".join([detail, *evidence[-4:], why])
+        else:
+            buttons = ["Back"]
+            message = "No implementation candidates.\n" + why
+        buttons.extend(["Why Unknown?", "Copy Summary", "Save Investigation…"])
+        action = dispatch_action(ctx, message, buttons)
+        if action == "Back":
+            return False
+        if action == "Candidates":
+            candidate = None
+        elif action == "Return to origin":
+            doc.setCurrentAddress(origin)
+            return True
+        elif action == "Stay here":
+            return True
+        elif action == "Go to destination…":
+            navigate(doc, origin, address)
+            return True
+        elif action == "Explain Destination…":
+            destination = explain_function(ctx.path, address, document=doc)
+            verify_selection(ctx)
+            function_text = describe_function(destination)
+            doc.log("\n".join([function_text, *show_steps(destination["evidence"])]))
+            doc.setCurrentAddress(address)
+        elif action == "Why Unknown?":
+            dispatch_action(ctx, why, ["Back"])
+        else:
+            parts = [describe(report), why]
+            if candidate:
+                parts.append(detail)
+            if destination:
+                parts.append("Destination function\n" + function_text)
+            summary = "\n\n".join(parts)
+            if action == "Save Investigation…":
+                save_investigation(ctx, report, candidate, destination, summary, steps)
+            else:
+                copy_summary(ctx, summary)
 
 
 def run_in_hopper():
@@ -1738,7 +3778,7 @@ def run_in_hopper():
         while True:
             report = ctx.explain(address, caller)
             message = describe(report)
-            steps = flow_steps(report["flow"])
+            steps = call_steps(report)
             document.log("\n".join([message, *show_steps(steps)]))
             buttons = ["Close", "Save report…"]
             if report["target"] and not report["warnings"] and report["analysis_state"] == "ready":
@@ -1749,12 +3789,20 @@ def run_in_hopper():
                 buttons.append("Go to evidence…")
             if len(report["flow"].get("callers", [])) != 1 or caller is not None:
                 buttons.append("Choose caller…")
+            if report.get("dispatch"):
+                buttons.append("Follow Dispatch…")
             choice = Document.message(call_dialog(report), buttons)
             if choice is None or not 0 < choice < len(buttons):
                 return
+            if buttons[choice] == "Follow Dispatch…":
+                if follow_dispatch(ctx, report, steps):
+                    return
+                continue
             if buttons[choice] != "Choose caller…":
                 break
-            caller = choose_caller(document)
+            if caller is None:
+                callers = report["flow"]["callers"]
+            caller = choose_caller(document, callers)
             if caller is None:
                 return
     if buttons[choice] == "Go to evidence…":
@@ -1799,15 +3847,13 @@ def main():
         if args.out_json:
             write_json(args.out_json, report)
         if args.out_md:
-            save_markdown(
-                args.out_md, "Explain This Call", describe(report), flow_steps(report["flow"])
-            )
+            save_markdown(args.out_md, "Explain This Call", describe(report), call_steps(report))
         if args.annotations:
             write_json(args.annotations, proposal(report))
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(describe(report))
-    print("\n".join(show_steps(flow_steps(report["flow"]))))
+    print("\n".join(show_steps(call_steps(report))))
 
 
 if HAS_HOPPER:

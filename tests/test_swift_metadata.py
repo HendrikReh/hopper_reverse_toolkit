@@ -13,7 +13,7 @@ from pathlib import Path
 
 from _apple import select_image
 from _swift_metadata import swift_metadata
-from hopper_explain_call import Text, explain, indirect_call
+from hopper_explain_call import AnalysisContext, Text, explain, indirect_call
 
 SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "DispatchUniversal"
 
@@ -219,3 +219,43 @@ class DispatchTests(unittest.TestCase):
                             self.assertRegex(
                                 names, rf"(?m)^0*{address:x} \w {prefix} for {re.escape(label)}\b"
                             )
+
+                    # Map stripped callers to independent compiler names. The same
+                    # address can have several names, so keep every matching alias.
+                    entries = [
+                        (int(addr, 16), name)
+                        for addr, name in re.findall(r"(?m)^([a-f0-9]+) [tT] (.+)$", names)
+                    ]
+                    with AnalysisContext(Path(work) / SAMPLE.name, arch) as ctx:
+                        for wrapper, patterns in (
+                            (
+                                "DispatchDemo.viaProtocol(",
+                                (
+                                    "protocol witness for .* in conformance DispatchDemo.Thumbnail :",
+                                    "protocol witness for .* in conformance DispatchDemo.Poster :",
+                                ),
+                            ),
+                            (
+                                "DispatchDemo.viaClass(",
+                                (
+                                    r"DispatchDemo.Renderer.draw\(",
+                                    r"DispatchDemo.BorderRenderer.draw\(",
+                                ),
+                            ),
+                            ("DispatchDemo.viaClosure(", ("partial apply forwarder for closure",)),
+                            ("_via_callback", ("_double_page$",)),
+                            ("__Z11via_virtual", ("__ZNK5Paper4draw",)),
+                        ):
+                            start = next(addr for addr, n in entries if n.startswith(wrapper))
+                            calls = [
+                                pc for pc, w in ctx.flow().words(start).items() if indirect_call(w)
+                            ]
+                            self.assertEqual(len(calls), 1)
+                            dispatch = ctx.explain(calls[0])["dispatch"]
+                            actual = {int(c["implementation"], 16) for c in dispatch["candidates"]}
+                            expected = {
+                                addr for addr, n in entries if any(re.match(p, n) for p in patterns)
+                            }
+                            self.assertEqual(len(expected), len(patterns))
+                            self.assertEqual(actual, expected)
+                            self.assertIsNone(dispatch["runtime_target"])

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.10.0 (unreleased)
+
+- [Follow Dispatch…](docs/hopper_explain_call.md#follow-a-dispatch) in Explain This Call connects Objective-C messages and indirect arm64 and arm64e calls to candidate implementations. Inspect the evidence, explain a destination, return to the original instruction, copy a summary or save an investigation as JSON or Markdown.
+- Trace supported Swift protocol witnesses, class methods and closures, C callbacks and simple C++ virtual calls. Reports distinguish the static evidence from the unknown runtime target. Explain This Function also describes arithmetic in small leaf functions.
+- Choose a direct caller by number or address in all four explainers. Track more memory operations, forwarding calls and pointer signing evidence.
+- [Enrich exports](docs/enrich_hopper_exports.md) with additional indirect sites found in matching basic blocks. Filter logical Mermaid and GraphML views by dispatch kind, confidence and source. Physical call counts stay intact.
+- Follow the new [DispatchUniversal](docs/dispatch-universal.md) and [PreviewUniversal](docs/preview-universal.md#visit-a-candidate-method) steps with ten live Hopper captures. [Additional compiler fixtures](examples/dispatch/variants/README.md) exercise ambiguous and unsupported cases on both architectures.
+
 ## v1.9.0
 
 - [Explain This Function](docs/hopper_explain_function.md) summarizes calls, inputs, branches, imports, possible returns and Swift descriptors. Supported single-message wrappers can generate a separate, reviewable proposal.

@@ -2,15 +2,46 @@
 
 [Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Explain This Call with PreviewUniversal](preview-universal.md#explain-this-call)
 
-In v1.9, **Choose caller…** lets you scope a trace to a direct `bl` into the selected function. Supply the call site in Hopper’s address space. The call dialog offers this action when there is no unique direct caller. **Save report…** accepts a `.md` filename for Markdown. Use `--out-md` in Terminal. [Explain This Function](hopper_explain_function.md) connects inputs to possible results. [Explain This Branch](hopper_explain_branch.md) follows a conditional decision.
-
 Select a call instruction in a local arm64 or arm64e Mach-O document. Run **Scripts → Explain This Call**. The script works on its own. It reads the current selection and original file and requires no metadata export, network service or model.
+
+**Choose caller…** scopes the trace to a direct `bl` into the current function. The call dialog offers this choice when there is no unique direct caller. Enter a caller number from the prompt, or type the call site in Hopper’s address space, such as `0x100000f14`. You can switch callers using the original numbers. If no callers are listed, enter an address. [Explain This Function](hopper_explain_function.md), [Explain This Value](hopper_explain_value.md) and [Explain This Branch](hopper_explain_branch.md) accept the same inputs.
+
+## Follow a dispatch
+
+If the report contains `dispatch`, choose **Follow Dispatch…**. The numbered buttons open the first three candidates. For longer lists, use **More…** and enter a number from the Hopper log. **Candidates** takes you back to the list.
+
+- **Why Unknown?** shows what prevented the trace from identifying a runtime target. A matching type or witness table supports a candidate. It cannot tell you which implementation ran.
+- **Go to destination…** moves to the implementation. A separate entry address can point to an adapter.
+- **Explain Destination…** analyzes the implementation in the same document, moves there and shows its function summary. Choose **Return to origin** to restore the call site or **Stay here** to keep inspecting the implementation.
+- **Copy Summary** copies the call, limitations and any selected candidate or destination summary to the macOS clipboard. If copying fails, select the summary in the log.
+- **Save Investigation…** writes a JSON file with the original `call` report, selected `candidate` and `destination` function report. Missing selections are `null`. Use a `.md` filename for a Markdown summary with the trace, dispatch and destination evidence.
+
+When no implementation is available, you can still inspect the limitations, copy the summary and save the investigation. The original call report retains `dispatch.runtime_target` as `null` even after you examine a candidate.
+
+### Read the dispatch report
+
+Start with the [Swift protocol example](dispatch-universal.md#inspect-native-swift-dispatch). The existing call fields retain their meaning. The optional `dispatch` object records what the reader can infer at that call site. A report saved from **Explain This Function** embeds the same information under `calls[].dispatch`.
+
+| Field in `dispatch` | What it tells you |
+|---|---|
+| `kind` | The inferred mechanism. A plain `indirect` means there is no single supported classification. [See the possible kinds](enrich_hopper_exports.md#reading-a-dispatch-site). |
+| `runtime_target`, `limitations` | The runtime target remains `null`. Check the reasons for missing candidates, partial coverage and assumptions. |
+| `target_register`, `authentication` | For register calls, the branch register and, when applicable, the authentication instruction, key and modifier. The script never computes or verifies a signature. |
+| `protocol`, `requirement_index`, `slot_offset` | Shared table evidence when the candidates agree. The requirement index is zero-based. The offset is measured in bytes. |
+| `evidence`, `candidates[].evidence` | The call instruction and the instructions or metadata records supporting each candidate. |
+| `candidates[].implementation`, `entry`, `type` | The possible body, a separate adapter entry when present, and the type when recoverable. Different roles can share a body. |
+| `candidates[].witness_table`, `slot_address` | A validated witness table and the address of the pointer slot, when available. Names may be missing in stripped binaries. |
+| `candidates[].context`, `capture_values`, `possible_results` | For a supported closure, the context source and possible captured integers and wrapper results. The wrapper can change the closure’s return value. |
+
+The reader follows local code, recognized forwarding branches and supported data references within one slice. A selected `--caller` can extend the dispatch trace through one more incoming call if the chosen wrapper did not supply a target. A table or conforming type elsewhere in the image is insufficient. Unsupported generic, conditional or resilient Swift layouts, nested escaping closures and secondary C++ tables can leave the list empty. Inspect **Why Unknown?** before inferring a destination.
+
+## Inspect a selector call
 
 A report for the [Swift fixture](../tests/fixtures/Preview.swift) shows a direct call to a linker stub, an import of `_objc_msgSend`, the selector `renderPage:` and two matching methods. A selector match is a candidate. The report leaves the actual receiver unknown. A second address beside a method indicates a recognized tail branch. The caller name can remain anonymous in a stripped build.
 
 - **Go to evidence** takes the number of an instruction from the log and moves to it in Hopper.
 - **Go to method** takes the number of a candidate and navigates to its method entry.
-- **Save report** writes JSON with addresses, raw bytes, caller and block context, references, import binding, selector evidence and candidates where available. Hopper also logs the full explanation.
+- **Save report** writes JSON with addresses, raw bytes, caller and block context, references, import binding, selector evidence and candidates where available. Use a `.md` filename for Markdown or `--out-md` in Terminal. Hopper also logs the full explanation.
 - **Save comment proposal** writes a separate review file for [the annotation importer](hopper_apply_annotations.md). The example proposes `Sends renderPage:`. The explanation script never edits the document.
 
 ## Read the call evidence
@@ -78,7 +109,7 @@ Open `Stripped` in Hopper and select that call. Expect both ThumbnailRenderer an
 ## Scope and evidence
 
 - The reader supports little-endian 64-bit Mach-O images and 32-bit or 64-bit universal tables. It matches the mapped `__TEXT` header and load commands to one slice, requires a build UUID and hashes just that slice. A missing original file, ambiguous match or changed call instruction prevents a verified report. Multiple mapped images are outside this workflow.
-- Static decoding covers aligned `bl` calls in `__TEXT,__text` and recognizes register calls including authenticated forms as unresolved. It recognizes common `__stubs`, `__auth_stubs` and `__objc_stubs` sequences. It follows the selector load and import slot through the selected slice's fixups. It does not reconstruct arbitrary register values, runtime method replacements or cross-image receivers.
+- Static decoding covers aligned `bl` calls in `__TEXT,__text` and recognizes register calls including authenticated forms. Register calls keep their runtime target unresolved even when the script identifies candidates. It recognizes common `__stubs`, `__auth_stubs` and `__objc_stubs` sequences. It follows the selector load and import slot through the selected slice's fixups. It does not reconstruct arbitrary register values, runtime method replacements or cross-image receivers.
 - Apple’s `xcrun dyld_info` supplies fixups and Objective-C methods. `xcrun swift-demangle` supplies readable names. Tool failures or unrecognized stubs leave partial evidence or original names. Unresolved calls, analysis in progress and incomplete stub reports do not generate proposals.
 - `image.image_base` is the current document's mapped header. `preferred_base` is its original virtual address. `offset` is the call address minus the mapped header address. `file_offset` is measured from the beginning of the whole file, including the universal slice offset. Other addresses in a report use the document's coordinate system.
 - The example is static. Output from a particular run or a debugger session would be separate evidence.

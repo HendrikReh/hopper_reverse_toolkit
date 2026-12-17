@@ -28,7 +28,9 @@ python3 hopper_explain_call.py examples/DispatchUniversal 0x10000161c --arch arm
 python3 hopper_explain_call.py examples/DispatchUniversal 0x10000161c --arch arm64e --caller 0x10000165c
 ```
 
-The Swift metadata in each slice identifies seven nominal types and one native protocol, `DispatchDemo.Rendering`. It includes the stored fields `Thumbnail.scale`, `Poster.margin`, `Renderer.offset` and the enum cases `Page.number` and `Page.cover`. The conformance descriptors point to witness table candidates at `0x100004038` for `Thumbnail` and `0x100004048` for `Poster`. A candidate comes from the signed relative offset at descriptor byte 8. The reader does not dereference the table. These references alone cannot establish which witness a call invokes.
+The Swift metadata in each slice identifies seven nominal types and one native protocol, `DispatchDemo.Rendering`. It includes the stored fields `Thumbnail.scale`, `Poster.margin`, `Renderer.offset` and the enum cases `Page.number` and `Page.cover`. The conformance descriptors point to witness table candidates at `0x100004038` for `Thumbnail` and `0x100004048` for `Poster`. A candidate comes from the signed relative offset at descriptor byte 8. [Explain This Call](../../docs/dispatch-universal.md#inspect-native-swift-dispatch) checks which table and type metadata reach the selected instruction. It reads a supported method slot only after validating the conformance and requirement. The runtime receiver remains unknown.
+
+The [additional source fixtures](variants/README.md) cover unrelated conformers, generic and inherited protocols, associated types, escaping closures and C++ multiple inheritance.
 
 ## Verify and rebuild
 

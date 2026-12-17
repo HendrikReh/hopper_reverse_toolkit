@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -201,6 +201,8 @@ class Text:
         self.bindings = {}
         self.document = None
         self.data_ranges = []
+        self.data_sections = []
+        self.dispatch_index = None
         for kind, cmd in mach_commands(header):
             if kind == 0x19 and cmd[8:24].rstrip(b"\0") in (
                 b"__DATA_CONST",
@@ -214,6 +216,26 @@ class Text:
                 if start + size > 1 << 64:
                     raise ValueError("Invalid data address range")
                 self.data_ranges.append((start, start + size))
+                fileoff, length = struct.unpack_from("<QQ", cmd, 40)
+                count = struct.unpack_from("<I", cmd, 64)[0]
+                if 72 + 80 * count != len(cmd) or fileoff + length > image["slice_size"]:
+                    raise ValueError("Malformed data mapping")
+                for pos in range(72, len(cmd), 80):
+                    name, addr, span, offset = struct.unpack_from("<16s16xQQI", cmd, pos)
+                    flags = struct.unpack_from("<I", cmd, pos + 64)[0]
+                    if not span or flags & 255 in (1, 12, 18):  # zero-fill
+                        continue
+                    if (
+                        addr < start
+                        or offset < fileoff
+                        or addr - start != offset - fileoff
+                        or addr + span > start + size
+                        or offset + span > fileoff + length
+                    ):
+                        raise ValueError("Data section exceeds segment")
+                    self.data_sections.append(
+                        (addr, addr + span, offset, name.rstrip(b"\0").decode())
+                    )
             if kind != 0x19 or cmd[8:24].rstrip(b"\0") != b"__TEXT":
                 continue
             segment_start, _, _, segment_size = struct.unpack_from("<4Q", cmd, 24)
@@ -252,6 +274,45 @@ class Text:
             if not segment or segment.readBytes(mapped, size) != data:
                 raise ValueError(f"Trace at {mapped:#x} differs from the original image")
         return data
+
+    def read_slot(self, address, section=None, relocated=None, binding=None):
+        """Read one unambiguous slice-backed pointer slot, with a live mapping check."""
+        hits = [
+            (off + address - a, name)
+            for a, b, off, name in self.data_sections
+            if a <= address and address + 8 <= b
+        ]
+        if address % 8 or len(hits) != 1 or (section and hits[0][1] != section):
+            raise ValueError(f"Unmapped, ambiguous or misaligned data slot at {address:#x}")
+        self.file.seek(self.image["slice_offset"] + hits[0][0])
+        raw = self.file.read(8)
+        if len(raw) != 8:
+            raise ValueError("Truncated pointer slot")
+        if self.document is not None:
+            va = address + self.slide
+            segment = self.document.getSegmentAtAddress(va)
+            live = segment.readBytes(va, 8) if segment else None
+            if live != raw:
+                # Hopper applies local rebases and represents linked imports
+                # by external symbols, sometimes including the binding addend.
+                if live is not None and len(live) == 8:
+                    pointer = int.from_bytes(live, "little")
+                    if relocated is not None and pointer == relocated + self.slide:
+                        return raw
+                    if binding:
+                        expected, addend = binding
+                        for symbol in (pointer, pointer - addend):
+                            if not 0 <= symbol < 1 << 63:
+                                continue
+                            external = self.document.getSegmentAtAddress(symbol)
+                            if (
+                                external
+                                and external.getName() == "External Symbols"
+                                and self.document.getNameAtAddress(symbol) == expected
+                            ):
+                                return raw
+                raise ValueError(f"Data slot at {va:#x} differs from original image")
+        return raw
 
     def display(self, address):
         return hex(address + self.slide)
@@ -539,7 +600,7 @@ class Flow:
             "instruction": instruction,
         }
 
-    def states(self, site, caller=None, after=False):
+    def states(self, site, caller=None, after=False, machine_factory=None):
         entry = self.entry(site)
         paths = self.paths(site)
         caller_sites = self.callers(entry, caller)
@@ -549,7 +610,7 @@ class Flow:
                 for suffix in paths:
                     if len(states) >= MAX_PATHS:
                         raise TraceLimit("Too many caller paths")
-                    machine = Registers(self)
+                    machine = (machine_factory or Registers)(self)
                     if source is not None:
                         machine.run(prefix, source)
                         w = self.words(self.entry(source))[source]
@@ -597,6 +658,14 @@ def logical_mask(w, bits):
     ones = (1 << run) - 1
     pattern = (ones >> rot | ones << (width - rot)) & ((1 << width) - 1)
     return sum(pattern << i for i in range(0, bits, width))
+
+
+def register_operation(word):
+    if word & 0xFFE0FC00 == 0x9B007C00:
+        return "mul"
+    if word & 0xFFE00000 == 0x8B000000:
+        return "add"
+    return None
 
 
 class Registers:
@@ -771,20 +840,31 @@ class Registers:
             return
         elif w in (0xD503233F, 0xD503237F, 0xD50323BF, 0xD50323FF):
             self.regs.pop(30, None)  # pac/aut i[ab]sp
-        elif w & 0xFFFFFFE0 in (0xDAC123E0, 0xDAC127E0):
+        elif w & 0xFFFFE000 == 0xDAC10000 or w & 0xFFFFFFE0 in (0xDAC123E0, 0xDAC127E0):
             old = self.read(dst)
-            op = "pacizb" if w & 0x400 else "paciza"
-            if old.get("kind") == "address":
-                put(
-                    {
-                        "unsigned_origin": hex(old["value"]),
-                        "status": "candidate",
-                        "evidence": old["evidence"],
-                    },
-                    f"{op} x{dst}",
-                )
+            signing = not w & 0x1000
+            key = ("ia", "ib", "da", "db")[w >> 10 & 3]
+            zero = bool(w & 0x2000)
+            op = ("pac" if signing else "aut") + key
+            if zero:
+                op = "paciz" + key[-1]
+            label = f"{op} x{dst}" + ("" if zero else f", x{src}" if src != 31 else ", sp")
+            if signing and old.get("kind") == "address" and "value" in old:
+                v = {
+                    "unsigned_origin": hex(old["value"]),
+                    "status": "candidate",
+                    "evidence": old["evidence"],
+                    "signing_key": key,
+                    "modifier": 0 if zero else self.read(src).get("value") if src != 31 else None,
+                }
+                put(v, label)
             else:
-                put(unknown("Unknown input to pointer signing", old["evidence"]), op)
+                reason = (
+                    "Unknown input to pointer signing"
+                    if signing
+                    else "Pointer authentication requires runtime evidence"
+                )
+                put(unknown(reason, old["evidence"]), label)
         elif w & 0x7F800000 in (0x12800000, 0x52800000, 0x72800000) and (
             bits == 64 or not w & 0x400000
         ):
@@ -803,6 +883,22 @@ class Registers:
                     imm if mode else ~imm,
                     f"mov{'z' if mode else 'n'} {prefix}{dst}, #{imm:#x}",
                 )
+        elif register_operation(w):
+            op = register_operation(w)
+            other = w >> 16 & 31
+            left, right = self.read(src), self.read(other)
+            shift = w >> 10 & 63 if op == "add" else 0
+            name = f"{op} x{dst}, x{src}, x{other}" + (f", lsl #{shift}" if shift else "")
+            proof = list(
+                {step["address"]: step for step in left["evidence"] + right["evidence"]}.values()
+            )
+            if "value" in left and "value" in right:
+                a, b = left["value"], right["value"]
+                put(
+                    numeric(a * b if op == "mul" else a + (b << shift), 64, proof, "inferred"), name
+                )
+            else:
+                put(unknown("Unknown operand of " + op, proof), name)
         elif w & 0x7FE0FFE0 == 0x2A0003E0:  # ORR Rd, ZR, Rm
             other = w >> 16 & 31
             put(self.read(other, bits), f"mov {prefix}{dst}, {prefix}{other}")
@@ -840,13 +936,17 @@ class Registers:
             a, b = self.read(src, bits), self.read(w >> 16 & 31, bits)
             op = "cmp" if w & 0x01000000 else "tst"
             self.compare(op, a, b, bits, step(f"{op} {prefix}{src}, {prefix}{w >> 16 & 31}"))
-        elif w & 0x7FE00C00 == 0x1A800000:
+        elif w & 0x7FE00800 == 0x1A800000:
             cond = w >> 12 & 15
             holds = self.condition_holds(cond)
             if holds is None:
                 put(unknown("Unresolved selection condition"), "csel")
             else:
                 selected = self.read(src if holds else w >> 16 & 31, bits)
+                if not holds and w & 0x400 and "value" in selected:
+                    selected = numeric(
+                        selected["value"] + 1, bits, selected["evidence"], "inferred"
+                    )
                 # Repeated selects can share definitions. Keep each instruction once.
                 proof = {
                     e["address"]: e
@@ -854,7 +954,7 @@ class Registers:
                 }
                 put(
                     {**selected, "evidence": list(proof.values())},
-                    "csel " + CONDITIONS[cond],
+                    ("csinc " if w & 0x400 else "csel ") + CONDITIONS[cond],
                 )
         elif w & 0x1F800000 == 0x11000000:
             old = self.read(src, bits) if src != 31 else unknown("Stack address")
@@ -892,17 +992,15 @@ class Registers:
         elif w & 0x3B000000 == 0x39000000 and not w & 0x04000000 and (w >> 22 & 3) < 2:
             size = 1 << (w >> 30)
             self.memory(pc, w, src, dst, (w >> 10 & 4095) * size, size)
+        elif w & 0x3F200000 == 0x38000000 and (w >> 22 & 3) < 2 and (w >> 10 & 3) != 2:
+            self.transfer_memory(
+                pc, w, src, [dst], signed(w >> 12 & 511, 9), 1 << (w >> 30), w >> 10 & 3
+            )
         elif w & 0x3A000000 == 0x28000000 and not w & 0x04000000 and w >> 30 in (0, 2):
             size = 8 if w >> 31 else 4
-            offset = signed(w >> 15 & 127, 7) * size
-            mode = w >> 23 & 3
-            if mode in (1, 3):  # post/pre-index changes the base
-                self.stack.clear()
-                self.regs.pop(src, None)
-            for i, reg in enumerate((dst, w >> 10 & 31)):
-                self.memory(pc, w, src, reg, offset + i * size, size)
-            if mode in (1, 3):
-                self.stack.clear()
+            self.transfer_memory(
+                pc, w, src, [dst, w >> 10 & 31], signed(w >> 15 & 127, 7) * size, size, w >> 23 & 3
+            )
         elif w & 0x3F000000 == 0x3D000000:  # unsigned SIMD load/store
             if not (w >> 22 & 1):
                 self.stack.clear()
@@ -913,6 +1011,38 @@ class Registers:
             self.flags = None
             self.flow.unsupported.add(pc)
             self.missing = f"Unsupported instruction at {self.flow.text.display(pc)}"
+
+    def transfer_memory(self, pc, w, base, registers, delta, size, mode):
+        # Post-index uses the old address. LDP must read both operands before
+        # clobbering a base register that is also a destination.
+        writeback = mode in (1, 3)
+        old = self.read(base)
+        if (writeback and base != 31 and base in registers) or (
+            w >> 22 & 1 and len(set(registers)) != len(registers)
+        ):
+            self.regs.clear()
+            self.stack.clear()
+            self.flow.unsupported.add(pc)
+            self.missing = "Overlapping load or writeback registers"
+            return
+        offset = 0 if mode == 1 else delta
+        order = sorted(enumerate(registers), key=lambda item: item[1] == base)
+        for i, reg in order:
+            self.memory(pc, w, base, reg, offset + i * size, size)
+        if not writeback:
+            return
+        if base == 31:
+            self.stack = {(p - delta, n): v for (p, n), v in self.stack.items() if p >= delta}
+        elif "value" in old:
+            event = self.flow.step(pc, w, f"writeback x{base} by {delta}")
+            self.regs[base] = {
+                **old,
+                "value": (old["value"] + delta) & ((1 << 64) - 1),
+                "status": "inferred",
+                "evidence": old["evidence"] + [event],
+            }
+        else:
+            self.regs.pop(base, None)
 
     def memory(self, pc, w, base, reg, offset, size):
         load = w >> 22 & 1
@@ -990,13 +1120,24 @@ def save_markdown(output, title, summary, steps):
         stream.write(report_markdown(title, summary, steps))
 
 
-def choose_caller(document):
-    answer = Document.ask("Address of a direct bl into this function (hex, as shown in Hopper)")
-    if answer and answer.strip():
-        if Document.getCurrentDocument() != document:
-            raise ValueError("Active document changed")
-        return int(answer.strip(), 16)
-    return None
+def choose_caller(document, callers=()):
+    rows = [f"{i}. {address}" for i, address in enumerate(callers, 1)]
+    prompt = "Address of a direct bl into this function (hex, as shown in Hopper)"
+    if rows:
+        prompt = "Enter a caller number or a direct bl address (0x…)."
+        if len(rows) > 8:
+            document.log("Direct callers\n" + "\n".join(rows))
+            prompt += " See the log for all callers."
+        prompt += "\n" + "\n".join(rows[:8])
+    answer = Document.ask(prompt)
+    if not answer or not answer.strip():
+        return None
+    if Document.getCurrentDocument() != document:
+        raise ValueError("Active document changed")
+    answer = answer.strip()
+    if answer.isdecimal() and 1 <= int(answer) <= len(callers):
+        return int(callers[int(answer) - 1], 16)
+    return int(answer, 16)
 
 
 def navigate(document, origin, destination):
@@ -1217,7 +1358,9 @@ def run_in_hopper():
             return
         if buttons[choice] != "Choose caller…":
             break
-        caller = choose_caller(document)
+        if caller is None:
+            callers = report.get("callers", [])
+        caller = choose_caller(document, callers)
         if caller is None:
             return
     if choice == 1:

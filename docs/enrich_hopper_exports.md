@@ -1,6 +1,6 @@
 # enrich_hopper_exports.py
 
-**Version**: 1.9.0
+**Version**: 1.10.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose
@@ -38,11 +38,29 @@ Multiple references from one caller and call site become one call. The unique di
 
 The physical `calls` array retains Hopper's grouped targets, references and call-site addresses. Only these calls contribute to function degrees and rankings. Each call also has a `kind`, a `confidence` and an `evidence` object. Direct Hopper references are `reported`. Section ranges can identify a linker stub. A matching instruction can confirm a direct destination. A disagreement keeps the exported address, sets confidence to `unknown` and adds a warning.
 
-The separate `logical_calls` array follows a recognized immediate forwarding branch or uses an import binding such as `import:libA/_foo`. Its evidence records the intermediate address in `via`. An Objective-C selector match or an aligned register value in `__text` yields a `candidate` edge. Dispatch can still reach another destination, so the array also retains an unresolved edge with a null target. Candidate method entries remain in the evidence when a recognized adapter leads to a different body.
+The separate `logical_calls` array follows a recognized immediate forwarding branch or uses an import binding such as `import:libA/_foo`. Its evidence records the intermediate address in `via`. A `forward` edge keeps the forwarding thunk and branch bytes in its evidence.
+
+### Reading a dispatch site
+
+With `--binary`, the reader checks for indirect calls that have no exported reference. A site must be reachable from a verified function entry and lie inside an exported basic block. The optional `discovered_calls` array stores these extra sites separately. Their edges also appear in `logical_calls`. The original `calls` and function degrees stay unchanged. [DispatchUniversal](dispatch-universal.md#show-only-the-witness-candidates) illustrates the difference.
+
+Match `source` and `call_site` from `calls` or `discovered_calls` to the logical edges. A classified site carries `dispatch_kind` in both views. The logical view keeps one unresolved edge with `target: null` and `confidence: unknown` alongside any candidates. An empty candidate list leaves that edge alone. The dispatch report takes precedence over generic Hopper and register hints. Earlier reports without dispatch analysis still support Objective-C selector matches and aligned register values in `__text`.
+
+| Dispatch kind | Possible target |
+|---|---|
+| `swift_protocol` | Protocol witness implementation |
+| `swift_class` | Swift class method |
+| `swift_closure` | Closure body |
+| `c_callback` | C function pointer target |
+| `cpp_virtual` | C++ virtual method |
+| `objc` | Objective-C method matching a selector |
+| `indirect` | Indirect target without a more specific classification |
+
+Each candidate edge carries its `role`, `confidence: candidate` and the implementation address. Two types can use the same body, and the same address can serve different roles at different sites. Inspect `evidence.dispatch` for the shared instructions, limitations and any protocol, requirement index or slot offset. Inspect `evidence.candidate` for the specific type, optional adapter entry, witness table and supporting instructions when available. Objective-C edges preserve the selector, class and method entry when known. A candidate does not establish which target ran.
 
 Use `--binary` to check instructions, distinguish tail transfers from other branches and ask [Explain This Call](hopper_explain_call.md) about stubs and register calls. Both exports need a matching Mach-O identity. The selected slice must match the UUID, SHA-256, CPU, subtype, architecture and preferred base. The analyzer reads unslid addresses and reports results at the metadata document's base.
 
-Analysis checks the first 8,192 grouped calls, explains up to 128 stub or register calls and uses up to 64 matching methods per explanation. Warnings indicate when a limit is reached. Remaining calls keep the exported evidence. The tool considers sites in the graph and does not scan for omitted calls.
+Analysis checks the first 8,192 grouped calls, explains up to 128 stub or register calls and uses up to 64 entries per candidate list. Warnings indicate when a limit is reached. Remaining calls keep the exported evidence. Discovery checks up to 8,192 functions, 4 MiB of code and 128 additional call sites. Exported sites take priority in the shared explanation budget.
 
 ### Interestingness scoring
 

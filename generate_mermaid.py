@@ -13,9 +13,9 @@ from _hopper_utils import (
     sanitize_label,
     write_text,
 )
-from _semantic_graph import endpoint, view_edges
+from _semantic_graph import DISPATCH_ROLES, add_view_arguments, endpoint, select_edges
 
-VERSION = "1.9.0"
+VERSION = "1.10.0"
 MAX_VIEW_EDGES = 100
 
 
@@ -37,6 +37,25 @@ def render_hotspot_diagram(functions: list[dict], top_n: int = 15) -> str:
     return "\n".join(lines) + "\n"
 
 
+def edge_label(edge):
+    evidence = edge["evidence"]
+    dispatch = evidence.get("dispatch", {})
+    candidate = evidence.get("candidate", {})
+    parts = [edge["kind"], edge["confidence"], edge.get("call_site")]
+    if edge.get("dispatch_kind") != edge["kind"]:
+        parts.append(edge.get("dispatch_kind"))
+    parts.extend([edge.get("role"), dispatch.get("protocol"), candidate.get("type")])
+    if dispatch.get("requirement_index") is not None:
+        parts.append(f"requirement {dispatch['requirement_index']}")
+    if dispatch.get("slot_offset") is not None:
+        parts.append(f"slot {dispatch['slot_offset']:+}")
+    if candidate.get("entry") and candidate["entry"] != edge.get("target"):
+        parts.append("via " + candidate["entry"])
+    for key in ("source", "mnemonic", "bytes", "register", "class", "selector", "via"):
+        parts.append(evidence.get(key))
+    return sanitize_label(" · ".join(str(p) for p in parts if p)).replace("|", "｜")
+
+
 def render_callflow_diagram(
     functions: list[dict],
     top_n: int = 10,
@@ -44,17 +63,35 @@ def render_callflow_diagram(
     calls: list[dict] | None = None,
     logical_calls: list[dict] | None = None,
     view: str | None = None,
+    dispatch_kind: str | None = None,
+    confidence: str | None = None,
+    source: str | None = None,
 ) -> str:
-    # Prioritize dispatch sites in the logical view. A single important message
-    # send would otherwise disappear behind high-degree import stubs.
+    data = {"functions": functions}
+    if calls is not None:
+        data["calls"] = calls
+    if logical_calls is not None:
+        data["logical_calls"] = logical_calls
+    view, edges, filtered = select_edges(data, view, dispatch_kind, confidence, source)
+    callers = functions
+    if filtered:
+        by_address = {identifier(f, "address"): f for f in functions}
+        sources = dict.fromkeys(identifier(e, "source") for e in edges)
+        callers = [by_address.get(addr, {"address": addr}) for addr in sources]
+
+    # Prioritize dispatch sites, including sites with only an unknown alternative.
     dispatch = set()
-    if view == "logical" and logical_calls:
-        dispatch = {e.get("source") for e in logical_calls if e.get("kind") in ("objc", "indirect")}
+    if view == "logical":
+        dispatch = {
+            identifier(e, "source")
+            for e in edges
+            if e["kind"] != "forward" and e.get("dispatch_kind", e["kind"]) in DISPATCH_ROLES
+        }
     ranked = nlargest(
         top_n,
-        functions,
+        callers,
         key=lambda f: (
-            f.get("address") in dispatch,
+            identifier(f, "address") in dispatch,
             f.get("in_degree", 0) + f.get("out_degree", 0),
         ),
     )
@@ -67,15 +104,10 @@ def render_callflow_diagram(
             lines.append(f'    {selected[address]}["{sanitize_label(label_for(function))}"]')
 
     if view:
-        data = {"functions": functions}
-        if calls is not None:
-            data["calls"] = calls
-        if logical_calls is not None:
-            data["logical_calls"] = logical_calls
         labels = {identifier(f, "address"): label_for(f) for f in functions}
         sources = set(selected)
         count = 0
-        for index, edge in enumerate(view_edges(data, view)):
+        for index, edge in enumerate(edges):
             source = identifier(edge, "source")
             if source not in sources:
                 continue
@@ -89,13 +121,7 @@ def render_callflow_diagram(
                 lines.append(
                     f'    {selected[target]}["{sanitize_label(labels.get(target, target))}"]'
                 )
-            evidence = edge["evidence"]
-            proof = [
-                evidence.get(key)
-                for key in ("source", "mnemonic", "bytes", "register", "class", "selector", "via")
-            ]
-            parts = [edge["kind"], edge["confidence"], edge.get("call_site"), *proof]
-            label = sanitize_label(" · ".join(str(p) for p in parts if p)).replace("|", "｜")
+            label = edge_label(edge)
             arrow = "-.->" if edge["confidence"] == "candidate" else "-->"
             lines.append(f'    {selected[source]} {arrow}|"{label}"| {selected[target]}')
         return "\n".join(lines) + "\n"
@@ -116,7 +142,7 @@ def main() -> int:
     parser.add_argument("--subsystems", default="subsystems.mmd")
     parser.add_argument("--hotspots", default="hotspots.mmd")
     parser.add_argument("--callflow", default="callflow.mmd")
-    parser.add_argument("--view", choices=("physical", "logical"), help="Show labeled call sites")
+    add_view_arguments(parser)
     args = parser.parse_args()
 
     try:
@@ -127,6 +153,9 @@ def main() -> int:
             calls=data.get("calls"),
             logical_calls=data.get("logical_calls"),
             view=args.view,
+            dispatch_kind=args.dispatch_kind,
+            confidence=args.confidence,
+            source=args.source,
         )
         write_text(args.subsystems, render_subsystem_diagram(functions))
         write_text(args.hotspots, render_hotspot_diagram(functions))
