@@ -16,6 +16,10 @@ Command line:
   json_to_mermaid_architecture: Map the architecture
   generate_c4_architecture: Generate C4 diagrams
   export_graphml: Export GraphML
+Version 2.0 preview:
+  hopper_toolkit: Try the unified toolkit
+  hopper_explain_memory: Explain This Memory
+  hopper_review: Review saved investigations
 Developer guides:
   hopper_6_2_1_python_api: Hopper 6.2.1 Python API
   _hopper_utils: Shared Python helpers
