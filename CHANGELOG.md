@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.0 (unreleased)
+
+- [Explain This Value](docs/hopper_explain_value.md) follows register values through bounded paths and one direct caller boundary. It can also scan immediate instructions for printable ASCII.
+- [Explain This Call](docs/hopper_explain_call.md) adds argument evidence, possible Objective-C allocation paths, target registers for indirect calls and immediate additions or subtractions on return. The new `flow` field is additive. Proposals still contain only the original static call facts.
+- Both commands offer navigation to the supporting instructions. Use `python3 tools/install_hopper.py --check` to inspect installed copies and `--upgrade` to back up and update them.
+- Added a compiled [callback example](tests/fixtures/Callback.c) and tests for both slices of PreviewUniversal, conflicting paths, signed pointer origins and standalone menu operation.
+
 ## v1.7.0
 
 - Added the [PreviewUniversal walkthrough](docs/preview-universal.md), Scripts menu setup and a [universal Swift example](examples/README.md) with a checksum and rebuild instructions.

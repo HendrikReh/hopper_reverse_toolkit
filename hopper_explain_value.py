@@ -1,0 +1,1063 @@
+"""Explain an Apple silicon register value in Hopper or on the command line."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import struct
+import uuid
+from bisect import bisect_right
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Any, TextIO
+
+# Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
+VERSION = "1.8.0"
+SCHEMA_VERSION = 1
+MACH64 = b"\xcf\xfa\xed\xfe"
+FAT_FORMATS = {
+    b"\xca\xfe\xba\xbe": ">5I",
+    b"\xca\xfe\xba\xbf": ">IIQQII",
+    b"\xbe\xba\xfe\xca": "<5I",
+    b"\xbf\xba\xfe\xca": "<IIQQII",
+}
+
+
+def slice_ranges(file):
+    size = file.seek(0, 2)
+    file.seek(0)
+    magic = file.read(4)
+    if magic not in FAT_FORMATS:
+        if magic != MACH64:
+            raise ValueError("Expected a 64-bit little-endian Mach-O executable")
+        yield 0, size, None
+        return
+    fmt = FAT_FORMATS[magic]
+    count = int.from_bytes(file.read(4), "big" if fmt[0] == ">" else "little")
+    stride = struct.calcsize(fmt)
+    if not 1 <= count <= 128 or 8 + count * stride > size:
+        raise ValueError("Invalid universal binary table")
+    table = file.read(count * stride)
+    previous = 8 + count * stride
+    for cpu, subtype, start, length, *_ in sorted(
+        struct.iter_unpack(fmt, table), key=lambda r: r[2]
+    ):
+        if start < previous or length < 32 or start + length > size:
+            raise ValueError("Invalid or overlapping Mach-O slice")
+        previous = start + length
+        if cpu & 0x01000000:
+            yield start, length, (cpu, subtype)
+
+
+def mach_commands(header):
+    count, size = struct.unpack_from("<II", header, 16)
+    if size != len(header) - 32:
+        raise ValueError("Truncated load commands")
+    pos = 32
+    for _ in range(count):
+        if pos + 8 > len(header):
+            raise ValueError("Missing load command")
+        kind, length = struct.unpack_from("<II", header, pos)
+        if length < 8 or length % 8 or pos + length > len(header):
+            raise ValueError("Invalid load command size")
+        yield kind, header[pos : pos + length]
+        pos += length
+    if pos != len(header):
+        raise ValueError("Invalid load command count")
+
+
+def select_image(path, arch=None, segment=None):
+    """Match the mapped Mach header, never the host CPU or the first fat slice."""
+    matches = []
+    with Path(path).open("rb") as file:
+        for start, length, expected in slice_ranges(file):
+            file.seek(start)
+            prefix = file.read(32)
+            if len(prefix) != 32 or prefix[:4] != MACH64:
+                raise ValueError("Invalid Mach-O header")
+            cpu, subtype = struct.unpack_from("<II", prefix, 4)
+            if expected and (cpu, subtype) != expected:
+                raise ValueError("Slice disagrees with universal binary table")
+            name = {0x0100000C: "arm64", 0x01000007: "x86_64"}.get(cpu, hex(cpu))
+            if name == "arm64" and subtype & 0xFFFFFF == 2:
+                name = "arm64e"
+            if arch and name != arch:
+                continue
+            size = struct.unpack_from("<I", prefix, 20)[0]
+            if size > min(length - 32, 16 << 20):
+                raise ValueError("Invalid Mach-O load command range")
+            header = prefix + file.read(size)
+            if segment is not None:
+                base = segment.getStartingAddress()
+                if segment.readBytes(base, len(header)) != header:
+                    continue
+            preferred = identifier = None
+            for kind, cmd in mach_commands(header):
+                if kind == 0x1B:
+                    if identifier is not None or len(cmd) != 24:
+                        raise ValueError("Invalid or repeated LC_UUID")
+                    identifier = str(uuid.UUID(bytes=cmd[8:])).upper()
+                if kind == 0x19 and cmd[8:24].rstrip(b"\0") == b"__TEXT":
+                    if len(cmd) < 72 or preferred is not None:
+                        raise ValueError("Invalid or repeated __TEXT mapping")
+                    preferred, _, offset, span = struct.unpack_from("<4Q", cmd, 24)
+                    if offset or span > length or span < len(header):
+                        raise ValueError("Invalid __TEXT mapping")
+            if preferred is None or not identifier or not uuid.UUID(identifier).int:
+                raise ValueError("A __TEXT mapping and build UUID are required")
+            matches.append((start, length, cpu, subtype, name, preferred, identifier, header))
+        if len(matches) != 1:
+            raise ValueError(
+                "Expected one matching Mach-O slice. Check the document or select --arch"
+            )
+        start, length, cpu, subtype, name, preferred, identifier, header = matches[0]
+        file.seek(start)
+        digest = hashlib.sha256()
+        remaining = length
+        while remaining:
+            block = file.read(min(remaining, 1 << 20))
+            if not block:
+                raise ValueError("Truncated Mach-O slice")
+            digest.update(block)
+            remaining -= len(block)
+    manifest = {
+        "format": "Mach-O",
+        "architecture": name,
+        "cpu_type": cpu,
+        "cpu_subtype": subtype,
+        "uuid": identifier,
+        "sha256": digest.hexdigest(),
+        "slice_offset": start,
+        "slice_size": length,
+        "preferred_base": hex(preferred),
+        "image_base": hex(preferred if segment is None else segment.getStartingAddress()),
+    }
+    return manifest, header
+
+
+def document_image(document):
+    text = [s for s in document.getSegmentsList() if s.getName() in ("__TEXT", "TEXT")]
+    if len(text) != 1:
+        raise ValueError("Cannot identify a unique __TEXT segment")
+    return select_image(document.getExecutableFilePath(), segment=text[0])
+
+
+# End shared image identity.
+
+
+# Shared JSON output (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
+@contextmanager
+def atomic_output(path: str | Path) -> Iterator[TextIO]:
+    """Publish a complete file without following a pre-existing output symlink."""
+    path = Path(path)
+    temp = None
+    try:
+        with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            yield stream
+        temp.replace(path)
+    except BaseException:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+        raise
+
+
+def write_json(path: str | Path, payload: Any) -> None:
+    with atomic_output(path) as stream:
+        stream.write(json.dumps(payload, indent=2, allow_nan=False))
+        stream.write("\n")
+
+
+# End shared JSON output.
+
+
+try:
+    HAS_HOPPER = Document is not None
+except NameError:
+    Document = None
+    HAS_HOPPER = False
+
+STUB_SECTIONS = {"__stubs", "__auth_stubs", "__objc_stubs"}
+
+
+# Shared ARM64 analysis (edit in hopper_explain_call.py, then run tools/sync_hopper.py).
+class Text:
+    """Read file-backed __TEXT sections using unslid virtual addresses."""
+
+    def __init__(self, file, image, header):
+        self.file = file
+        self.image = image
+        self.slide = int(image["image_base"], 16) - int(image["preferred_base"], 16)
+        self.sections = []
+        for kind, cmd in mach_commands(header):
+            if kind != 0x19 or cmd[8:24].rstrip(b"\0") != b"__TEXT":
+                continue
+            segment_start, _, _, segment_size = struct.unpack_from("<4Q", cmd, 24)
+            count = struct.unpack_from("<I", cmd, 64)[0]
+            if 72 + 80 * count != len(cmd):
+                raise ValueError("Malformed __TEXT section table")
+            for pos in range(72, len(cmd), 80):
+                name, addr, size, offset = struct.unpack_from("<16s16xQQI", cmd, pos)
+                if not size:
+                    continue
+                if addr != segment_start + offset or offset + size > segment_size:
+                    raise ValueError("Section exceeds the __TEXT mapping")
+                self.sections.append((addr, addr + size, offset, name.rstrip(b"\0").decode()))
+
+    def location(self, address):
+        for start, end, offset, name in self.sections:
+            if start <= address < end:
+                return (
+                    name,
+                    self.image["slice_offset"] + offset + address - start,
+                    end - address,
+                )
+        return None, None, 0
+
+    def read(self, address, size):
+        _, offset, available = self.location(address)
+        if available < size:
+            raise ValueError(f"Outside the mapped section at {address:#x}")
+        self.file.seek(offset)
+        data = self.file.read(size)
+        if len(data) != size:
+            raise ValueError("Truncated section")
+        return data
+
+    def display(self, address):
+        return hex(address + self.slide)
+
+
+def signed(value, bits):
+    return value - (1 << bits) if value & (1 << (bits - 1)) else value
+
+
+def branch_target(site, word):
+    return site + 4 * signed(word & 0x03FFFFFF, 26)
+
+
+def indirect_call(word):
+    # Register calls have no statically encoded destination.
+    fixed = word & 0xFFFFFC1F
+    if fixed in (0xD63F0000, 0xD63F081F, 0xD63F0C1F):
+        return {0xD63F0000: "blr", 0xD63F081F: "blraaz", 0xD63F0C1F: "blrabz"}[fixed]
+    return {0xD73F0800: "blraa", 0xD73F0C00: "blrab"}.get(word & 0xFFFFFC00)
+
+
+# Bound path enumeration as well as instruction count. Exhaustion is a result,
+# never a reason to drop the remaining predecessors and call a value known.
+MAX_PATHS = 16
+MAX_STEPS = 256
+MAX_FUNCTION_BYTES = 16384
+MAX_CALLER_SCAN = 4 << 20
+
+
+class TraceLimit(ValueError):
+    """No complete set of supported paths is available for this selection."""
+
+
+def function_starts(text, header):
+    """LC_FUNCTION_STARTS encodes positive ULEB128 deltas from __TEXT."""
+    tables = [c for kind, c in mach_commands(header) if kind == 0x26]
+    if len(tables) != 1 or len(tables[0]) != 16:
+        raise TraceLimit("Missing or ambiguous function starts")
+    offset, size = struct.unpack_from("<II", tables[0], 8)
+    if size > 1 << 20 or offset < len(header) or offset + size > text.image["slice_size"]:
+        raise TraceLimit("Invalid or oversized function starts")
+    text.file.seek(text.image["slice_offset"] + offset)
+    data = text.file.read(size)
+    start = int(text.image["preferred_base"], 16)
+    starts = []
+    delta = shift = 0
+    for i, b in enumerate(data):
+        delta |= (b & 127) << shift
+        if b & 128:
+            shift += 7
+            if shift > 63:
+                break
+        elif not delta:
+            if shift or any(data[i + 1 :]) or len(data) != size:
+                break
+            return starts
+        else:
+            start += delta
+            if start % 4 or start >= 1 << 64 or len(starts) >= 131072:
+                break
+            starts.append(start)
+            delta = shift = 0
+    raise TraceLimit("Malformed function starts")
+
+
+def branch_edges(pc, w):
+    """Static successors. Do not follow a jump as a linear fallthrough."""
+    if w & 0xFC000000 == 0x14000000:
+        return (branch_target(pc, w),)
+    if w & 0x7E000000 == 0x36000000:
+        return pc + 4, pc + 4 * signed(w >> 5 & 0x3FFF, 14)
+    if w & 0x7E000000 == 0x34000000 or w & 0xFF000000 == 0x54000000:
+        return pc + 4, pc + 4 * signed(w >> 5 & 0x7FFFF, 19)
+    if (w & 0xFE000000 == 0xD6000000 and not indirect_call(w)) or w & 0xFF000000 == 0xD4000000:
+        return ()
+    return (pc + 4,)
+
+
+def unknown(reason, evidence=()):
+    return {"status": "unknown", "reason": reason, "evidence": list(evidence)}
+
+
+def numeric(value, bits, evidence, status="confirmed"):
+    return {"value": value & ((1 << bits) - 1), "status": status, "evidence": evidence}
+
+
+def printable(value):
+    if "value" in value and value.get("kind") != "address":
+        data = value["value"].to_bytes(8, "little").rstrip(b"\0")
+        if len(data) >= 4 and all(32 <= b < 127 for b in data):
+            return data.decode("ascii")
+    return None
+
+
+def combined(values):
+    different = []
+    for value in values:
+        item = value.copy()
+        candidate = printable(item)
+        if candidate:
+            item["text_candidate"] = candidate
+        if item not in different:
+            different.append(item)
+    if len(different) == 1:
+        return different[0]
+    if any(v["status"] == "unknown" for v in different):
+        result = unknown("At least one incoming path is unresolved")
+    elif all("value" in v and v["value"] == different[0].get("value") for v in different):
+        result = {**different[0], "status": "inferred"}
+        result.pop("caller", None)
+    elif all(v["status"] == "candidate" for v in different):
+        result = {"status": "candidate", "evidence": []}
+    else:
+        result = {"status": "conflicting", "evidence": []}
+    return {**result, "alternatives": different}
+
+
+class Flow:
+    """Trace paths to a selected instruction. All internal PCs are unslid."""
+
+    def __init__(self, text, header, document=None, bindings=None):
+        self.text = text
+        self.starts = function_starts(text, header)
+        self.document = document
+        self.bindings = bindings
+        self.functions = {}
+        self.budget = 4096
+        self.caller_limit = None
+
+    def checked(self, pc, size):
+        data = self.text.read(pc, size)
+        if self.document is not None:
+            addr = pc + self.text.slide
+            seg = self.document.getSegmentAtAddress(addr)
+            if not seg or seg.readBytes(addr, size) != data:
+                raise ValueError(f"Trace at {addr:#x} differs from the original image")
+        return data
+
+    def entry(self, pc):
+        i = bisect_right(self.starts, pc)
+        if not i or self.text.location(self.starts[i - 1])[0] != "__text":
+            raise TraceLimit("No function boundary for this instruction")
+        return self.starts[i - 1]
+
+    def words(self, entry):
+        if entry not in self.functions:
+            end = entry + self.text.location(entry)[2]
+            i = bisect_right(self.starts, entry)
+            if i < len(self.starts):
+                end = min(end, self.starts[i])
+            size = end - entry
+            if not size or size > MAX_FUNCTION_BYTES or size % 4:
+                raise TraceLimit("Unaligned or oversized function")
+            data = self.checked(entry, size)
+            self.functions[entry] = {
+                entry + offset: struct.unpack_from("<I", data, offset)[0]
+                for offset in range(0, size, 4)
+            }
+        return self.functions[entry]
+
+    def paths(self, site):
+        entry = self.entry(site)
+        words = self.words(entry)
+        incoming = {}
+        for pc, w in words.items():
+            for dest in branch_edges(pc, w):
+                if dest in words:
+                    incoming.setdefault(dest, []).append(pc)
+        pending = [(site, ())]
+        paths = []
+        while pending:
+            pc, suffix = pending.pop()
+            self.budget -= 1
+            if self.budget < 0 or len(suffix) > MAX_STEPS or len(paths) + len(pending) >= MAX_PATHS:
+                raise TraceLimit("Path or instruction limit reached")
+            if pc in suffix[1:]:
+                raise TraceLimit("Loop on an incoming path")
+            if pc == entry:
+                paths.append([(x, words[x]) for x in suffix])
+            pending.extend((p, (p,) + suffix) for p in incoming.get(pc, ()))
+        if not paths:
+            raise TraceLimit("No supported path from the function entry")
+        return paths
+
+    def callers(self, entry, selected):
+        if selected is not None:
+            if selected % 4 or self.text.location(selected)[0] != "__text":
+                raise ValueError("Select a direct caller in __text")
+            w = int.from_bytes(self.checked(selected, 4), "little")
+            if w >> 26 != 0x25 or branch_target(selected, w) != entry:
+                raise ValueError("Selected caller does not call this function")
+            return [selected]
+        section = next((s for s in self.text.sections if s[0] <= entry < s[1]), None)
+        start, end = section[:2]
+        if end - start > MAX_CALLER_SCAN:
+            self.caller_limit = "Caller scan exceeds 4 MiB. Select a direct caller with --caller"
+            return []
+        data = self.text.read(start, (end - start) & ~3)
+        callers = []
+        for i, (w,) in enumerate(struct.iter_unpack("<I", data)):
+            if w >> 26 == 0x25 and branch_target(start + i * 4, w) == entry:
+                callers.append(start + i * 4)
+                if len(callers) > 8:
+                    self.caller_limit = "More than eight callers. Select one with --caller"
+                    return []
+        return callers
+
+    def step(self, pc, w, instruction):
+        return {
+            "address": self.text.display(pc),
+            "bytes": w.to_bytes(4, "little").hex(),
+            "instruction": instruction,
+        }
+
+    def trace(self, site, registers, caller=None, after=False):
+        entry = self.entry(site)
+        paths = self.paths(site)
+        caller_sites = self.callers(entry, caller)
+        states = []
+        for source in caller_sites or [None]:
+            for prefix in self.paths(source) if source is not None else [[]]:
+                for suffix in paths:
+                    if len(states) >= MAX_PATHS:
+                        raise TraceLimit("Too many caller paths")
+                    machine = Registers(self)
+                    if source is not None:
+                        machine.run(prefix, source)
+                        w = self.words(self.entry(source))[source]
+                        call = self.step(source, w, "bl " + self.text.display(entry))
+                        machine.enter(call)
+                    if not machine.feasible:
+                        continue
+                    machine.run(suffix, site)
+                    if not machine.feasible:
+                        continue
+                    if after:
+                        machine.execute(site, self.words(entry)[site], site + 4)
+                    states.append(machine)
+        if not states:
+            raise TraceLimit("No feasible path to this instruction")
+        results = {reg: combined([m.result(reg) for m in states]) for reg in registers}
+        origins = []
+        for machine in states:
+            obj = machine.read(0)
+            if obj.get("kind") == "object" and obj not in origins:
+                origins.append(obj)
+        return {
+            "entry": self.text.display(entry),
+            "callers": [self.text.display(c) for c in caller_sites],
+            "scope": "direct callers" if caller_sites else "current function",
+            "inputs": results,
+            "receiver_origins": origins,
+        }
+
+
+class Registers:
+    """One path. Keep a short proof with each definition, never merge registers across paths."""
+
+    def __init__(self, flow):
+        self.flow = flow
+        self.regs = {}
+        self.stack = {}
+        self.condition = None
+        self.zero = None
+        self.caller = None
+        self.feasible = True
+        self.decisions = {}
+        self.missing = flow.caller_limit or "Unknown at function entry"
+
+    def read(self, reg, bits=64):
+        if reg == 31:
+            return numeric(0, bits, [])
+        value = self.regs.get(reg)
+        if value is None:
+            return unknown(self.missing)
+        if bits == 64:
+            return value
+        if "value" in value:
+            return numeric(value["value"], 32, value["evidence"], value["status"])
+        return unknown("Unresolved 32-bit value", value["evidence"])
+
+    def result(self, register):
+        value = self.read(int(register[1:]), 64 if register[0] == "x" else 32)
+        output = {**value, "caller": self.caller}
+        if self.decisions:
+            proof = self.decisions.copy()
+            proof.update({step["address"]: step for step in value["evidence"]})
+            output["evidence"] = list(proof.values())
+            if value["status"] == "confirmed":
+                output["status"] = "inferred"
+        return output
+
+    def enter(self, call):
+        self.regs = {
+            r: {**v, "evidence": v["evidence"] + [call]} for r, v in self.regs.items() if r < 8
+        }
+        self.stack.clear()
+        self.caller = call["address"]
+        self.zero = None
+        self.missing = "No known argument in this caller"
+
+    def run(self, path, site):
+        for i, (pc, w) in enumerate(path):
+            self.execute(pc, w, path[i + 1][0] if i + 1 < len(path) else site)
+
+    def call(self, pc, w):
+        target = branch_target(pc, w) if w >> 26 == 0x25 else None
+        name = "bl " + self.flow.text.display(target) if target is not None else indirect_call(w)
+        step = self.flow.step(pc, w, name)
+        first = self.read(0)
+        result = unknown("Return value of " + name, [step])
+        label = printable(first)
+        if label:
+            result.update(input_text=label, evidence=first["evidence"] + [step])
+        if target is not None and self.flow.bindings:
+            origin = self.flow.bindings.returned(self.flow, target, first, self.condition, step)
+            if origin:
+                result = origin
+        self.regs = {r: v for r, v in self.regs.items() if 19 <= r <= 29}
+        self.regs[0] = result
+        self.stack.clear()
+        self.zero = None
+        self.missing = "Caller-saved register clobbered by " + name
+
+    def execute(self, pc, w, next_pc):
+        bits = 64 if w >> 31 else 32
+        dst, src = w & 31, w >> 5 & 31
+        prefix = "x" if bits == 64 else "w"
+
+        def step(name):
+            return self.flow.step(pc, w, name)
+
+        def put(value, op):
+            if dst != 31:
+                self.regs[dst] = {**value, "evidence": value["evidence"] + [step(op)]}
+
+        def write(n, op, source=None):
+            if source is not None and "value" not in source:
+                put(
+                    unknown(
+                        source.get("reason", "Unknown operand"),
+                        source["evidence"],
+                    ),
+                    op,
+                )
+                return
+            value = numeric(
+                n,
+                bits,
+                source["evidence"] if source else [],
+                "inferred" if source else "confirmed",
+            )
+            if source and source.get("kind") == "address":
+                value["kind"] = "address"
+            put(value, op)
+
+        if w >> 26 == 0x25 or indirect_call(w):
+            self.call(pc, w)
+        elif w & 0x7E000000 in (0x34000000, 0x36000000) or w & 0xFF000000 == 0x54000000:
+            test = w & 0x7E000000 == 0x36000000
+            op = ("tb" if test else "cb") + ("nz" if w >> 24 & 1 else "z")
+            if w & 0xFF000000 == 0x54000000:
+                op = "b.cond"
+            condition = step(op)
+            condition.update(
+                taken=next_pc != pc + 4,
+                target=self.flow.text.display(branch_edges(pc, w)[1]),
+            )
+            tested = None
+            if op != "b.cond":
+                condition["register"] = prefix + str(dst)
+                tested = self.read(dst)
+                condition["evidence"] = tested["evidence"]
+                if "input_text" in tested:
+                    condition["input_text"] = tested["input_text"]
+                if test:
+                    condition["bit"] = (w >> 19 & 31) + (32 if w >> 31 else 0)
+            expected = None
+            if op == "b.cond" and w & 15 in (0, 1) and self.zero is not None:
+                expected = self.zero[0] != bool(w & 1)
+                condition["evidence"] = self.zero[1]
+            elif tested is not None and "value" in tested:
+                n = tested["value"] & ((1 << bits) - 1)
+                zero = (n & (1 << condition["bit"]) if test else n) == 0
+                expected = zero != bool(w >> 24 & 1)
+            if (
+                expected is not None
+                and branch_edges(pc, w)[1] != pc + 4
+                and expected != condition["taken"]
+            ):
+                self.feasible = False
+            if expected is not None and self.feasible:
+                for record in condition.get("evidence", []):
+                    self.decisions[record["address"]] = record
+                self.decisions[condition["address"]] = step(op)
+            self.condition = condition
+        elif w >> 26 == 0x5 or w == 0xD503201F:  # b / nop
+            return
+        elif w in (0xD503233F, 0xD503237F, 0xD50323BF, 0xD50323FF):
+            self.regs.pop(30, None)  # pac/aut i[ab]sp
+        elif w & 0xFFFFFFE0 in (0xDAC123E0, 0xDAC127E0):
+            old = self.read(dst)
+            op = "pacizb" if w & 0x400 else "paciza"
+            if old.get("kind") == "address":
+                put(
+                    {
+                        "unsigned_origin": hex(old["value"]),
+                        "status": "candidate",
+                        "evidence": old["evidence"],
+                    },
+                    f"{op} x{dst}",
+                )
+            else:
+                put(unknown("Unknown input to pointer signing", old["evidence"]), op)
+        elif w & 0x7F800000 in (0x12800000, 0x52800000, 0x72800000) and (
+            bits == 64 or not w & 0x400000
+        ):
+            shift = (w >> 21 & 3) * 16
+            imm = (w >> 5 & 65535) << shift
+            mode = w >> 29 & 3
+            if mode == 3:
+                old = self.read(dst, bits)
+                write(
+                    (old.get("value", 0) & ~(65535 << shift)) | imm,
+                    f"movk {prefix}{dst}, #{imm >> shift:#x}, lsl #{shift}",
+                    old,
+                )
+            else:
+                write(
+                    imm if mode else ~imm,
+                    f"mov{'z' if mode else 'n'} {prefix}{dst}, #{imm:#x}",
+                )
+        elif w & 0x7FE0FFE0 == 0x2A0003E0:  # ORR Rd, ZR, Rm
+            other = w >> 16 & 31
+            put(self.read(other, bits), f"mov {prefix}{dst}, {prefix}{other}")
+        elif w & 0x1F000000 == 0x10000000:
+            imm = signed((w >> 5 & 0x7FFFF) * 4 + (w >> 29 & 3), 21)
+            address = (pc & ~4095) + 4096 * imm if w >> 31 else pc + imm
+            shown = self.flow.text.display(address)
+            put(
+                {**numeric(int(shown, 16), 64, []), "kind": "address"},
+                f"{'adrp' if w >> 31 else 'adr'} x{dst}, {shown}",
+            )
+        elif w & 0x7FE0FC00 in (0x6A000000, 0x6B000000) and dst == 31:
+            a, b = self.read(src, bits), self.read(w >> 16 & 31, bits)
+            self.zero = None
+            if "value" in a and "value" in b:
+                compare = bool(w & 0x01000000)
+                zero = (a["value"] == b["value"]) if compare else (a["value"] & b["value"] == 0)
+                self.zero = (
+                    zero,
+                    a["evidence"] + b["evidence"] + [step("cmp" if compare else "tst")],
+                )
+        elif w & 0x7FE00C00 == 0x1A800000:
+            cond = w >> 12 & 15
+            if cond not in (0, 1) or self.zero is None:
+                put(unknown("Unresolved selection condition"), "csel")
+            else:
+                selected = self.read(src if self.zero[0] != bool(cond) else w >> 16 & 31, bits)
+                # Repeated selects can share definitions. Keep each instruction once.
+                proof = {e["address"]: e for e in selected["evidence"] + self.zero[1]}
+                put(
+                    {**selected, "evidence": list(proof.values())},
+                    "csel " + ("ne" if cond else "eq"),
+                )
+        elif w & 0x1F800000 == 0x11000000:
+            old = self.read(src, bits) if src != 31 else unknown("Stack address")
+            imm = (w >> 10 & 4095) << (12 if w >> 22 & 1 else 0)
+            sub = w >> 30 & 1
+            if w >> 29 & 1:
+                self.zero = None
+                if "value" in old:
+                    diff = old["value"] + (-imm if sub else imm)
+                    self.zero = (
+                        (diff & ((1 << bits) - 1)) == 0,
+                        old["evidence"] + [step("subs" if sub else "adds")],
+                    )
+            if dst == 31:
+                if not w >> 29 & 1:
+                    self.stack.clear()
+                return
+            write(
+                old.get("value", 0) + (-imm if sub else imm),
+                f"{'sub' if sub else 'add'} {prefix}{dst}, {prefix + str(src) if src != 31 else 'sp'}, #{imm}",
+                old,
+            )
+        elif w & 0x7F800000 in (0x53000000, 0x13000000) and (w >> 22 & 1) == bits // 64:
+            r, s = w >> 16 & 63, w >> 10 & 63
+            old = self.read(src, bits)
+            v = old.get("value", 0)
+            if s == bits - 1 and r < bits:
+                op = "lsr" if w >> 30 & 1 else "asr"
+                n = (v if op == "lsr" else signed(v, bits)) >> r
+            elif w >> 30 & 1 and r == s + 1 and r < bits:
+                op = "lsl"
+                r = bits - r
+                n = v << r
+            else:
+                put(unknown("Unsupported bitfield"), "bitfield")
+                return
+            write(n, f"{op} {prefix}{dst}, {prefix}{src}, #{r}", old)
+        elif w & 0x3B000000 == 0x39000000 and not w & 0x04000000 and (w >> 22 & 3) < 2:
+            size = 1 << (w >> 30)
+            self.memory(pc, w, src, dst, (w >> 10 & 4095) * size, size)
+        elif w & 0x3A000000 == 0x28000000 and not w & 0x04000000 and w >> 30 in (0, 2):
+            size = 8 if w >> 31 else 4
+            offset = signed(w >> 15 & 127, 7) * size
+            mode = w >> 23 & 3
+            if mode in (1, 3):  # post/pre-index changes the base
+                self.stack.clear()
+                self.regs.pop(src, None)
+            for i, reg in enumerate((dst, w >> 10 & 31)):
+                self.memory(pc, w, src, reg, offset + i * size, size)
+            if mode in (1, 3):
+                self.stack.clear()
+        elif w & 0x3F000000 == 0x3D000000:  # unsigned SIMD load/store
+            if not (w >> 22 & 1):
+                self.stack.clear()
+        else:
+            self.regs.clear()
+            self.stack.clear()
+            self.condition = None
+            self.zero = None
+            self.missing = f"Unsupported instruction at {self.flow.text.display(pc)}"
+
+    def memory(self, pc, w, base, reg, offset, size):
+        load = w >> 22 & 1
+        event = self.flow.step(
+            pc, w, ("load" if load else "store") + f" {size} bytes at offset {offset}"
+        )
+        if load:
+            value = self.stack.get((offset, size)) if base == 31 else None
+            if reg != 31:
+                if value is None:
+                    self.regs[reg] = unknown("Unresolved memory load", [event])
+                else:
+                    self.regs[reg] = {**value, "evidence": value["evidence"] + [event]}
+        elif base != 31:
+            self.stack.clear()  # possible alias
+        else:
+            self.stack = {
+                (p, n): v
+                for (p, n), v in self.stack.items()
+                if p + n <= offset or p >= offset + size
+            }
+            if size in (4, 8):
+                value = self.read(reg, size * 8)
+                self.stack[offset, size] = {
+                    **value,
+                    "evidence": value["evidence"] + [event],
+                }
+
+
+def value_label(value):
+    if "value" in value:
+        n = value["value"]
+        label = str(n) if n < 256 else hex(n)
+        if value.get("text_candidate"):
+            label += f" (possible text {value['text_candidate']!r})"
+    elif "unsigned_origin" in value:
+        label = "Address before pointer signing " + value["unsigned_origin"]
+    elif "class" in value:
+        label = value["class"]
+    else:
+        label = value.get("reason", "different incoming values")
+    return f"{label} [{value['status']}]"
+
+
+def evidence_steps(value):
+    seen = set()
+    for path in value.get("alternatives", [value]):
+        for step in path["evidence"]:
+            if step["address"] not in seen:
+                seen.add(step["address"])
+                yield step
+
+
+def show_steps(steps):
+    return [f"{i}. {item['address']}  {item['instruction']}" for i, item in enumerate(steps, 1)]
+
+
+def go_to_step(document, steps):
+    selected = Document.ask("Evidence number from the report in the log")
+    if selected:
+        index = int(selected) - 1
+        if not 0 <= index < len(steps):
+            raise ValueError("Choose an evidence number from the report")
+        document.setCurrentAddress(int(steps[index]["address"], 16))
+
+
+def check_outputs(binary, *paths):
+    resolved = [Path(p).resolve() for p in (binary, *paths) if p]
+    if len(set(resolved)) != len(resolved):
+        raise ValueError("Use separate paths for the input, report and annotation proposal")
+
+
+# End shared ARM64 analysis.
+
+
+def constructed_strings(path, arch=None, document=None):
+    """Report contiguous MOVZ/MOVN + MOVK sequences as possible text."""
+    if document is None:
+        image, header = select_image(path, arch)
+    else:
+        path = document.getExecutableFilePath()
+        image, header = document_image(document)
+    if image["architecture"] not in ("arm64", "arm64e"):
+        raise ValueError("Select an arm64 or arm64e image")
+    strings = []
+    with Path(path).open("rb") as file:
+        text = Text(file, image, header)
+        flow = Flow(text, header, document)
+        sections = [(a, b) for a, b, _, s in text.sections if s == "__text"]
+        if len(sections) != 1:
+            raise ValueError("Expected one __text section")
+        start, end = sections[0]
+        if (end - start) % 4 or end - start > MAX_CALLER_SCAN:
+            raise ValueError("String scan requires aligned __text up to 4 MiB")
+        data = flow.checked(start, end - start)
+        boundaries = set(flow.starts)
+        for offset, (word,) in enumerate(struct.iter_unpack("<I", data)):
+            if word & 0x7F800000 not in (0x52800000, 0x12800000) or word & 31 == 31:
+                continue
+            pc = start + offset * 4
+            if not flow.starts or pc < flow.starts[0]:
+                continue
+            reg = word & 31
+            # At most four 16-bit lanes. Ignore longer or mixed-width sequences.
+            chain = [word]
+            while len(chain) <= 4:
+                following = pc + 4 * len(chain)
+                if following >= end or following in boundaries:
+                    break
+                next_word = struct.unpack_from("<I", data, following - start)[0]
+                if next_word & 0x7F80001F != (0x72800000 | reg):
+                    break
+                chain.append(next_word)
+            if len(chain) < 2 or len(chain) > 4 or any(w >> 31 != word >> 31 for w in chain):
+                continue
+            machine = Registers(flow)
+            for i, w in enumerate(chain):
+                machine.execute(pc + 4 * i, w, pc + 4 * i + 4)
+            value = machine.read(reg)
+            label = printable(value)
+            if label:
+                strings.append(
+                    {
+                        **value,
+                        "status": "candidate",
+                        "address": text.display(pc),
+                        "register": ("x" if word >> 31 else "w") + str(reg),
+                        "text_candidate": label,
+                    }
+                )
+                if len(strings) > 1024:
+                    raise ValueError("More than 1024 candidates. Select a smaller image.")
+    return {
+        "tool": "hopper_explain_value.py",
+        "version": VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "image": image,
+        "strings": strings,
+        "analysis_state": "offline"
+        if document is None
+        else "incomplete"
+        if document.backgroundProcessActive()
+        else "ready",
+    }
+
+
+def explain_value(path, address, register, arch=None, document=None, caller=None, after=False):
+    """Report one general-purpose register immediately before or after a selected instruction."""
+    register = register.lower().strip()
+    if not re.fullmatch(r"[xw](?:[0-9]|[12][0-9]|30)", register):
+        raise ValueError("Choose a register x0–x30 or w0–w30")
+    if document is None:
+        image, header = select_image(path, arch)
+    else:
+        path = document.getExecutableFilePath()
+        image, header = document_image(document)
+    if image["architecture"] not in ("arm64", "arm64e"):
+        raise ValueError("Select an arm64 or arm64e image")
+    with Path(path).open("rb") as file:
+        text = Text(file, image, header)
+        pc = address - text.slide
+        if pc % 4 or text.location(pc)[0] != "__text":
+            raise ValueError("Select an aligned instruction in __text")
+        raw = text.read(pc, 4)
+        if document is not None:
+            segment = document.getSegmentAtAddress(address)
+            if not segment or segment.readBytes(address, 4) != raw:
+                raise ValueError("Selected instruction differs from the original image")
+        report = {
+            "tool": "hopper_explain_value.py",
+            "version": VERSION,
+            "schema_version": SCHEMA_VERSION,
+            "image": image,
+            "site": hex(address),
+            "register": register,
+            "bytes": raw.hex(),
+            "position": "after" if after else "before",
+            "analysis_state": "offline"
+            if document is None
+            else "incomplete"
+            if document.backgroundProcessActive()
+            else "ready",
+        }
+        try:
+            flow = Flow(text, header, document)
+            details = flow.trace(
+                pc, [register], None if caller is None else caller - text.slide, after
+            )
+            report["result"] = details.pop("inputs")[register]
+            details.pop("receiver_origins")
+            report.update(details)
+        except TraceLimit as error:
+            report["result"] = unknown(str(error))
+        return report
+
+
+def describe_value(report):
+    if "strings" in report:
+        lines = ["Possible ASCII strings in immediate instructions"]
+        if report["analysis_state"] == "incomplete":
+            lines.append("Hopper is still analyzing. Repeat after analysis finishes.")
+        for i, item in enumerate(report["strings"], 1):
+            lines.append(f"{i}. {item['address']}  {item['register']}  {item['text_candidate']!r}")
+        if not report["strings"]:
+            lines.append("No matching constructions found")
+        return "\n".join(lines)
+    result = report["result"]
+    lines = [
+        f"{report['image']['architecture']}  {report['register']} {report['position']} {report['site']}",
+        value_label(result),
+    ]
+    if report.get("callers"):
+        lines.append("Direct callers  " + ", ".join(report["callers"]))
+    if report["analysis_state"] == "incomplete":
+        lines.append("Hopper is still analyzing. Repeat after analysis finishes.")
+    for value in result.get("alternatives", []):
+        label = value.get("caller") or "Path"
+        lines.append(f"  {label}  {value_label(value)}")
+    return "\n".join(lines + show_steps(evidence_steps(result)))
+
+
+def run_in_hopper():
+    document = Document.getCurrentDocument()
+    if document is None:
+        raise ValueError("Open a Mach-O document first")
+    address = document.getCurrentAddress()
+    path = Path(document.getExecutableFilePath())
+    query = Document.ask(
+        "Enter x0 for its incoming value, x2 after for its result, or strings to scan the image"
+    )
+    if not query or not query.strip():
+        return
+    register, _, when = query.lower().strip().partition(" ")
+    if when.strip() not in ("", "before", "after"):
+        raise ValueError("Enter a register followed by before or after")
+    if register == "strings" and not when:
+        report = constructed_strings(path, document=document)
+        steps = report["strings"]
+    else:
+        report = explain_value(
+            path, address, register, document=document, after=when.strip() == "after"
+        )
+        steps = list(evidence_steps(report["result"]))
+    message = describe_value(report)
+    buttons = ["Close", "Save report…"]
+    if steps:
+        buttons.append("Go to evidence…")
+    document.log(message)
+    choice = Document.message(message[:1800], buttons)
+    if choice == 1:
+        output = Document.askFile("Save JSON", str(path.parent), True)
+        if output:
+            check_outputs(path, document.getDatabaseFilePath(), output)
+            write_json(output, report)
+    elif choice == 2 and steps:
+        go_to_step(document, steps)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument(
+        "address", nargs="?", type=lambda s: int(s, 0), help="Unslid virtual address"
+    )
+    parser.add_argument(
+        "--strings",
+        action="store_true",
+        help="Scan immediate instructions for possible text",
+    )
+    parser.add_argument("register", nargs="?", help="x0–x30 or w0–w30")
+    parser.add_argument("--arch", choices=("arm64", "arm64e"))
+    parser.add_argument(
+        "--caller",
+        type=lambda s: int(s, 0),
+        help="Direct BL into the selected function",
+    )
+    parser.add_argument("--after", action="store_true", help="Include the selected instruction")
+    parser.add_argument("--out-json", type=Path)
+    args = parser.parse_args()
+    try:
+        check_outputs(args.binary, args.out_json)
+        if args.strings:
+            if args.address is not None or args.register or args.caller is not None or args.after:
+                parser.error("--strings takes only a binary, architecture and optional output")
+            report = constructed_strings(args.binary, args.arch)
+        else:
+            if args.address is None or not args.register:
+                parser.error("Choose an address and register, or --strings")
+            report = explain_value(
+                args.binary,
+                args.address,
+                args.register,
+                args.arch,
+                caller=args.caller,
+                after=args.after,
+            )
+        if args.out_json:
+            write_json(args.out_json, report)
+        print(describe_value(report))
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+
+
+if HAS_HOPPER:
+    try:
+        run_in_hopper()
+    except (ValueError, OSError, TypeError, RuntimeError) as error:
+        Document.message(str(error), ["Close"])
+elif __name__ == "__main__":
+    main()

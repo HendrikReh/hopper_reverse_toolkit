@@ -6,9 +6,26 @@ Select a call instruction in a local arm64 or arm64e Mach-O document. Run **Scri
 
 A report for the [Swift fixture](../tests/fixtures/Preview.swift) shows a direct call to a linker stub, an import of `_objc_msgSend`, the selector `renderPage:` and two matching methods. A selector match is a candidate. The report leaves the actual receiver unknown. A second address beside a method indicates a recognized tail branch. The caller name can remain anonymous in a stripped build.
 
+- **Go to evidence** takes the number of an instruction from the log and moves to it in Hopper.
 - **Go to method** takes the number of a candidate and navigates to its method entry.
 - **Save report** writes JSON with addresses, raw bytes, caller and block context, references, import binding, selector evidence and candidates where available. Hopper also logs the full explanation.
 - **Save comment proposal** writes a separate review file for [the annotation importer](hopper_apply_annotations.md). The example proposes `Sends renderPage:`. The explanation script never edits the document.
+
+## Read the call evidence
+
+The `flow` section in the JSON report describes the selected instruction and the direct callers used for the trace. Existing report and proposal fields keep their v1.7 meaning.
+
+| Field in `flow` | How to read it |
+|---|---|
+| `inputs` | Register values just before the instruction. Check each value’s `status`, `evidence` and any `alternatives`. |
+| `callers` | Direct calls to the current function included in the trace. Use `--caller 0x100000f14` for the sample arm64e caller. |
+| `receiver_origins` | Possible class allocations that reach `x0`, with the branch and supporting instructions where known. |
+| `target_register` | Register used by an indirect call. A known `unsigned_origin` identifies the address before signing. |
+| `return_use` | Immediate add or subtract on `x0` just after the selected call, when present. |
+
+In PreviewUniversal the helper copies `x1` to `x2` before the call. Both contain `3` at the `bl`. The Objective-C stub then replaces `x1` with the selector. The receiver trace follows recognized class address calculations, allocation and initialization. The taken branch at `0x100000eb8` leads to ThumbnailRenderer and the fallthrough leads to PosterRenderer. The comparison helper received bytes resembling `--poster`. Verify its behavior before naming the condition.
+
+An initializer may substitute a different object. The runtime receiver stays unknown and no possible class is inserted into the proposed comment. An indirect target stays unresolved even when the report recovers an address before pointer signing. See [Explain This Value](hopper_explain_value.md#interpret-the-evidence) for the status definitions and limits.
 
 ## Run from the Hopper Python console
 
