@@ -14,7 +14,7 @@ from _hopper_utils import (
     write_text,
 )
 
-VERSION = "1.6.1"
+VERSION = "1.7.0"
 
 
 def render_subsystem_diagram(functions: list[dict], top_n: int = 12) -> str:

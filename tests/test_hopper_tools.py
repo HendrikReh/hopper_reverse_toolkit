@@ -630,6 +630,7 @@ class NativeScriptTests(unittest.TestCase):
             path = root / "annotations.json"
             path.write_text('{"bookmarks": [{"address": "4096"}]}')
             hopper.askFile.return_value = str(path)
+            hopper.message.return_value = 1  # Review and accept the preview.
             runpy.run_path(
                 str(SCRIPT_DIR / "hopper_apply_annotations.py"), init_globals={"Document": hopper}
             )

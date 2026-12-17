@@ -2,16 +2,151 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import struct
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
-# Shared exporter helpers (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
-VERSION = "1.6.1"
+# Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
+VERSION = "1.7.0"
+SCHEMA_VERSION = 1
+MACH64 = b"\xcf\xfa\xed\xfe"
+FAT_FORMATS = {
+    b"\xca\xfe\xba\xbe": ">5I",
+    b"\xca\xfe\xba\xbf": ">IIQQII",
+    b"\xbe\xba\xfe\xca": "<5I",
+    b"\xbf\xba\xfe\xca": "<IIQQII",
+}
 
+
+def slice_ranges(file):
+    size = file.seek(0, 2)
+    file.seek(0)
+    magic = file.read(4)
+    if magic not in FAT_FORMATS:
+        if magic != MACH64:
+            raise ValueError("Expected a 64-bit little-endian Mach-O executable")
+        yield 0, size, None
+        return
+    fmt = FAT_FORMATS[magic]
+    count = int.from_bytes(file.read(4), "big" if fmt[0] == ">" else "little")
+    stride = struct.calcsize(fmt)
+    if not 1 <= count <= 128 or 8 + count * stride > size:
+        raise ValueError("Invalid universal binary table")
+    table = file.read(count * stride)
+    previous = 8 + count * stride
+    for cpu, subtype, start, length, *_ in sorted(
+        struct.iter_unpack(fmt, table), key=lambda r: r[2]
+    ):
+        if start < previous or length < 32 or start + length > size:
+            raise ValueError("Invalid or overlapping Mach-O slice")
+        previous = start + length
+        if cpu & 0x01000000:
+            yield start, length, (cpu, subtype)
+
+
+def mach_commands(header):
+    count, size = struct.unpack_from("<II", header, 16)
+    if size != len(header) - 32:
+        raise ValueError("Truncated load commands")
+    pos = 32
+    for _ in range(count):
+        if pos + 8 > len(header):
+            raise ValueError("Missing load command")
+        kind, length = struct.unpack_from("<II", header, pos)
+        if length < 8 or length % 8 or pos + length > len(header):
+            raise ValueError("Invalid load command size")
+        yield kind, header[pos : pos + length]
+        pos += length
+    if pos != len(header):
+        raise ValueError("Invalid load command count")
+
+
+def select_image(path, arch=None, segment=None):
+    """Match the mapped Mach header, never the host CPU or the first fat slice."""
+    matches = []
+    with Path(path).open("rb") as file:
+        for start, length, expected in slice_ranges(file):
+            file.seek(start)
+            prefix = file.read(32)
+            if len(prefix) != 32 or prefix[:4] != MACH64:
+                raise ValueError("Invalid Mach-O header")
+            cpu, subtype = struct.unpack_from("<II", prefix, 4)
+            if expected and (cpu, subtype) != expected:
+                raise ValueError("Slice disagrees with universal binary table")
+            name = {0x0100000C: "arm64", 0x01000007: "x86_64"}.get(cpu, hex(cpu))
+            if name == "arm64" and subtype & 0xFFFFFF == 2:
+                name = "arm64e"
+            if arch and name != arch:
+                continue
+            size = struct.unpack_from("<I", prefix, 20)[0]
+            if size > min(length - 32, 16 << 20):
+                raise ValueError("Invalid Mach-O load command range")
+            header = prefix + file.read(size)
+            if segment is not None:
+                base = segment.getStartingAddress()
+                if segment.readBytes(base, len(header)) != header:
+                    continue
+            preferred = identifier = None
+            for kind, cmd in mach_commands(header):
+                if kind == 0x1B:
+                    if identifier is not None or len(cmd) != 24:
+                        raise ValueError("Invalid or repeated LC_UUID")
+                    identifier = str(uuid.UUID(bytes=cmd[8:])).upper()
+                if kind == 0x19 and cmd[8:24].rstrip(b"\0") == b"__TEXT":
+                    if len(cmd) < 72 or preferred is not None:
+                        raise ValueError("Invalid or repeated __TEXT mapping")
+                    preferred, _, offset, span = struct.unpack_from("<4Q", cmd, 24)
+                    if offset or span > length or span < len(header):
+                        raise ValueError("Invalid __TEXT mapping")
+            if preferred is None or not identifier or not uuid.UUID(identifier).int:
+                raise ValueError("A __TEXT mapping and build UUID are required")
+            matches.append((start, length, cpu, subtype, name, preferred, identifier, header))
+        if len(matches) != 1:
+            raise ValueError(
+                "Expected one matching Mach-O slice. Check the document or select --arch"
+            )
+        start, length, cpu, subtype, name, preferred, identifier, header = matches[0]
+        file.seek(start)
+        digest = hashlib.sha256()
+        remaining = length
+        while remaining:
+            block = file.read(min(remaining, 1 << 20))
+            if not block:
+                raise ValueError("Truncated Mach-O slice")
+            digest.update(block)
+            remaining -= len(block)
+    manifest = {
+        "format": "Mach-O",
+        "architecture": name,
+        "cpu_type": cpu,
+        "cpu_subtype": subtype,
+        "uuid": identifier,
+        "sha256": digest.hexdigest(),
+        "slice_offset": start,
+        "slice_size": length,
+        "preferred_base": hex(preferred),
+        "image_base": hex(preferred if segment is None else segment.getStartingAddress()),
+    }
+    return manifest, header
+
+
+def document_image(document):
+    text = [s for s in document.getSegmentsList() if s.getName() in ("__TEXT", "TEXT")]
+    if len(text) != 1:
+        raise ValueError("Cannot identify a unique __TEXT segment")
+    return select_image(document.getExecutableFilePath(), segment=text[0])
+
+
+# End shared image identity.
+
+
+# Shared exporter helpers (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
 # Hopper injects Document and can run a script without __file__ or __main__.
 try:
     HAS_HOPPER = Document is not None
@@ -20,6 +155,7 @@ except NameError:
     HAS_HOPPER = False
 
 
+# Shared JSON output (edit in hopper_export_callgraph.py, then run tools/sync_hopper.py).
 @contextmanager
 def atomic_output(path: str | Path) -> Iterator[TextIO]:
     """Publish a complete file without following a pre-existing output symlink."""
@@ -40,6 +176,9 @@ def write_json(path: str | Path, payload: Any) -> None:
     with atomic_output(path) as stream:
         stream.write(json.dumps(payload, indent=2, allow_nan=False))
         stream.write("\n")
+
+
+# End shared JSON output.
 
 
 HOPPER_ERRORS = (
@@ -75,6 +214,21 @@ def to_hex(value: object) -> str | None:
     return hex(address) if address >= 0 else None
 
 
+def export_context(document, warnings):
+    state = optional(document, "backgroundProcessActive")
+    try:
+        image, _ = document_image(document)
+    except HOPPER_ERRORS as error:
+        image = None
+        warnings.append(f"Image identity unavailable: {error}")
+    return {
+        "version": VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "analysis_state": "unknown" if state is None else ("incomplete" if state else "ready"),
+        "image": image,
+    }
+
+
 def tag_names(owner: Any) -> list[str]:
     return [
         str(name)
@@ -106,6 +260,7 @@ def procedures(segment: Any, warnings: list[str]) -> Iterator[tuple[Any, dict[st
             "start": to_hex(optional(proc, "getStartingAddress")) or address,
             "end": to_hex(optional(proc, "getEndingAddress")),
             "name": str(optional(segment, "getNameAtAddress", entry, default="")),
+            "hopper_demangled": optional(segment, "getDemangledNameAtAddress", entry),
             "signature": str(optional(proc, "signatureString", default="")),
             "basic_block_count": optional(proc, "getBasicBlockCount", default=0),
             "tags": tag_names(proc),
@@ -157,8 +312,10 @@ def collect_calls(proc: Any, source: str, seen: set, warnings: list[str]) -> Ite
         except HOPPER_ERRORS as error:
             warnings.append(f"Skipping call at {source}: {error}")
             continue
+        if target == "0xffffffffffffffff":
+            target = None
         key = source, target, site, kind
-        if target is None or key in seen:
+        if key in seen or (target is None and site is None):
             continue
         seen.add(key)
         yield {
@@ -176,6 +333,7 @@ def collect_calls(proc: Any, source: str, seen: set, warnings: list[str]) -> Ite
 def collect_callgraph(document: Any) -> dict[str, Any]:
     nodes, edges = [], []
     warnings = []
+    context = export_context(document, warnings)
     seen = set()
     for segment in document.getSegmentsList():
         for proc, node in procedures(segment, warnings):
@@ -185,7 +343,7 @@ def collect_callgraph(document: Any) -> dict[str, Any]:
 
     result = {
         "tool": "hopper_export_callgraph.py",
-        "version": VERSION,
+        **context,
         "nodes": nodes,
         "edges": edges,
     }

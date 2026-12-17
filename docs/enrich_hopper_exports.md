@@ -1,6 +1,6 @@
 # enrich_hopper_exports.py
 
-**Version**: 1.6.1
+**Version**: 1.7.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose
@@ -18,13 +18,21 @@ Merges the metadata export (`*.hopper_export.json`) and callgraph export (`*.cal
 |---|---|
 | `address` | Function address |
 | `name_mangled` | Original symbol name |
-| `name_demangled` | Demangled name (via `rustfilt` if available) |
+| `name_demangled` | Demangled name from Hopper, `xcrun swift-demangle` or `rustfilt` |
 | `subsystem` | Heuristic subsystem label based on known crate/library tokens |
 | `in_degree` / `out_degree` | Incoming and outgoing call counts, including distinct call sites |
 | `callers` / `callees` | Up to 25 neighbor addresses |
 | `interesting_score` | Weighted score combining degree, subsystem, and name tokens |
 
 Records join on the procedure entry point, with the start address as a fallback. Additional fields from the source exports (entry_point, signature, basic_blocks, tags, etc.) are preserved when available.
+
+### Join and evidence rules
+
+The output retains the image, original document, segments with strings, symbols, dependencies, imports and warnings. Each function can include `string_references`, `offset` and `annotation_context`. An incomplete input marks the result incomplete.
+
+The merger rejects differing identified slices or a mix of identified and unidentified images. It translates matching graph addresses to the metadata document's base. Two unidentified inputs still join by address with a warning for older workflows.
+
+Multiple references from one caller and call site become one call. The unique direct destination supplies the edge. Additional references, including Objective-C candidate methods, stay in `references`. Unresolved destinations remain null and count as outgoing calls without creating guessed incoming edges. Records without a call-site address remain separate.
 
 ### Interestingness scoring
 
@@ -36,7 +44,7 @@ Records join on the procedure entry point, with the start address as a fallback.
 
 ### Subsystem classification
 
-Recognized tokens: `tokio` (async-runtime), `axum` (http-routing), `hyper` (http-core), `serde` (serialization), `tracing` (observability), `rustls` (tls), `ring` (crypto), `sqlx` (database), `reqwest` (http-client), `tower` (middleware), `std::` (std). Unmatched names map to `application-or-unknown`.
+The classifier checks Swift and Objective-C runtime prefixes and modules such as Foundation, SwiftUI, AppKit and UIKit. Rust tokens include `tokio` (async-runtime), `axum` (http-routing), `hyper` (http-core), `serde` (serialization), `tracing` (observability), `rustls` (tls), `ring` (crypto), `sqlx` (database), `reqwest` (http-client), `tower` (middleware), `std::` (std). Unmatched names map to `application-or-unknown`.
 
 ## Usage
 

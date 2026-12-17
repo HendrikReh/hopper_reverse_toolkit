@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7.0
+
+- Added the [PreviewUniversal walkthrough](docs/preview-universal.md), Scripts menu setup and a [universal Swift example](examples/README.md) with a checksum and rebuild instructions.
+- Added Explain This Call for arm64 and arm64e in Hopper and on the command line. Reports separate direct targets, imported symbols, selectors, matching methods and unresolved destinations.
+- Added versioned image identity to standalone exports. Universal slices are matched against the open document. Enrichment checks image identity and translates addresses across rebases.
+- Preserved strings, references, symbols, dependencies and import information through enrichment. Added native Swift demangling and grouped multiple Hopper references at a single instruction.
+- Added annotation previews and conflict checks. **Migration** — Mach-O annotations now require a fresh versioned payload with image identity, byte checks, offsets and previous values. Other formats retain the legacy path.
+- Added a compiled Swift regression case and portable tests of selection, identity, enrichment and write-back.
+
 ## v1.6.1
 
 ### Hopper exports
