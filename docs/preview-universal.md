@@ -1,12 +1,11 @@
 ---
 title: PreviewUniversal walkthrough
 description: Follow a Swift call through Hopper on arm64 and arm64e, compare two possible renderers and apply reviewed annotations with the Hopper Reverse Toolkit.
-source_ref: 1c0084d4e4b610c054edc287999d5edb7bfe0092
 ---
-{% assign source = 'https://github.com/' | append: site.repository | append: '/blob/' | append: page.source_ref %}
-How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.7.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
+{% assign source = 'https://github.com/' | append: site.repository | append: '/blob/' | append: site.release %}
+How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit {{ site.release }} to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
 
-[Download the v1.7 preview scripts and sample (ZIP)](https://github.com/{{ site.repository }}/archive/{{ page.source_ref }}.zip){: .walkthrough-download }
+[Download {{ site.release }} scripts and sample (ZIP)](https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip){: .walkthrough-download }
 
 Extract the archive and open its folder in Terminal. It contains the matching toolkit, the Swift source and the exact binary used for the addresses below.
 
@@ -48,7 +47,7 @@ Keep the remaining Python files together in the checkout for Terminal use. No pa
 
 `cp -n` leaves existing files alone. A silent `cmp` means the installed Explain This Call matches this checkout. To update a differing copy, first save any local edits outside the Scripts folder. Repeat its copy command with `cp -i` and confirm the replacement. Reload the folder after each update. To uninstall, move just the five installed files out of the folder and reload. Git pulls leave these copies unchanged.
 
-**Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative]({{ source }}/docs/hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
+**Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
 ## Open the sample
 
@@ -238,7 +237,7 @@ Explain `0x100001214` in the thumbnail body. The report follows an authenticated
 
 [![Hopper resolves the authenticated Swift.print import, including its demangled signature](assets/preview-universal/swift-print.png){: width="575" height="144" loading="lazy" }](assets/preview-universal/swift-print.png)
 
-Register calls such as `blr` can have an unresolved destination. The [call reader]({{ source }}/docs/hopper_explain_call.md#scope-and-evidence) records that uncertainty. An ordinary `b` tail branch and a stub's final `braa` transfer control without making another linked call.
+Register calls such as `blr` can have an unresolved destination. The [call reader](hopper_explain_call.md#scope-and-evidence) records that uncertainty. An ordinary `b` tail branch and a stub's final `braa` transfer control without making another linked call.
 
 ## Follow the decision
 
@@ -310,9 +309,9 @@ Wait for analysis to finish. Run all three menu commands once in **each** thin d
 
 | Scripts menu item | File beside each `Preview` | What to inspect |
 |---|---|---|
-| [Export Metadata]({{ source }}/docs/hopper_export_metadata.md) | `Preview.hopper_export.json` | Start at `document.entry_point`. Find the four blocks of `_main` under `procedures`, then inspect locals, tags, strings, references, imports and libraries. |
-| [Export Call Graph]({{ source }}/docs/hopper_export_callgraph.md) | `Preview.callgraph.json` | Find the helper in `nodes`. Filter `edges` by `call_site`. Each edge has a source, a possible target and a call type. |
-| [Export Rust Analysis]({{ source }}/docs/hopper_export_rust_analysis.md) | `Preview.analysis.json` | Compare `name_mangled`, `name_demangled`, `signature`, `crate` and `calls`. Expect `unknown` crate values on this Swift input. |
+| [Export Metadata](hopper_export_metadata.md) | `Preview.hopper_export.json` | Start at `document.entry_point`. Find the four blocks of `_main` under `procedures`, then inspect locals, tags, strings, references, imports and libraries. |
+| [Export Call Graph](hopper_export_callgraph.md) | `Preview.callgraph.json` | Find the helper in `nodes`. Filter `edges` by `call_site`. Each edge has a source, a possible target and a call type. |
+| [Export Rust Analysis](hopper_export_rust_analysis.md) | `Preview.analysis.json` | Compare `name_mangled`, `name_demangled`, `signature`, `crate` and `calls`. Expect `unknown` crate values on this Swift input. |
 
 Look for three **Export complete** lines in the log. The temporary directory name will differ. All three files should be in the same slice folder.
 
@@ -359,7 +358,7 @@ for arch in arm64e arm64; do
 done
 ```
 
-[Enrichment]({{ source }}/docs/enrich_hopper_exports.md) joins procedure metadata and graph data by address, accounts for rebases of a matching image and groups references from the same call instruction. Check `summary.md` for the distribution and ranked functions. Use `enriched.json` to inspect the full calls, imported names, string references and annotation context.
+[Enrichment](enrich_hopper_exports.md) joins procedure metadata and graph data by address, accounts for rebases of a matching image and groups references from the same call instruction. Check `summary.md` for the distribution and ranked functions. Use `enriched.json` to inspect the full calls, imported names, string references and annotation context.
 
 ### Count instructions and references separately
 
@@ -398,12 +397,12 @@ Open a `.mmd` file in a Mermaid previewer or put its contents in a `mermaid` cod
 
 | Output | How to use it on Preview |
 |---|---|
-| [`subsystems.mmd`]({{ source }}/docs/generate_mermaid.md) | Compare the top 12 groups with the Markdown summary. On arm64e, 30 functions are `application-or-unknown`, five Swift runtime, three Objective-C runtime and two Swift. |
-| [`hotspots.mmd`]({{ source }}/docs/generate_mermaid.md) | Inspect the top 15 scores. Start with `_main`, then compare the two Swift bodies. A score ranks places to read. |
-| [`callflow.mmd`]({{ source }}/docs/generate_mermaid.md) | Find edges between the ten highest-degree functions. The small helper may be omitted. Look it up in `calls` to recover the full path. |
-| [`architecture.mmd`]({{ source }}/docs/json_to_mermaid_architecture.md) | Trace calls between inferred groups. Compare the edge counts to the underlying records. |
-| [`c4.mmd` and `c4.puml`]({{ source }}/docs/generate_c4_architecture.md) | Compare the same components in two renderers. Dotted links show membership. Solid links count calls between groups. Check every proposed boundary against the code. |
-| [`calls.graphml`]({{ source }}/docs/export_graphml.md) | Import into yEd or Gephi as a directed graph. Locate node `0x100001080` by its ID or name. Inspect the three outgoing neighbors on arm64e. This converter reads the raw graph and keeps one edge per source and target pair. Use the JSON to recover call sites and types. |
+| [`subsystems.mmd`](generate_mermaid.md) | Compare the top 12 groups with the Markdown summary. On arm64e, 30 functions are `application-or-unknown`, five Swift runtime, three Objective-C runtime and two Swift. |
+| [`hotspots.mmd`](generate_mermaid.md) | Inspect the top 15 scores. Start with `_main`, then compare the two Swift bodies. A score ranks places to read. |
+| [`callflow.mmd`](generate_mermaid.md) | Find edges between the ten highest-degree functions. The small helper may be omitted. Look it up in `calls` to recover the full path. |
+| [`architecture.mmd`](json_to_mermaid_architecture.md) | Trace calls between inferred groups. Compare the edge counts to the underlying records. |
+| [`c4.mmd` and `c4.puml`](generate_c4_architecture.md) | Compare the same components in two renderers. Dotted links show membership. Solid links count calls between groups. Check every proposed boundary against the code. |
+| [`calls.graphml`](export_graphml.md) | Import into yEd or Gephi as a directed graph. Locate node `0x100001080` by its ID or name. Inspect the three outgoing neighbors on arm64e. This converter reads the raw graph and keeps one edge per source and target pair. Use the JSON to recover call sites and types. |
 
 To reduce clutter, rerun either architecture generator with `--max-groups 3 --max-edges 4` and fresh output names. Compare the reduced diagram against the original. These are heuristic groupings within a single executable.
 
@@ -444,7 +443,7 @@ Switch to arm64 and select the arm64e proposal. Hopper should report an image mi
 
 Switch back to arm64e. To test a conflict in a scratch document, manually put a different inline comment on that line, then preview the original proposal. The expected prior value no longer matches.
 
-`call.json` is the evidence report. Only a proposal has the importer structure. The [importer]({{ source }}/docs/hopper_apply_annotations.md) checks the build UUID, CPU type and subtype, architecture, preferred base and slice hash. It uses offsets to relocate edits to the current mapping, then checks bytes and prior values. Keep the same document active during review. A failed setter can leave earlier changes in place, so read the log before retrying.
+`call.json` is the evidence report. Only a proposal has the importer structure. The [importer](hopper_apply_annotations.md) checks the build UUID, CPU type and subtype, architecture, preferred base and slice hash. It uses offsets to relocate edits to the current mapping, then checks bytes and prior values. Keep the same document active during review. A failed setter can leave earlier changes in place, so read the log before retrying.
 
 ### Name and mark the helper
 

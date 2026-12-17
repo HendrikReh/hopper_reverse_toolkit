@@ -3,7 +3,7 @@ description: Export Hopper analysis with Python, map function calls, and generat
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v1.6.1
+release: v1.7.0
 include:
   - _hopper_utils.md
 exclude:
@@ -11,6 +11,7 @@ exclude:
 plugins:
   - jekyll-optional-front-matter
   - jekyll-titles-from-headings
+  - jekyll-relative-links
 titles_from_headings:
   strip_title: true
 optional_front_matter:

@@ -1,0 +1,65 @@
+# Explain This Call
+
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Explain This Call with PreviewUniversal](preview-universal.md#explain-this-call)
+
+Select a call instruction in a local arm64 or arm64e Mach-O document. Run **Scripts → Explain This Call**. The script works on its own. It reads the current selection and original file and requires no metadata export, network service or model.
+
+A report for the [Swift fixture](https://github.com/{{ site.repository }}/blob/{{ site.release }}/tests/fixtures/Preview.swift) shows a direct call to a linker stub, an import of `_objc_msgSend`, the selector `renderPage:` and two matching methods. A selector match is a candidate. The report leaves the actual receiver unknown. A second address beside a method indicates a recognized tail branch. The caller name can remain anonymous in a stripped build.
+
+- **Go to method** takes the number of a candidate and navigates to its method entry.
+- **Save report** writes JSON with addresses, raw bytes, caller and block context, references, import binding, selector evidence and candidates where available. Hopper also logs the full explanation.
+- **Save comment proposal** writes a separate review file for [the annotation importer](hopper_apply_annotations.md). The example proposes `Sends renderPage:`. The explanation script never edits the document.
+
+## Run from the Hopper Python console
+
+Select the call instruction first. The `>>>` prompt accepts Python. Typing `run hopper_explain_call.py` there causes a `SyntaxError`. To use the installed script from that prompt, enter these lines.
+
+```python
+import runpy
+from pathlib import Path
+
+script = Path.home() / "Library/Application Support/Hopper/Scripts/Explain This Call.py"
+_ = runpy.run_path(str(script), init_globals={"Document": Document})
+```
+
+Passing Hopper’s `Document` to the script makes it use the active document and cursor. The menu and console run the same workflow.
+
+## Run without Hopper
+
+Supply the original unslid virtual address, including the image base. Select a slice for a universal binary. Omit `--arch` for a thin binary.
+
+```sh
+python3 hopper_explain_call.py examples/PreviewUniversal 0x100001090 --arch arm64e \
+  --out-json report.json --annotations proposed.json
+```
+
+Use `0x100000fb8 --arch arm64` for the other slice of [the included binary](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/README.md). Rebuilt copies can have different addresses. The CLI prints the explanation and writes only the outputs you request. An offline proposal expects an empty inline comment. Generate a proposal inside Hopper to review an existing comment. Neither mode executes the input binary.
+
+## Reproduce the Swift case
+
+Run these commands from the repository root with recent Apple Command Line Tools. The test compiles both targets, strips local symbols and combines them into a universal binary. It finds the call site from a separate symbol key before testing both the thin and universal files.
+
+```sh
+python3 -m unittest -v tests.test_compiled_swift
+```
+
+To keep a sample for manual inspection, build in a new temporary directory. Look up the selector stub in the unstripped copy. In the disassembly, the first column of the matching `bl` line gives the call address.
+
+```sh
+sample=$(mktemp -d)
+xcrun swiftc -O -g -target arm64-apple-macosx15.0 -module-name Preview \
+  tests/fixtures/Preview.swift -o "$sample/Preview"
+xcrun strip -S -x -o "$sample/Stripped" "$sample/Preview"
+xcrun nm -n "$sample/Preview" | grep -F '_objc_msgSend$renderPage:'
+xcrun otool -tvV "$sample/Stripped"
+```
+
+Open `Stripped` in Hopper and select that call. Expect both ThumbnailRenderer and PosterRenderer. Repeat using `arm64e-apple-macosx15.0`. Verify that the first proposal is refused in the second document. Applying the same proposal twice in its original document should leave the second preview empty.
+
+## Scope and evidence
+
+- The reader supports little-endian 64-bit Mach-O images and 32-bit or 64-bit universal tables. It matches the mapped `__TEXT` header and load commands to one slice, requires a build UUID and hashes just that slice. A missing original file, ambiguous match or changed call instruction prevents a verified report. Multiple mapped images are outside this workflow.
+- Static decoding covers aligned `bl` calls in `__TEXT,__text` and recognizes register calls including authenticated forms as unresolved. It recognizes common `__stubs`, `__auth_stubs` and `__objc_stubs` sequences. It follows the selector load and import slot through the selected slice's fixups. It does not reconstruct arbitrary register values, runtime method replacements or cross-image receivers.
+- Apple’s `xcrun dyld_info` supplies fixups and Objective-C methods. `xcrun swift-demangle` supplies readable names. Tool failures or unrecognized stubs leave partial evidence or original names. Unresolved calls, analysis in progress and incomplete stub reports do not generate proposals.
+- `image.image_base` is the current document's mapped header. `preferred_base` is its original virtual address. `offset` is the call address minus the mapped header address. `file_offset` is measured from the beginning of the whole file, including the universal slice offset. Other addresses in a report use the document's coordinate system.
+- The example is static. Output from a particular run or a debugger session would be separate evidence.

@@ -1,7 +1,7 @@
 # hopper_export_rust_analysis.py
 
-**Version**: 1.6.1
-**Runs in**: Hopper (Scripts > Run Script)
+**Version**: 1.7.0
+**Hopper menu** · **Scripts → Export Rust Analysis**
 
 ## Purpose
 
@@ -15,6 +15,7 @@ Exports Rust-oriented function metadata from the active Hopper document. Demangl
 
 | Section | Contents |
 |---|---|
+| `schema_version`, `analysis_state`, `image` | Schema 1, analysis status and [Mach-O identity](hopper_explain_call.md#scope-and-evidence). An unavailable identity produces null and a warning. |
 | `functions` | Address, mangled name, demangled name, inferred crate, size, entry point, signature, basic block count, local variable count, tags |
 | `calls` | Source, target, call-site address, call type (numeric + name) |
 
@@ -32,7 +33,7 @@ The script recognizes these crate tokens: `tokio`, `axum`, `hyper`, `serde`, `tr
 
 ## Usage
 
-Run inside Hopper via **Scripts > Run Script**. No arguments needed.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu), then choose **Scripts → Export Rust Analysis** in the active document. The [PreviewUniversal walkthrough](preview-universal.md#export-from-hopper) shows how to check the output on both architectures.
 
 For programmatic use, pass an existing Hopper document to the export function.
 
@@ -47,7 +48,10 @@ output_path = export_analysis(document)
 ```json
 {
   "tool": "hopper_export_rust_analysis.py",
-  "version": "1.6.1",
+  "version": "1.7.0",
+  "schema_version": 1,
+  "analysis_state": "ready",
+  "image": { ... },
   "functions": [
     {
       "address": "0x...",

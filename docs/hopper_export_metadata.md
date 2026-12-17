@@ -1,7 +1,7 @@
 # hopper_export_metadata.py
 
-**Version**: 1.6.1
-**Runs in**: Hopper (Scripts > Run Script)
+**Version**: 1.7.0
+**Hopper menu** · **Scripts → Export Metadata**
 
 ## Purpose
 
@@ -15,11 +15,15 @@ Exports comprehensive structural metadata from the active Hopper document into a
 
 | Section | Contents |
 |---|---|
+| `schema_version`, `analysis_state`, `image` | Schema 1, analysis status and [Mach-O identity](hopper_explain_call.md#scope-and-evidence). An unavailable identity produces null and a warning. |
 | `document` | Document name, database path, executable path, entry point, 64-bit flag |
 | `segments` | Segment name, start address, length, file offset, procedure/string counts, and nested sections (name, start, length, flags) |
-| `symbols` | Named addresses per segment with segment association |
+| `symbols` | Named addresses and Hopper demangled labels |
+| `libraries`, `imports` | Linked paths, framework names, system path classification and imports grouped by their source library. These require `xcrun dyld_info`. |
 | `procedures` | Name, entry point, start/end addresses, signature, heap size, local variables (name + displacement), tags, and basic blocks (start, end, successors, tags) |
 | `entry_points` | Document entry point address |
+
+String records include the referring instruction addresses and containing procedure entry points when Hopper supplies them. A procedure's `annotation_context` records the entry offset, bytes and current label and comments for [reviewed proposals](hopper_apply_annotations.md).
 
 ## Behavior
 
@@ -30,7 +34,7 @@ Exports comprehensive structural metadata from the active Hopper document into a
 
 ## Usage
 
-Run inside Hopper via **Scripts > Run Script**. No arguments needed.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu), then choose **Scripts → Export Metadata** in the active document. The [PreviewUniversal walkthrough](preview-universal.md#export-from-hopper) shows how to check the output on both architectures.
 
 For programmatic use, pass an existing Hopper document to the export function.
 
@@ -45,7 +49,10 @@ output_path, result = export_hopper_metadata(document)
 ```json
 {
   "tool": "hopper_export_metadata.py",
-  "version": "1.6.1",
+  "version": "1.7.0",
+  "schema_version": 1,
+  "analysis_state": "ready",
+  "image": { ... },
   "document": {
     "name": "...",
     "database_path": "...",

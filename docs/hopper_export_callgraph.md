@@ -1,7 +1,7 @@
 # hopper_export_callgraph.py
 
-**Version**: 1.6.1
-**Runs in**: Hopper (Scripts > Run Script)
+**Version**: 1.7.0
+**Hopper menu** · **Scripts → Export Call Graph**
 
 ## Purpose
 
@@ -15,10 +15,13 @@ Exports a procedure-level call graph from the active Hopper document, capturing 
 
 | Section | Contents |
 |---|---|
+| `schema_version`, `analysis_state`, `image` | Schema 1, analysis status and [Mach-O identity](hopper_explain_call.md#scope-and-evidence). An unavailable identity produces null and a warning. |
 | `nodes` | One entry per procedure: id, name, start/end addresses, entry point, signature, basic block count, tags |
 | `edges` | One entry per unique call: source, target, call-site address, call type (numeric + name) |
 
 Call types: `none` (0), `unknown` (1), `direct` (2), `objc` (3).
+
+A target can be null when a call site has no known destination. This raw graph preserves separate references to stubs and possible Objective-C implementations. Enrichment groups them by instruction.
 
 ## Behavior
 
@@ -28,7 +31,7 @@ Call types: `none` (0), `unknown` (1), `direct` (2), `objc` (3).
 
 ## Usage
 
-Run inside Hopper via **Scripts > Run Script**. No arguments needed.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu), then choose **Scripts → Export Call Graph** in the active document. The [PreviewUniversal walkthrough](preview-universal.md#export-from-hopper) shows how to check the output on both architectures.
 
 For programmatic use, pass an existing Hopper document to the export function.
 
@@ -43,7 +46,10 @@ output_path = export_callgraph(document)
 ```json
 {
   "tool": "hopper_export_callgraph.py",
-  "version": "1.6.1",
+  "version": "1.7.0",
+  "schema_version": 1,
+  "analysis_state": "ready",
+  "image": { ... },
   "nodes": [
     {
       "id": "0x...",
