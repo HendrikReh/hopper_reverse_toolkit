@@ -219,3 +219,42 @@ class Review(unittest.TestCase):
         b = branch.explain_branch(STATE, BASE + 0x14D0, "arm64e", caller=BASE + 0xF28)
         self.assertEqual(b.get("selected_caller"), hex(BASE + 0xF28))
         self.tool.verify(STATE, [self.save("selected", b)])
+
+    def test_page(self):
+        self.assertTrue(hasattr(self.tool, "page"))
+        html = self.tool.page([self.c, self.d])
+        for term in [
+            "0x1000014cc",
+            "0x100000f58",
+            "x1 = 9",
+            "<details",
+            "0x1000014d0",
+            "arm64e",
+            "<title>",
+            "Content-Security-Policy",
+            "<label",
+            "aria-live",
+        ]:
+            self.assertIn(term, html)
+        self.assertNotIn(str(self.folder), html)
+        self.assertNotIn("https://", html)
+
+    def test_escaped(self):
+        self.assertTrue(hasattr(self.tool, "page"))
+        self.decision["expression"] = "</script><img src=x>"
+        html = self.tool.page([self.save("hostile", self.decision)])
+        self.assertNotIn("<img", html)
+        self.assertIn("&lt;img", html)
+
+    def test_report_contains_unknowns(self):
+        self.assertTrue(hasattr(self.tool, "page"))
+        self.assertIn("Unresolved", self.tool.page([self.c]))
+
+    def test_print(self):
+        self.assertTrue(hasattr(self.tool, "page"))
+        self.assertIn("@media print", self.tool.page([self.d]))
+
+    def test_destination_collision(self):
+        self.assertTrue(hasattr(self.tool, "page"))
+        with self.assertRaises(ValueError):
+            self.tool.page([self.folder], self.c)

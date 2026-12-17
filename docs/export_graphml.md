@@ -1,6 +1,6 @@
 # export_graphml.py
 
-**Version**: 1.15.0
+**Version**: 1.16.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose

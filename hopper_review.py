@@ -10,6 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from _review_page import card, render_page
 from hopper_explain_call import (
     AnalysisContext,
     _check_investigation_evidence,
@@ -418,6 +419,34 @@ def verify(binary, inputs):
     return result
 
 
+def evidence(report):
+    """Deduplicate proof steps in first-seen order for an offline reader."""
+    seen = set()
+    pending = [report]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            if {"address", "bytes", "instruction"} <= item.keys():
+                key = tuple(str(item[k]) for k in ("address", "bytes", "instruction"))
+                if key not in seen:
+                    seen.add(key)
+                    yield key
+            pending.extend(reversed(list(item.values())))
+        elif isinstance(item, list):
+            pending.extend(reversed(item))
+
+
+def page(inputs, output=None):
+    """Render a portable review. No filenames or saved values enter the script."""
+    cards = []
+    for path, report in records(inputs):
+        if output is not None:
+            check_outputs(path, output)
+        row = describe_record(path, report)
+        cards.append(card(row, list(evidence(report)), len(cards) + 1))
+    return render_page(cards)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -442,6 +471,9 @@ def main():
     )
     verify_cmd.add_argument("binary", type=Path)
     verify_cmd.add_argument("inputs", nargs="+", type=Path)
+    html = commands.add_parser("html", help="Save an offline HTML review")
+    html.add_argument("inputs", nargs="+", type=Path)
+    html.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     try:
         if args.command == "search":
@@ -465,6 +497,11 @@ def main():
             return
         if args.command == "verify":
             print(json.dumps(verify(args.binary, args.inputs), indent=2))
+            return
+        if args.command == "html":
+            output = page(args.inputs, args.out)
+            with atomic_output(args.out) as file:
+                file.write(output)
             return
         check_outputs(args.input, args.output)
         text = graph(

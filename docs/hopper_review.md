@@ -39,3 +39,11 @@ python3 hopper_review.py verify examples/StateUniversal decision.json plain.json
 ```
 
 This command reads the Mach-O and recomputes each supported report with the saved architecture. Use a matching original or the identical extracted slice. Incomplete analysis, mismatched image identity, edited bytes or a changed proof stop the check with a nonzero exit. Rerunning can require Apple command line tools. Verification establishes reproducibility of the saved analysis. It cannot confirm which path a running program selected.
+
+## Read a collection offline
+
+```sh
+python3 hopper_review.py html decision.json plain.json --out review.html
+```
+
+Open the file locally. Search for a register, result or instruction, expand **Evidence** to see the bytes, and turn on **Unresolved only** to review remaining questions. The page embeds the supplied findings, filenames and instruction evidence. Keep it with the original reports and review its contents before sharing. All filtering happens in the browser.

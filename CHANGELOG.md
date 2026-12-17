@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.16.0
+
+- Create an [offline HTML review](docs/hopper_review.md#read-a-collection-offline) with a text filter, unresolved results, expandable evidence and a print layout.
+
 ## v1.15.0
 
 - [Verify saved evidence](docs/hopper_review.md#verify-the-original-evidence) against the original Mach-O, including the architecture, digest, instruction and recalculated observations.
