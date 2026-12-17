@@ -63,3 +63,37 @@ class Review(unittest.TestCase):
 
         r = v.explain_value(STATE, BASE + 0x14A4, "x0", "arm64e")
         self.assertIn("x0", self.tool.graph(self.tool.read(self.save("value", r)), "mermaid"))
+
+    def test_search_many(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        hits = self.tool.search([self.c, self.d], query="X1 = 9", arch="arm64e")
+        self.assertEqual([x["site"] for x in hits], ["0x1000014cc"])
+
+    def test_search_instructions(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        hits = self.tool.search([self.folder], address=BASE + 0x14D0)
+        self.assertEqual([x["kind"] for x in hits], ["decision"])
+
+    def test_search_exact(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        self.assertFalse(self.tool.search([self.d], address=BASE + 0x14))
+
+    def test_search_arch(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        self.assertFalse(self.tool.search([self.folder], arch="arm64"))
+
+    def test_search_deduplicates(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        self.assertEqual(len(self.tool.search([self.c, self.folder])), 2)
+
+    def test_search_limits(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        hits = self.tool.search([self.folder], unresolved=True)
+        self.assertTrue(hits)
+        self.assertTrue(all(x["unresolved"] for x in hits))
+
+    def test_search_malformed(self):
+        self.assertTrue(hasattr(self.tool, "search"))
+        self.save("bad", {})
+        with self.assertRaisesRegex(ValueError, "bad.json"):
+            self.tool.search([self.folder])

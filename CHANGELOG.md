@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.13.0
+
+- [Search saved investigations](docs/hopper_review.md#search-a-collection) by site, instruction reference, slice, tool, text or unresolved dependencies.
+
 ## v1.12.0
 
 - [Compare decisions](docs/state-universal.md#compare-decisions) across two tested bits. Preserve intermediate returns and related register values even when the caller continues.

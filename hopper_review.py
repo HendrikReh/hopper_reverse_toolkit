@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -139,6 +140,105 @@ def graph(report, fmt):
     return text + "\n"
 
 
+def records(inputs):
+    """Expand explicit files or one level of a report directory, deterministically."""
+    seen = set()
+    total = 0
+    for name in inputs:
+        path = Path(name)
+        for file in sorted(path.glob("*.json")) if path.is_dir() else [path]:
+            resolved = file.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            total += file.stat().st_size
+            if len(seen) > 256 or total > 64 << 20:
+                raise ValueError("Select at most 256 records and 64 MiB per review")
+            try:
+                yield file, read(file)
+            except (TypeError, KeyError, AttributeError, ValueError) as error:
+                raise ValueError(f"{file}: {error}") from error
+    if not seen:
+        raise ValueError("No JSON reports selected")
+
+
+def addresses(report):
+    """Index structured instruction references, never substrings of display text."""
+    found = {site(report)}
+    pending = [report]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            for key, value in item.items():
+                if (
+                    key
+                    in (
+                        "address",
+                        "call_site",
+                        "site",
+                        "source",
+                        "implementation",
+                        "body",
+                        "target",
+                        "caller",
+                    )
+                    and isinstance(value, str)
+                    and re.fullmatch("0x[0-9a-f]{1,16}", value)
+                ):
+                    found.add(value)
+                elif isinstance(value, (dict, list)):
+                    pending.append(value)
+        elif isinstance(item, list):
+            pending.extend(item)
+    return sorted(found, key=lambda v: int(v, 16))
+
+
+def describe_record(path, report):
+    image = report["image"]
+    kind = "decision" if report.get("kind") == "decision" else TOOLS[report["tool"]]
+    return {
+        "file": str(path),
+        "kind": kind,
+        "site": site(report),
+        "arch": image["architecture"],
+        "sha256": image.get("sha256"),
+        "title": report.get("expression")
+        or report.get("selector")
+        or report.get("summary")
+        or report.get("mnemonic")
+        or kind,
+        "observations": [label for label, _ in facts(report)],
+        "references": addresses(report),
+        "unresolved": limits(report),
+    }
+
+
+def search(inputs, *, query="", arch=None, address=None, kind=None, unresolved=False):
+    hits = []
+    for path, report in records(inputs):
+        row = describe_record(path, report)
+        if (arch and arch != row["arch"]) or (kind and kind != row["kind"]):
+            continue
+        if address is not None and hex(address) not in row["references"]:
+            continue
+        if unresolved and not row["unresolved"]:
+            continue
+        if query and query.casefold() not in json.dumps(row, ensure_ascii=False).casefold():
+            continue
+        hits.append(row)
+    return hits
+
+
+def print_rows(rows, as_json):
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+    else:
+        for row in rows:
+            print(row["arch"], row["site"], row["kind"], row["title"], row["file"], sep="  ")
+            for item in row["observations"] + row["unresolved"]:
+                print("   ", item)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -146,8 +246,29 @@ def main():
     view.add_argument("input", type=Path)
     view.add_argument("output", type=Path)
     view.add_argument("--format", choices=("mermaid", "graphml"))
+    find = commands.add_parser("search", help="Search saved explanations and evidence addresses")
+    find.add_argument("inputs", nargs="+", type=Path)
+    find.add_argument("--arch", choices=("arm64", "arm64e"))
+    find.add_argument("--address", type=lambda s: int(s, 0))
+    find.add_argument("--kind", choices=sorted([*TOOLS.values(), "decision"]))
+    find.add_argument("--query", default="")
+    find.add_argument("--unresolved", action="store_true")
+    find.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
+        if args.command == "search":
+            print_rows(
+                search(
+                    args.inputs,
+                    query=args.query,
+                    arch=args.arch,
+                    address=args.address,
+                    kind=args.kind,
+                    unresolved=args.unresolved,
+                ),
+                args.json,
+            )
+            return
         check_outputs(args.input, args.output)
         text = graph(
             read(args.input),

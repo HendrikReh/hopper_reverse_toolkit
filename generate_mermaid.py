@@ -15,7 +15,7 @@ from _hopper_utils import (
 )
 from _semantic_graph import DISPATCH_ROLES, add_view_arguments, endpoint, select_edges
 
-VERSION = "1.12.0"
+VERSION = "1.13.0"
 MAX_VIEW_EDGES = 100
 
 

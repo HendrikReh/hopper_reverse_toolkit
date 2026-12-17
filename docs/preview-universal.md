@@ -1,6 +1,6 @@
 # PreviewUniversal walkthrough for Hopper and Hopper Reverse Toolkit
 
-How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.12.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
+How can the same call site reach two different page renderers? Use Hopper to follow the call, then use Hopper Reverse Toolkit 1.13.0 to record the evidence, draw a graph and put a reviewed explanation back in the disassembly.
 
 **Already installed?** Open [`examples/PreviewUniversal`](../examples/PreviewUniversal) in Hopper, select **AArch64e** in the FAT archive picker, click **Next** and confirm the Mach-O settings. Wait for **Background analysis ended** in the log, then choose **Navigate → Go To Address or Symbol…**. Enter `0x100001090`. Click the `bl` line and choose **Scripts → Explain This Call**. Look for `Sends renderPage:` and two matching methods. On **arm64**, use `0x100000fb8`. [Read the result](#explain-this-call) or start the full walkthrough below.
 
