@@ -13,8 +13,12 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="{{ '/assets/favicon.ico' | relative_url }}">
   <link rel="icon" href="{{ '/assets/favicon.svg' | relative_url }}" type="image/svg+xml">
-  <link rel="preload" href="{{ '/assets/manrope.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+  {% if page.url == '/' %}
+  <link rel="stylesheet" href="{{ '/assets/cover/front.css' | relative_url }}">
+  {% else %}
+  <link rel="preload" href="{{ '/assets/manrope.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
+  {% endif %}
   <script defer src="{{ '/assets/site.js' | relative_url }}"></script>
 </head>
 <body>
