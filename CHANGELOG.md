@@ -1,5 +1,31 @@
 # Changelog
 
+## v2.0.0
+
+- [Hopper Toolkit](docs/hopper_toolkit.md) selects the appropriate explainer at the cursor. Build a verified collection with the same automatic routing from the command line.
+
+## v1.16.0
+
+- Create an [offline HTML review](docs/hopper_review.md#read-a-collection-offline) with a text filter, unresolved results, expandable evidence and a print layout.
+
+## v1.15.0
+
+- [Verify saved evidence](docs/hopper_review.md#verify-the-original-evidence) against the original Mach-O, including the architecture, digest, instruction and recalculated observations.
+
+## v1.14.0
+
+- [Compare reports](docs/hopper_review.md#compare-slices-or-builds) from different builds or slices and separate changed results from changed addresses.
+
+## v1.13.0
+
+- [Search saved investigations](docs/hopper_review.md#search-a-collection) by site, instruction reference, slice, tool, text or unresolved dependencies.
+
+## v1.12.0
+
+- [Compare decisions](docs/state-universal.md#compare-decisions) across two tested bits. Preserve intermediate returns and related register values even when the caller continues.
+- Inspect [integer memory operations](docs/hopper_explain_memory.md), candidate Swift fields and anonymous offsets. Follow consumers across direct calls and inspect why a trace stopped.
+- [Export evidence graphs](docs/hopper_review.md) from saved investigations. Reopen earlier call records with the same identity and proof checks.
+
 ## v1.11.0
 
 - [Explain Result…](docs/hopper_explain_call.md#explain-a-result) connects call, function and dispatch reports to conditional calculations. Inspect field records, candidate returns, wrapper arithmetic and supporting instructions.

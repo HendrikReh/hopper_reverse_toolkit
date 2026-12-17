@@ -61,7 +61,7 @@ def make_investigation(report, candidate=None, destination=None):
 # End shared investigation record.
 
 # Shared investigation (edit in _investigation.py, then run tools/sync_hopper.py).
-def _read_investigation(path):
+def _read_record(path):
     import stat
 
     def unique(pairs):
@@ -95,6 +95,11 @@ def _read_investigation(path):
         )
     except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError("Invalid investigation JSON") from error
+    return data
+
+
+def _read_investigation(path):
+    data = _read_record(path)
     _investigation_header(data)
     if data.get("kind") != "dispatch_investigation":
         return make_investigation(data)
@@ -110,8 +115,7 @@ def _investigation_address(value):
     return int(value, 16)
 
 
-def _investigation_mapping(ctx, report):
-    image = report.get("image")
+def _image_mapping(ctx, image):
     if not isinstance(image, dict) or not image:
         raise ValueError("Missing investigation image")
     # Container offsets may differ when the exact slice has been extracted.
@@ -128,16 +132,22 @@ def _investigation_mapping(ctx, report):
         if type(image.get(key)) is not type(ctx.image[key]) or image[key] != ctx.image[key]:
             raise ValueError(f"Image mismatch ({key}). Select the same build and slice.")
     base = _investigation_address(image.get("image_base"))
+    if type(image.get("slice_offset")) is not int or not 0 <= image["slice_offset"] < 1 << 64:
+        raise ValueError("Inconsistent investigation slice offset")
+    slide = int(ctx.image["image_base"], 16) - base
+    return base, slide, ctx.image["slice_offset"] - image["slice_offset"]
+
+
+def _investigation_mapping(ctx, report):
+    image = report.get("image")
+    base, slide, file_delta = _image_mapping(ctx, image)
     offset = _investigation_address(report.get("offset"))
     if (
         base + offset != _investigation_address(report.get("call_site"))
-        or type(image.get("slice_offset")) is not int
-        or not 0 <= image["slice_offset"] < 1 << 64
         or report.get("file_offset") != image["slice_offset"] + offset
     ):
         raise ValueError("Inconsistent investigation call address or offset")
-    slide = int(ctx.image["image_base"], 16) - base
-    return slide, ctx.image["slice_offset"] - image["slice_offset"]
+    return slide, file_delta
 
 
 def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call"):
@@ -167,6 +177,8 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
                     return False
                 if old["version"].startswith("1.10."):
                     ignore.update({"result_flow", "selected_caller"} - old.keys())
+            if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
+                ignore.update({"callee_results","replay_limit"} - old.keys())
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:

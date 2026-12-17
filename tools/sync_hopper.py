@@ -27,6 +27,7 @@ def updated_scripts():
                 "Swift layout": (ROOT / "_swift_layout.py").read_text(encoding="utf-8"),
                 "investigation record": (ROOT / "_investigation.py").read_text(encoding="utf-8"),
                 "investigation": (ROOT / "_investigation.py").read_text(encoding="utf-8"),
+                "scenarios": (ROOT / "_scenarios.py").read_text(encoding="utf-8"),
                 "result flow": (ROOT / "_result_flow.py").read_text(encoding="utf-8"),
             },
         ),
@@ -59,6 +60,8 @@ def updated_scripts():
 
         if filename == "hopper_explain_call.py":
             call = updated
+        if filename == "hopper_explain_value.py":
+            value = updated
 
     # Embed the complete engine for the two larger standalone menu scripts.
     def compose(filename, section, source):
@@ -80,6 +83,10 @@ def updated_scripts():
     if original != body:
         yield path, body
 
+    path, original, memory = compose("hopper_explain_memory.py", "branch engine", branch)
+    if original != memory:
+        yield path, memory
+
     # Follow Dispatch can explain a destination in the standalone Call script.
     # Only include the canonical analysis sections, never another menu entry.
     path = ROOT / "hopper_explain_call.py"
@@ -91,6 +98,19 @@ def updated_scripts():
     call = call[: call.index(begin) + len(begin)] + "\n" + analysis + call[call.index(end) :]
     if original != call:
         yield path, call
+
+    # Embed the five analysis views and the navigation actions, excluding
+    # their top-level launchers. This also works inside Hopper without __file__.
+    engine = call[: call.index("def run_in_hopper(")]
+    engine += value[value.index("def explain_value(") : value.index("def run_in_hopper(")]
+    engine += branch[branch.index("def decision_menu(") : branch.index("def analysis_menu(")]
+    engine += memory[
+        memory.index("def _matching_fields(") : memory.index("if HAS_HOPPER:")
+    ].replace("def run_in_hopper(", "def memory_menu(")
+    engine += "# End shared toolkit engine."
+    path, original, toolkit = compose("hopper_toolkit.py", "toolkit engine", engine)
+    if original != toolkit:
+        yield path, toolkit
 
 
 if __name__ == "__main__":

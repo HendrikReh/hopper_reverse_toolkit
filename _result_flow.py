@@ -16,6 +16,7 @@ from _expressions import (
     _operand,
     _result_body,
 )
+from _scenarios import _callee_results, _format_path
 from _swift_layout import _initialized_fields, _receiver_fields
 from hopper_explain_call import (
     MAX_STEPS,
@@ -582,6 +583,19 @@ def analyze_result(ctx, site, report, caller):
                 alternatives.append(row)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         limits.append(str(error))
+    if (
+        not alternatives
+        and report.get("kind") == "direct"
+        and report["analysis_state"] != "incomplete"
+    ):
+        try:
+            rows = _callee_results(
+                ctx.flow(), site, None if caller is None else caller - ctx.text.slide
+            )
+            if rows:
+                result["callee_results"] = rows
+        except TraceLimit as error:
+            result["replay_limit"] = str(error)
     if not alternatives and not limits:
         limits.append("No supported result on the selected paths")
     if alternatives:
@@ -597,6 +611,13 @@ def analyze_result(ctx, site, report, caller):
 def describe_results(report):
     result = report.get("result_flow", {})
     lines = [f"Explain Result  {report['call_site']}"]
+    if result.get("callee_results"):
+        lines.append("Callee returns before the caller continues")
+        for row in result["callee_results"]:
+            lines.append(_format_path(row))
+        lines.extend(
+            dict.fromkeys(t for row in result["callee_results"] for t in row["assumptions"])
+        )
     for i, alt in enumerate(result.get("alternatives", []), 1):
         clause = alt.get("condition")
         guard = (

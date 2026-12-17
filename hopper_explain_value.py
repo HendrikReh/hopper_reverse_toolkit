@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.11.0"
+VERSION = "2.0.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -1210,16 +1210,115 @@ def result_operation(word):
     return None
 
 
-def follow_uses(flow, pc, reg=0, after=True):
+def memory_access(w):
+    """Decode bounded integer addressing modes. Return byte offsets before writeback."""
+    base = w >> 5 & 31
+    load = w >> 22 & 1
+    regs = (w & 31,)
+    if w & 0x04000000:
+        return None
+    if w & 0x3A000000 == 0x28000000 and w >> 30 in (0, 2):
+        size = 8 if w >> 31 else 4
+        mode = w >> 23 & 3
+        if not mode:
+            return None
+        offset = signed(w >> 15 & 127, 7) * size
+        regs += (w >> 10 & 31,)
+        if load and regs[0] == regs[1]:
+            return None
+    elif w >> 22 & 3 < 2:
+        size = 1 << (w >> 30)
+        if w & 0x3B000000 == 0x39000000:
+            mode = 0
+            offset = (w >> 10 & 4095) * size
+        elif w & 0x3F200000 == 0x38000000 and w >> 10 & 3 != 2:
+            mode = w >> 10 & 3
+            offset = signed(w >> 12 & 511, 9)
+        else:
+            return None
+    else:
+        return None
+    if mode in (1, 3) and base != 31 and base in regs:
+        return None
+    return (
+        ("ld" if load else "st") + ("p" if len(regs) > 1 else "r"),
+        base,
+        0 if mode == 1 else offset,
+        size,
+        regs,
+    )
+
+
+def follow_across_calls(flow, pc, reg=0, after=True):
+    """A bounded extension of follow_uses. Return to the immediate callers once."""
+    try:
+        returns = []
+        steps = follow_uses(flow, pc, reg, after, 3, returns)
+        if returns:
+            for loc in flow.callers(flow.entry(pc), None):
+                uses = follow_uses(flow, loc, 0, True, 2)
+                if uses:
+                    steps.append(
+                        {
+                            **flow.step(loc, flow.words(flow.entry(loc))[loc], "Return to caller"),
+                            "kind": "caller",
+                        }
+                    )
+                    steps.extend(uses)
+        return steps[:128]
+    except TraceLimit as error:
+        return [{**flow.step(pc, flow.words(flow.entry(pc))[pc], str(error)), "kind": "limit"}]
+
+
+def why_unknown(report):
+    result = report.get("result") or {}
+    flow = report.get("result_flow") or {}
+    steps = result.get("evidence") or flow.get("uses") or report.get("evidence") or []
+    last = steps[-1] if steps else {}
+    stop = last.get("address", report.get("call_site", report.get("site", "unknown")))
+    reasons = flow.get("limitations") or report.get("warnings") or []
+    reason = (
+        result.get("reason")
+        or flow.get("replay_limit")
+        or (reasons[0] if reasons else "Runtime choice or caller input is unresolved")
+    )
+    if report.get("analysis_state") == "incomplete":
+        reason = "Wait for Hopper analysis to finish"
+    if "load" in reason.lower() or "memory" in reason.lower():
+        action = "Go to Load and use Explain This Memory → Find Stores"
+    elif "call" in reason.lower() or report.get("callers"):
+        action = "Choose Caller or Follow Across Calls"
+    elif "implementation" in reason.lower() or report.get("dispatch"):
+        action = "Follow Dispatch and check the receiver"
+    else:
+        action = "Inspect the last evidence step and check the incoming definition"
+    return f"Why Unknown?  {stop}\n{reason}\n{action}"
+
+
+def show_unknown(doc, report):
+    message = why_unknown(report)
+    doc.log(message)
+    match = re.search(r"0x[0-9a-f]+", message.splitlines()[0])
+    if (
+        Document.message(dialog_text(message), ["Back", "Go to stop…"] if match else ["Back"]) == 1
+        and match
+    ):
+        if Document.getCurrentDocument() != doc:
+            raise ValueError("Active document changed")
+        doc.setCurrentAddress(int(match[0], 16))
+
+
+def follow_uses(flow, pc, reg=0, after=True, depth=None, returns=None):
     """Follow a register definition through copies up to the first control-flow boundary."""
     active = {reg}
+    spills = set()
     flags = False
     uses = []
     words = flow.words(flow.entry(pc))
     start = pc + 4 if after else pc
     for loc in range(start, start + 4 * 64, 4):
         w = words.get(loc)
-        if w is None or not (active or flags):
+        if w is None or not (active or flags or spills):
             break
         dst, src, other = w & 31, w >> 5 & 31, w >> 16 & 31
 
@@ -1235,12 +1334,39 @@ def follow_uses(flow, pc, reg=0, after=True):
         if w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
             if 0 in active:
                 add("return", "Return x0")
+                if returns is not None:
+                    returns.append(loc)
             break
+        if depth is not None and w >> 26 in (5, 37):
+            target = branch_target(loc, w)
+            tail = w >> 26 == 5
+            returned = False
+            if depth and target in flow.starts and flow.text.location(target)[0] == "__text":
+                for arg in sorted(active.intersection(range(8))):
+                    child_returns = []
+                    nested = follow_uses(flow, target, arg, False, depth - 1, child_returns)
+                    if any(s["kind"] not in ("return", "limit") for s in nested):
+                        add(
+                            "tail" if tail else "argument",
+                            f"x{arg} consumed in {flow.text.display(target)}",
+                        )
+                        uses.extend(nested)
+                        returned |= bool(child_returns)
+                        if tail and returns is not None:
+                            returns.extend(child_returns)
+            if tail:
+                break
+            active.intersection_update(range(19, 30))
+            spills.clear()
+            flags = False
+            if returned:
+                active.add(0)
+            continue
         if w >> 26 == 37 or indirect_call(w):
             if indirect_call(w) and src in active:
                 add("target", f"Indirect call through x{src}")
             args = sorted(active.intersection(range(8)))
-            if args:
+            if depth is None and args:
                 add("argument", "Possible call argument " + ", ".join(f"x{i}" for i in args))
             break
         if w & 0x7E000000 in (0x34000000, 0x36000000) or w & 0xFF000000 == 0x54000000:
@@ -1266,6 +1392,8 @@ def follow_uses(flow, pc, reg=0, after=True):
             0x13000000,
             0x53000000,
         ):
+            if depth is not None and dst == 31 and w & 0x1F800000 == 0x11000000 and not w >> 29 & 1:
+                spills.clear()
             used = (
                 src in active
                 or bool(operation and other in active)
@@ -1292,6 +1420,28 @@ def follow_uses(flow, pc, reg=0, after=True):
         ):
             pair = w & 0x3A000000 == 0x28000000
             regs = (dst, w >> 10 & 31) if pair else (dst,)
+            if depth is not None and src == 31:
+                access = memory_access(w)
+                if not access:
+                    break
+                name, _, offset, size, registers = access
+                mode = w >> 23 & 3 if pair else w >> 10 & 3 if w & 0x3F200000 == 0x38000000 else 0
+                if mode in (1, 3):
+                    spills.clear()
+                for i, n in enumerate(registers):
+                    pos = offset + i * size
+                    if name.startswith("ld"):
+                        active.discard(n)
+                        if (pos, size) in spills and n != 31:
+                            active.add(n)
+                            add("reload", f"Reload x{n} at sp {pos:+}")
+                    else:
+                        spills = {(p, b) for p, b in spills if p + b <= pos or p >= pos + size}
+                        if n in active:
+                            add("store", f"Spill x{n} at sp {pos:+}")
+                            if mode not in (1, 3):
+                                spills.add((pos, size))
+                continue
             if src in active:
                 add("address", f"Memory access through x{src}")
             if w >> 22 & 1:
@@ -1311,22 +1461,26 @@ def describe_uses(uses):
     )
 
 
-def visit_uses(document, origin, uses):
-    if not uses:
+def visit_uses(document, origin, uses, across=None):
+    if not uses and not across:
         Document.message(
             "No supported uses before an overwrite or control-flow boundary.", ["Close"]
         )
         return
     document.log(describe_uses(uses))
-    buttons = ["Cancel", *[str(i) for i in range(1, min(4, len(uses)) + 1)]]
+    buttons = ["Cancel", *[str(i) for i in range(1, min(3 if across else 4, len(uses)) + 1)]]
     preview = ["Follow Uses", *show_steps(uses[:6])]
-    if len(uses) > 4:
+    if across:
+        buttons.append("Follow Across Calls…")
+    if len(uses) > (3 if across else 4):
         buttons.append("More…")
         preview.append(f"More… selects any of the {len(uses)} uses in the log.")
     choice = Document.message(dialog_text("\n".join(preview)), buttons)
     if choice is None or not 0 < choice < len(buttons):
         return
     selected = buttons[choice]
+    if selected == "Follow Across Calls…":
+        return visit_uses(document, origin, across)
     if selected == "More…":
         selected = Document.ask(f"Follow use number from the log (1–{len(uses)})")
     if selected:
@@ -1447,11 +1601,14 @@ def explain_value(path, address, register, arch=None, document=None, caller=None
             if document.backgroundProcessActive()
             else "ready",
         }
+        if caller is not None:
+            report["selected_caller"] = hex(caller)
         report["uses"] = []
         try:
             flow = Flow(text, header, document)
             # A loop can defeat the backwards trace without hiding later consumers.
             report["uses"] = follow_uses(flow, pc, int(register[1:]), after)
+            report["across_calls"] = follow_across_calls(flow, pc, int(register[1:]), after)
             details = flow.trace(
                 pc, [register], None if caller is None else caller - text.slide, after
             )
@@ -1522,10 +1679,13 @@ def run_in_hopper():
         if steps:
             buttons.append("Go to evidence…")
         if "strings" not in report:
-            buttons.extend(["Choose caller…", "Follow Uses…"])
+            buttons.extend(["Choose caller…", "Follow Uses…", "Why Unknown?"])
         document.log(message)
         choice = Document.message(dialog_text(message), buttons)
         if choice is None or not 0 < choice < len(buttons):
+            return
+        if buttons[choice] == "Why Unknown?":
+            show_unknown(document, report)
             return
         if buttons[choice] != "Choose caller…":
             break
@@ -1543,7 +1703,7 @@ def run_in_hopper():
             else:
                 write_json(output, report)
     elif buttons[choice] == "Follow Uses…":
-        visit_uses(document, address, report.get("uses", []))
+        visit_uses(document, address, report.get("uses", []), report.get("across_calls"))
     elif choice == 2 and steps:
         go_to_step(document, steps)
 
