@@ -13,12 +13,16 @@ At `0x100001090` in the arm64e PreviewUniversal image, the helper starts at `0x1
 | `site`, `entry`, `entry_bytes` | Selection, containing function and its first instruction |
 | `callers`, `selected_caller`, `inputs` | Direct call sites and the scope of each input in x0–x7. A value present at entry need not be used. |
 | `calls`, `tails`, `branches` | [Call reports](hopper_explain_call.md), possible tail transfers and [branch conditions](hopper_explain_branch.md). The optional `argument_sources` map records tracked register copies. |
+| `calls[].dispatch` | Possible implementations, table slots, authentication evidence and limitations for a [dispatch site](hopper_explain_call.md#read-the-dispatch-report) |
+| `leaf` | A 64-bit arithmetic expression and its supporting instructions for a small, supported function with no calls |
 | `returns`, `possibilities` | Values at supported returns and separate conditional calculations through recognized Objective-C adapters |
 | `references`, `imports` | Immediate constants, possible strings, address calculations, library bindings and Swift or Objective-C runtime calls |
 | `swift` | Slice-wide type, field, protocol, conformance and possible witness table records. Inclusion alone supplies no association with this function. |
 | `evidence`, `coverage`, `warnings` | Supporting bytes and reasons for a partial result. Bounded coverage can include unknown values. |
 
-Choose **Go to evidence…** and enter a number from the Hopper log to visit a caller, call site, implementation or instruction. **Stay here** leaves the cursor there. **Return to origin** takes you back to the exact selection. **Choose caller…** accepts the address of a direct `bl` to this function. Enter the mapped address from the open document.
+Choose **Go to evidence…** and enter a number from the Hopper log to visit a caller, call site, implementation or instruction. **Stay here** leaves the cursor there. **Return to origin** takes you back to the exact selection. **Choose caller…** accepts a caller number from the list or the mapped address of a direct `bl` to this function.
+
+To inspect a candidate from the call site, choose **Explain This Call → Follow Dispatch… → Explain Destination…**. In [DispatchUniversal](dispatch-universal.md#inspect-native-swift-dispatch) the expression `load64(x20) × x0` describes the operations in the body. The caller supplies the meaning of the value at `x20`.
 
 **Save report…** writes JSON by default. Give the file a `.md` extension for a readable summary and numbered evidence. **Save proposal…** is available for a bounded, single-message helper with no other calls or decisions. It suggests a selector comment and a label for an unnamed or automatically named function. A reviewed name is preserved. Use [Apply Annotations](hopper_apply_annotations.md) to review the old and new values before making any change. An offline proposal assumes blank fields, so generate a fresh proposal inside Hopper when a field already has a value.
 

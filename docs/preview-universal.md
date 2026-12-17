@@ -21,7 +21,7 @@ Extract the archive and open its folder in Terminal. It contains the matching to
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-The screenshots show **Hopper Disassembler 6.6.3 on macOS** with the bundled PreviewUniversal sample. The menu and function, branch and return navigation dialogs show v1.9.0. Earlier captures show v1.7.0 and v1.8.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions]({{ source }}/examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The screenshots show **Hopper Disassembler 6.6.3 on macOS** with the bundled PreviewUniversal sample. The Follow Dispatch dialogs show v1.10.0. Earlier captures show v1.7.0 through v1.9.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions]({{ source }}/examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
 
 ## Install the Scripts menu
 
@@ -233,7 +233,17 @@ Each dialog performs one action. Run the command again on the same `bl` to take 
 
 ### Visit a candidate method
 
-Choose **Go to method…** and enter the number beside PosterRenderer in the full method list in Hopper’s log, here `2`. Click **OK**.
+At `0x100001090` choose **Scripts → Explain This Call** again. The call reaches the Objective-C stub. The two possible origins for `x0` explain why a selector alone leaves the receiver unknown.
+
+[![Hopper shows two possible receiver origins and the Follow Dispatch button](assets/preview-universal/preview-dispatch.png){: width="1142" height="208" loading="lazy" }](assets/preview-universal/preview-dispatch.png)
+
+Choose **Follow Dispatch…**. The two numbered choices show the implementation addresses. Use **Why Unknown?** to see what the trace leaves open.
+
+[![Hopper lists the ThumbnailRenderer and PosterRenderer implementations](assets/preview-universal/preview-choices.png){: width="512" height="96" loading="lazy" }](assets/preview-universal/preview-choices.png)
+
+Choose **2** for PosterRenderer. The entry at `0x1000010d4` adapts the arguments and transfers to `0x100001230`. Choose **Explain Destination…** to examine that body. Use **Save Investigation…** to preserve the call, selection and destination together, then **Return to origin** to restore `0x100001090`. You can [try the same workflow with a Swift protocol](dispatch-universal.md#inspect-native-swift-dispatch).
+
+To inspect the adapter itself, run **Explain This Call** at the original call again. Choose **Go to method…** and enter the number beside PosterRenderer in the full method list in Hopper’s log, here `2`. Click **OK**.
 
 [![Hopper asks for the method number from the report with 2 entered](assets/preview-universal/method-number.png){: width="480" height="157" loading="lazy" }](assets/preview-universal/method-number.png)
 

@@ -1,9 +1,9 @@
 title: Hopper Reverse Toolkit
-description: Explain functions, branches, calls and register values on Apple silicon, export Hopper analysis and generate architecture diagrams.
+description: Follow Swift, Objective-C, C and C++ calls on Apple silicon, inspect possible implementations in Hopper and generate architecture diagrams.
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v1.9.0
+release: v1.10.0
 include:
   - _hopper_utils.md
 exclude:
