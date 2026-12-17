@@ -1,0 +1,19 @@
+mermaid:
+  command: |-
+    generate_mermaid.py \
+      enriched_analysis.json
+  output: Creates <code>subsystems.mmd</code>, <code>hotspots.mmd</code>, and <code>callflow.mmd</code>.
+  guide: generate_mermaid
+c4:
+  command: |-
+    generate_c4_architecture.py \
+      enriched_analysis.json
+  output: Creates <code>c4_architecture.mmd</code> and <code>c4_architecture.puml</code>.
+  guide: generate_c4_architecture
+graphml:
+  command: |-
+    export_graphml.py \
+      <em>"$binary.callgraph.json"</em> \
+      calls.graphml
+  output: Creates <code>calls.graphml</code> directly from the call graph export.
+  guide: export_graphml

@@ -1,0 +1,14 @@
+Inside Hopper:
+  hopper_export_metadata: Export metadata
+  hopper_export_callgraph: Export the call graph
+  hopper_export_rust_analysis: Analyze Rust symbols
+  hopper_apply_annotations: Apply annotations
+Command line:
+  enrich_hopper_exports: Enrich exports
+  generate_mermaid: Generate Mermaid diagrams
+  json_to_mermaid_architecture: Map the architecture
+  generate_c4_architecture: Generate C4 diagrams
+  export_graphml: Export GraphML
+Developer guides:
+  hopper_6_2_1_python_api: Hopper 6.2.1 Python API
+  _hopper_utils: Shared Python helpers

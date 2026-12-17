@@ -1,0 +1,22 @@
+title: Hopper Reverse Toolkit
+description: Export Hopper analysis with Python, map function calls, and generate architecture diagrams.
+url: https://hendrikreh.github.io
+baseurl: /hopper_reverse_toolkit
+repository: HendrikReh/hopper_reverse_toolkit
+release: v1.6.1
+include:
+  - _hopper_utils.md
+exclude:
+  - assets/README.md
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+titles_from_headings:
+  strip_title: true
+optional_front_matter:
+  remove_originals: true
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: reference

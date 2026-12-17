@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 540" width="700" height="540">
+  <title>Folded paper grasshopper in flight</title>
+  <defs>
+    <linearGradient id="lime" x2=".28" y2="1">
+      <stop stop-color="#f0ff79"/><stop offset=".48" stop-color="#cefa38"/><stop offset="1" stop-color="#91d416"/>
+    </linearGradient>
+    <linearGradient id="grass" x2=".92" y2=".38">
+      <stop stop-color="#3b8c0b"/><stop offset=".38" stop-color="#8fce13"/><stop offset="1" stop-color="#b5ec25"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".32" y2="1">
+      <stop stop-color="#123e0b"/><stop offset=".6" stop-color="#33750b"/><stop offset="1" stop-color="#6fb70d"/>
+    </linearGradient>
+    <linearGradient id="pine" x2=".9" y2=".55">
+      <stop stop-color="#062b13"/><stop offset=".54" stop-color="#155609"/><stop offset="1" stop-color="#438510"/>
+    </linearGradient>
+    <linearGradient id="thigh" x2="1" y2=".78">
+      <stop stop-color="#daff38"/><stop offset=".75" stop-color="#9ad700"/><stop offset="1" stop-color="#80b816"/>
+    </linearGradient>
+    <filter id="paper">
+      <feTurbulence type="fractalNoise" baseFrequency=".67" numOctaves="3" stitchTiles="stitch" result="fibers"/>
+      <feColorMatrix in="fibers" type="saturate" values="0"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope=".45"/>
+      </feComponentTransfer>
+      <feComposite in2="SourceGraphic" operator="in" result="grain"/>
+      <feBlend in="SourceGraphic" in2="grain" mode="multiply"/>
+    </filter>
+    <filter id="blur" x="-.1" y="-.9" width="1.2" height="2.8">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+  </defs>
+
+  <g fill="#4a700a" transform="rotate(-8 370 472)" filter="url(#blur)" opacity=".2">
+    <ellipse cx="371" cy="472" rx="245" ry="12"/>
+    <ellipse cx="407" cy="474" rx="124" ry="16"/>
+  </g>
+
+  <!-- The hex addresses and crosshairs echo a disassembly view. -->
+  <g stroke="#709151" fill="none" stroke-width="1.1" opacity=".8">
+    <path d="M56 59h14m-7-7v14m555 392h14m-7-7v14M31 306h14m-7-7v14M441 47h14m-7-7v14"/>
+    <path d="M66 160h101l48 48m219 87 69 69h108"/>
+    <circle cx="66" cy="160" r="3" fill="#709151"/><circle cx="611" cy="364" r="3" fill="#709151"/>
+  </g>
+  <g fill="#567442" font-family="ui-monospace,Menlo,monospace" font-size="13">
+    <text x="64" y="147">0x100003F20</text>
+    <text x="520" y="351">0x100004A18</text>
+  </g>
+
+  <g filter="url(#paper)">
+    <!-- Antennae and far legs -->
+    <path fill="#377509" d="M586 133Q615 48 695 24Q610 44 581 133ZM591 140Q644 67 699 51Q642 62 586 137Z"/>
+    <path fill="url(#fold)" d="m554 185 19 46 69 12 44 43-38-50-63-24Z"/>
+    <path fill="#a2d024" d="m573 231 75 5-63-24Z"/>
+    <path fill="#386e02" d="m354 324-148 57-35 42 46-33 132-56Z"/>
+    <path fill="url(#grass)" d="m206 381 11 9 123-63Z"/>
+
+    <!-- Abdomen, wing and thorax -->
+    <path fill="url(#pine)" d="m97 316 452-173 3 39-66 99-89 53-127 8Z"/>
+    <path fill="url(#fold)" d="m97 316 173 26 96-74Z"/>
+    <path fill="#133f11" d="m270 342 127-8-43-59Z"/>
+    <path fill="url(#pine)" d="m354 275 43 59 82-91Z"/>
+    <path fill="url(#grass)" d="m397 334 89-53-7-38-39 17Z"/>
+    <path fill="url(#pine)" d="m486 281 63-138-70 100Z"/>
+    <path fill="url(#lime)" d="m97 316 260-105-36 88Z"/>
+    <path fill="url(#grass)" d="m218 306 139-95-36 88Z"/>
+    <path fill="url(#lime)" d="m301 225 248-82-70 100-89 13Z"/>
+    <path fill="#90c913" d="m315 220 75-26 89 49Z"/>
+    <path fill="url(#fold)" d="m549 143 26 34-48 75-12-30Z"/>
+    <path fill="#31700d" d="m549 143-22 109-12-30Z"/>
+    <path fill="url(#pine)" d="m549 143 7 47-29 62Z"/>
+
+    <!-- Near foreleg and folded head -->
+    <path fill="url(#fold)" d="m527 252 78 14 49 57-40-67-61-27-4-86Z"/>
+    <path fill="url(#grass)" d="m527 252 23-22 64 26Z"/>
+    <path fill="#9ad12e" d="m614 256-9 10 49 57Z"/>
+    <path fill="url(#pine)" d="m549 143 42-19 24 19-9 58-13 8-7-6-12 26-10-25-16-9Z"/>
+    <path fill="#559807" d="m549 143 44 66-32-16Z"/>
+    <path fill="#95cf0f" d="m549 143 9-12 34-9 23 21-9 58-13 8Z"/>
+    <path fill="url(#lime)" d="m558 131 34-9 23 21-29-1Z"/>
+    <path fill="url(#grass)" d="m586 142 29 1-9 58-13 8Z"/>
+    <path fill="#649d0c" d="m549 143 37-1 7 67Z"/>
+    <path fill="#c6ef31" d="m549 143 9-12 28 11Z"/>
+
+    <!-- Hind leg -->
+    <path fill="url(#fold)" d="m261 102 25 81-129 233-90 29-53 50 44-62 84-32Z"/>
+    <path fill="url(#grass)" d="m261 102-8 71-96 243-15-15Z"/>
+    <path fill="url(#pine)" d="m261 102 25 81-33-10Z"/>
+    <path fill="#539607" d="m58 433 99-17-15-15Z"/>
+    <path fill="#a9d81b" d="m58 433 9 12-53 50Z"/>
+    <path fill="url(#pine)" d="m261 102 114 210 92-64Z"/>
+    <path fill="url(#thigh)" d="m261 102 206 146-100 53Z"/>
+    <path fill="url(#lime)" d="m261 102 206 146-94-48Z"/>
+    <path fill="none" stroke="#f8ffc2" stroke-width="1.7" opacity=".84" d="m142 401 119-299 206 146-100 53M98 316l85-34m47-18 91-37M390 194l89 49 70-100 9-12 34-9 23 21-29-1-28-11M527 252l23-22 64 26 40 67"/>
+    <path fill="none" stroke="#112f08" stroke-width="1.3" opacity=".48" d="m261 102 106 199 100-53m-196 94 83-67m43 59 44-73m38-18 7 38m41-29 22-109m37-1 7 67M58 433l9 12 90-29-15-15"/>
+  </g>
+</svg>

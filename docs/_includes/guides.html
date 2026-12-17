@@ -1,0 +1,13 @@
+{% for group in site.data.guides %}
+  <section class="guide-group">
+    <h3>{{ group[0] }}</h3>
+    {% for guide in group[1] %}
+      {% assign filename = guide[0] | append: ".md" %}
+      {% assign url = guide[0] | append: ".html" %}
+      <a href="{{ url | relative_url }}"{% if page.name == filename %} aria-current="page"{% endif %}>
+        <span>{{ guide[1] }}{% unless group[0] == "Developer guides" or include.compact %}<code>{{ guide[0] }}.py</code>{% endunless %}</span>
+        {% unless include.compact %}<svg aria-hidden="true"><use href="#arrow"/></svg>{% endunless %}
+      </a>
+    {% endfor %}
+  </section>
+{% endfor %}

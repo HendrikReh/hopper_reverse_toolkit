@@ -1,0 +1,86 @@
+---
+layout: default
+---
+<section class="hero">
+  <div class="wrap">
+    <div class="intro">
+      <a class="release" href="https://github.com/{{ site.repository }}/releases/tag/{{ site.release }}">
+        <span>{{ site.release }}</span> Release notes <svg class="small" aria-hidden="true"><use href="#external"/></svg>
+      </a>
+      <h1>Hopper<br>Reverse Toolkit</h1>
+      <p>Map function calls, generate architecture diagrams, and write annotations back to Hopper Disassembler.</p>
+      <div class="actions">
+        <a class="button download" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip">
+          <svg aria-hidden="true"><use href="#download"/></svg>Download ZIP
+        </a>
+        <a class="button" href="#documentation"><svg aria-hidden="true"><use href="#book"/></svg>View docs</a>
+      </div>
+      <ul class="requirements" aria-label="Requirements">
+        <li>Hopper v6</li>
+        <li>Python 3.10+</li>
+        <li>macOS</li>
+      </ul>
+    </div>
+    <div class="illustration" aria-hidden="true">
+      <img src="{{ '/assets/origami.svg' | relative_url }}" alt="" width="700" height="540" fetchpriority="high">
+    </div>
+  </div>
+</section>
+<section class="wrap start" id="quick-start">
+  <div>
+    <h2>Quick start</h2>
+    <ol>
+      <li><h3>Export from Hopper</h3>
+        <p>Unzip the toolkit. Once Hopper finishes analyzing your binary, use <strong>Scripts → Run Script</strong> to run both exporters.</p>
+        <a href="hopper_export_metadata.html"><code>hopper_export_metadata.py</code></a>
+        <a href="hopper_export_callgraph.html"><code>hopper_export_callgraph.py</code></a>
+      </li>
+      <li><h3>Generate a diagram</h3>
+        <p>Open Terminal in the toolkit folder and choose a format. Replace <code>/path/to/App</code> with your binary’s path before running the commands.</p>
+      </li>
+      <li><h3>Review the results</h3>
+        <p>Open the output in a compatible viewer. You can also <a href="hopper_apply_annotations.html">apply reviewed annotations</a> to the original Hopper document.</p>
+      </li>
+    </ol>
+  </div>
+  <div class="examples">
+    <div class="terminal">
+      <div class="terminal-bar">
+        <svg aria-hidden="true"><use href="#terminal"/></svg> Terminal
+        <button class="copy" type="button" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span aria-live="polite">Copy</span></button>
+      </div>
+      <div class="formats" role="group" aria-label="Output format" hidden>
+        <button type="button" aria-pressed="true" aria-controls="mermaid">Mermaid</button>
+        <button type="button" aria-pressed="false" aria-controls="c4">C4</button>
+        <button type="button" aria-pressed="false" aria-controls="graphml">GraphML</button>
+      </div>
+      {% for format in site.data.examples %}
+      <div class="example" id="{{ format[0] }}">
+        <pre><code><span>binary=</span><em>"/path/to/App"</em>
+
+{% unless format[0] == "graphml" %}<span>python3</span> enrich_hopper_exports.py \
+  <em>"$binary.hopper_export.json"</em> \
+  <em>"$binary.callgraph.json"</em>
+
+{% endunless %}<span>python3</span> {{ format[1].command }}</code></pre>
+        <p>{{ format[1].output }} <a href="{{ format[1].guide }}.html">Script reference <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a></p>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+<section class="docs" id="documentation">
+  <div class="wrap">
+    <div class="docs-bar">
+      <h2>Documentation</h2>
+      <label class="filter" hidden>
+        <svg aria-hidden="true"><use href="#search"/></svg>
+        <input type="search" autocomplete="off" placeholder="Find a script or guide" aria-label="Find a script or guide">
+      </label>
+    </div>
+    <div class="catalog">
+      {% include guides.html %}
+    </div>
+    <p class="empty" role="status" hidden>No matching guides. Try another name or clear the search.</p>
+  </div>
+</section>
