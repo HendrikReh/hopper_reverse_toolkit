@@ -1,6 +1,6 @@
 # hopper_export_callgraph.py
 
-**Version**: 1.10.0
+**Version**: 1.11.0
 **Hopper menu** · **Scripts → Export Call Graph**
 
 ## Purpose
@@ -46,7 +46,7 @@ output_path = export_callgraph(document)
 ```json
 {
   "tool": "hopper_export_callgraph.py",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "schema_version": 1,
   "analysis_state": "ready",
   "image": { ... },

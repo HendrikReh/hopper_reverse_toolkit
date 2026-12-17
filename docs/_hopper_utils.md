@@ -8,6 +8,10 @@
 | `_semantic_graph.py` | Group Hopper references by call site, verify the matching slice and build the physical and logical graph views |
 | `_swift_metadata.py` | Read bounded Swift type, field, protocol and conformance records |
 | `_dispatch.py` | Trace dispatch, verify table slots and collect evidence for possible implementations |
+| `_expressions.py` | Evaluate bounded integer calculations through direct calls |
+| `_swift_layout.py` | Match Swift field records and offset vectors to initialization stores |
+| `_result_flow.py` | Explain conditional returns and compare calls that test the same bit |
+| `_investigation.py` | Validate saved reports and rebuild the evidence from the selected slice |
 | `_architecture.py` | Rank subsystems, select representative functions and count cross-subsystem calls for Mermaid and PlantUML |
 | `hopper_export_callgraph.py` | Provide `atomic_output` and `write_json` for all output formats |
 | `hopper_export_rust_analysis.py` | Provide `demangle_symbols` and `guess_crate` for enrichment and Rust analysis |

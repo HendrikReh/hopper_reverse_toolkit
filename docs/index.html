@@ -9,7 +9,7 @@ layout: default
         <path fill="currentColor" d="M1 14Q122-5 271 4q26 2 38 7l-6 2 4 3C212 4 81 10 8 19l-7-2 5-2Z"/>
         <path fill="none" stroke="currentColor" stroke-width="2" d="M25 19Q147 2 277 11"/>
       </svg></span>.</h1>
-      <p>Follow indirect calls on Apple silicon. Inspect possible Swift, Objective-C, C and C++ implementations in Hopper Disassembler.</p>
+      <p>Trace calls on Apple silicon. See how Swift, Objective-C, C and C++ functions calculate a result and where the value goes next.</p>
       <div class="buttons">
         <a class="cta main-action" href="#quick-start">Get started <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
         <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Download ZIP</a>
@@ -59,6 +59,9 @@ layout: default
       </li>
       <li><h3>Inspect a Swift protocol</h3>
         <p>Open <a href="dispatch-universal.html#inspect-native-swift-dispatch">DispatchUniversal</a> as AArch64e. At <code>0x100001504</code>, follow the two implementations of <code>Rendering</code> and check their witness table slots.</p>
+      </li>
+      <li><h3>Compare possible results</h3>
+        <p>Open <a href="state-universal.html">StateUniversal</a> as AArch64e. At <code>0x1000011f8</code> choose <a href="hopper_explain_call.html#explain-a-result">Explain This Call → Explain Result…</a>. See how the price becomes 15 or 57, then choose <strong>Compare Paths…</strong> to check which other results go with each price.</p>
       </li>
       <li><h3>Generate a diagram</h3>
         <p>Run <a href="hopper_export_metadata.html">Export Metadata</a> and <a href="hopper_export_callgraph.html">Export Call Graph</a> from the Scripts menu. In Terminal, open the toolkit folder and run the commands for your format, replacing <code>/path/to/App</code> with your binary’s path.</p>

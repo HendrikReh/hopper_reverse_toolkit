@@ -6,6 +6,44 @@ Select a call instruction in a local arm64 or arm64e Mach-O document. Run **Scri
 
 **Choose caller…** scopes the trace to a direct `bl` into the current function. The call dialog offers this choice when there is no unique direct caller. Enter a caller number from the prompt, or type the call site in Hopper’s address space, such as `0x100000f14`. You can switch callers using the original numbers. If no callers are listed, enter an address. [Explain This Function](hopper_explain_function.md), [Explain This Value](hopper_explain_value.md) and [Explain This Branch](hopper_explain_branch.md) accept the same inputs.
 
+## Explain a result
+
+Choose **Explain Result…** on the call dialog. You can also open it from [Explain This Function](hopper_explain_function.md) or after selecting an implementation in **Follow Dispatch…**. Selecting a candidate narrows the calculation on screen. The full call report retains the other alternatives. On crowded dialogs open **More…** for additional actions.
+
+- **Show Evidence…** takes a number from the log. Follow an instruction or field record and choose **Return to origin** to restore your selection.
+- **Compare Paths…** checks sibling calls in the same caller for a matching tested bit. Read each group as possible results under one condition. Calls without that shared evidence stay separate. [Compare three wrappers in DispatchUniversal](dispatch-universal.md#compare-related-results).
+- **Follow Uses…** starts immediately after the call. Choose a numbered instruction, or **More…** for a longer list. This works even if the return value is unknown. To start at another instruction, use [Explain This Value](hopper_explain_value.md#follow-uses).
+- **Save Investigation…** saves the full report, optional implementation and optional destination. JSON can be reopened. Markdown includes the numbered evidence for reading.
+- **Save Proposal…** creates a separate JSON file with a conditional comment, the previous comment and expected instruction bytes. Review it in [Apply Annotations](hopper_apply_annotations.md). The explainer makes no edits.
+
+### Read the calculation
+
+The schema stays at version 1. Each call adds a `result_flow` object. An empty `alternatives` list means there was insufficient proof. Read `limitations` for the reason. A candidate is a conditional calculation. It cannot confirm dynamic dispatch.
+
+| Field | Meaning |
+|---|---|
+| `alternatives[].method_result` | Integer returned by the candidate body |
+| `alternatives[].value` | Result returned by the enclosing wrapper after its own arithmetic |
+| `outer_result` | Optional additional caller result on a supported forwarding path |
+| `condition`, `caller` | Tested bit, its producing address and value when available, and the incoming call site |
+| `calculation`, `fields`, `evidence` | Arithmetic, supported field offsets and stores, and the instructions or records behind the result |
+| `uses` | Ordered consumers of the returned register, independent of the alternatives |
+
+The evaluator follows up to three nested direct calls, at most 64 instructions per supported body and 192 across the chain. It tracks 32-bit and 64-bit integer operations with wraparound and uses the instruction’s condition flags for comparisons. It stops at unsupported control flow, mutation across nested calls or an unverified load. Field names require compatible Swift metadata, an offset and a matching initialization store. Inline protocol values also require a compatible value witness table. The reader checks local storage size, stride and flags or a known imported integer witness. The supported layouts include fixed Swift `Int` fields and local superclass fields. Generic, resilient, boxed or escaping state can remain unknown. [Try StateUniversal](state-universal.md).
+
+### Reopen an investigation
+
+Choose **Scripts → Explain This Call → Open Investigation…**. At a busy call use **More… → Open Investigation…**. You can start on an ordinary instruction in the same document. Select a saved investigation JSON or an ordinary call report. The script checks the slice identity, original bytes and recomputed evidence. It accounts for a different load address or an extracted copy of the same slice. It refreshes names and comments from the current document. Compatible v1.10 reports can acquire new result evidence. If the check fails, choose the original slice or repeat the analysis.
+
+From the toolkit root, use `--save-investigation` for a reopenable JSON file. `--compare-paths` adds a `comparison` list to the ordinary JSON report. Reopening takes the call and caller from the file. The result proposal and the selector or import proposal produced with `--annotations` are separate outputs.
+
+```sh
+python3 hopper_explain_call.py examples/DispatchUniversal 0x100001504 --arch arm64e \
+  --compare-paths --follow-uses --out-json report.json --save-investigation dispatch.json
+python3 hopper_explain_call.py examples/DispatchUniversal --arch arm64e \
+  --open-investigation dispatch.json --out-md dispatch.md --result-proposal results.json
+```
+
 ## Follow a dispatch
 
 If the report contains `dispatch`, choose **Follow Dispatch…**. The numbered buttons open the first three candidates. For longer lists, use **More…** and enter a number from the Hopper log. **Candidates** takes you back to the list.

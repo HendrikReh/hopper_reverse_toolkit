@@ -1,6 +1,6 @@
 # DispatchUniversal walkthrough
 
-Why does a function with one direct call produce two different results? Open [DispatchUniversal](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/DispatchUniversal) in Hopper 6, select **AArch64e** and wait for background analysis. These screenshots use the bundled stripped sample in Hopper 6.6.3. You can complete the exercise without running it.
+Why does a function with one direct call produce two different results? Open [DispatchUniversal](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/DispatchUniversal) in Hopper 6, select **AArch64e** and wait for background analysis. The screenshots use the bundled stripped sample. The result dialogs show v1.11.0 in Hopper 6.7.0. Earlier screenshots use Hopper 6.6.3. You can complete the exercise without running it.
 
 [Install the eight scripts](preview-universal.md#install-the-scripts-menu) · [Source, build and address card](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/dispatch/README.md)
 
@@ -40,6 +40,18 @@ Choose **Explain Destination…**. Hopper moves to the function, which loads a 6
 
 **Copy Summary** copies the current findings. Choose **Save Investigation…** and enter `thumbnail.json` for the call, selected candidate and function report or `thumbnail.md` for a readable explanation. Choose **Return to origin** to restore `0x100001504`. Run **Explain This Call → Follow Dispatch… → 2** and compare the `Poster` slot at `0x100004050` with the first one. It leads to `0x10000133c`. Neither selection changes the runtime target in the saved report.
 
+## Compare related results
+
+At `0x100001504` choose **Scripts → Explain This Call → Explain Result…**. Look for the stored fields in the two calculations. The thumbnail scales 3 by 64. The poster adds a margin of 12 to 3 × 512. The wrapper adds one to each. This margin explains why the poster gives **1549** here and **1537** in [PreviewUniversal](preview-universal.md#explain-the-result).
+
+[![Hopper identifies Thumbnail.scale and Poster.margin in the two results](assets/dispatch-universal/dispatch-results.png){: width="926" height="144" loading="lazy" }](assets/dispatch-universal/dispatch-results.png)
+
+Choose **Compare Paths…**. The class method and closure depend on bit 0 of the same call result at `0x100000f8c`. Read one group at a time. The three wrappers can give `193, 9, 5` or `1549, 16, 11`. Choosing the first protocol result and the second class result would require the same bit to be both zero and one.
+
+[![Two consistent groups of protocol, class and closure results in Hopper](assets/dispatch-universal/dispatch-paths.png){: width="500" height="192" loading="lazy" }](assets/dispatch-universal/dispatch-paths.png)
+
+Choose **Back** twice and **Open Investigation…**. Select the `thumbnail.json` you saved earlier. The selected candidate narrows the calculation. The full report preserves both possible implementations. **Go to destination…** lets you revisit the verified body.
+
 ## Compare four other kinds of indirect calls
 
 Repeat **Explain This Call → Follow Dispatch…** at each address. These captures use arm64e. For the other slice use the arm64 column below.
@@ -62,11 +74,19 @@ At `0x100001848`, follow the function pointer to `0x100001888`. Compare its arit
 
 [![Hopper traces the C callback through an authenticated register call](assets/dispatch-universal/callback-call.png){: width="564" height="112" loading="lazy" }](assets/dispatch-universal/callback-call.png)
 
+Choose **Explain Result…**. The callback doubles 3 to give 6. The wrapper returns 7. A further addition at the next level gives 9. Check each return before assigning a value to a function.
+
+[![The callback wrapper returns 7 and its outer caller returns 9](assets/dispatch-universal/callback-result.png){: width="926" height="128" loading="lazy" }](assets/dispatch-universal/callback-result.png)
+
 ### C++ virtual method
 
 At `0x1000018b4`, inspect the first virtual method slot. The runtime type information (RTTI) identifies `Paper`. Check the method in [Virtual.cpp](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/dispatch/Virtual.cpp).
 
 [![Hopper identifies Paper and the candidate in the first virtual method slot](assets/dispatch-universal/virtual-call.png){: width="564" height="128" loading="lazy" }](assets/dispatch-universal/virtual-call.png)
+
+Choose **Explain Result…**. This implementation multiplies 3 by 4. The wrapper returns 13 and the outer caller returns 15. Compare the argument and adjustment with the C example above. Continue with [StateUniversal](state-universal.md) for inherited fields and closure captures.
+
+[![The virtual method leads to a wrapper result of 13 and an outer result of 15](assets/dispatch-universal/virtual-result.png){: width="926" height="128" loading="lazy" }](assets/dispatch-universal/virtual-result.png)
 
 ### Check both slices
 

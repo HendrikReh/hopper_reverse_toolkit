@@ -8,8 +8,10 @@
         <span>{{ guide[1] }}
           {% unless group[0] == "Developer guides" or include.compact %}
             {% if guide[0] == "preview-universal" %}
-              <small>44 Hopper screenshots · {{ site.release }}</small>
+              <small>47 Hopper screenshots · {{ site.release }}</small>
             {% elsif guide[0] == "dispatch-universal" %}
+              <small>14 Hopper screenshots · {{ site.release }}</small>
+            {% elsif guide[0] == "state-universal" %}
               <small>10 Hopper screenshots · {{ site.release }}</small>
             {% else %}
               <code>{{ guide[0] }}.py</code>
