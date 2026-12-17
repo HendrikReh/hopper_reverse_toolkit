@@ -3,6 +3,8 @@ Version: 1.7.0
 
 This folder contains reusable prompt templates for architecture reconstruction, security triage, flow mapping, and Hopper annotation generation from Hopper-derived artifacts.
 
+Try [all six prompts on PreviewUniversal](../docs/preview-universal.md#use-the-prompt-pack) with example questions and checks for each answer.
+
 ## Recommended inputs
 - `enriched_analysis.json`
 - `architecture_summary.md`

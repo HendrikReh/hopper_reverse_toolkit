@@ -1,6 +1,8 @@
 # Explain This Call
 
-Select an instruction in a local arm64 or arm64e Mach-O document. Run **Scripts → Run Script → hopper_explain_call.py**. The script works on its own. It reads the current selection and original file and requires no metadata export, network service or model.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Explain This Call with PreviewUniversal](preview-universal.md#explain-this-call)
+
+Select a call instruction in a local arm64 or arm64e Mach-O document. Run **Scripts → Explain This Call**. The script works on its own. It reads the current selection and original file and requires no metadata export, network service or model.
 
 A report for the [Swift fixture](../tests/fixtures/Preview.swift) shows a direct call to a linker stub, an import of `_objc_msgSend`, the selector `renderPage:` and two matching methods. A selector match is a candidate. The report leaves the actual receiver unknown. A second address beside a method indicates a recognized tail branch. The caller name can remain anonymous in a stripped build.
 
@@ -10,11 +12,14 @@ A report for the [Swift fixture](../tests/fixtures/Preview.swift) shows a direct
 
 ## Run from the Hopper Python console
 
-Select the call instruction first. The `>>>` prompt accepts Python. Typing `run hopper_explain_call.py` there causes a `SyntaxError`. To run the script from that prompt, replace the example path with the absolute path to your copy and enter these two lines.
+Select the call instruction first. The `>>>` prompt accepts Python. Typing `run hopper_explain_call.py` there causes a `SyntaxError`. To use the installed script from that prompt, enter these lines.
 
 ```python
 import runpy
-_ = runpy.run_path("/path/to/hopper_explain_call.py", init_globals={"Document": Document})
+from pathlib import Path
+
+script = Path.home() / "Library/Application Support/Hopper/Scripts/Explain This Call.py"
+_ = runpy.run_path(str(script), init_globals={"Document": Document})
 ```
 
 Passing Hopper’s `Document` to the script makes it use the active document and cursor. The menu and console run the same workflow.
@@ -24,11 +29,11 @@ Passing Hopper’s `Document` to the script makes it use the active document and
 Supply the original unslid virtual address, including the image base. Select a slice for a universal binary. Omit `--arch` for a thin binary.
 
 ```sh
-python3 hopper_explain_call.py ./Preview 0x100001090 --arch arm64e \
+python3 hopper_explain_call.py examples/PreviewUniversal 0x100001090 --arch arm64e \
   --out-json report.json --annotations proposed.json
 ```
 
-This address is an example from one build. The CLI prints the explanation and writes only the outputs you request. An offline proposal expects an empty inline comment. Generate a proposal inside Hopper to review an existing comment. Neither mode executes the input binary.
+Use `0x100000fb8 --arch arm64` for the other slice of [the included binary](../examples/README.md). Rebuilt copies can have different addresses. The CLI prints the explanation and writes only the outputs you request. An offline proposal expects an empty inline comment. Generate a proposal inside Hopper to review an existing comment. Neither mode executes the input binary.
 
 ## Reproduce the Swift case
 

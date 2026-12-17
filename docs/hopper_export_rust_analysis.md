@@ -1,7 +1,7 @@
 # hopper_export_rust_analysis.py
 
 **Version**: 1.7.0
-**Runs in**: Hopper (Scripts > Run Script)
+**Hopper menu** · **Scripts → Export Rust Analysis**
 
 ## Purpose
 
@@ -33,7 +33,7 @@ The script recognizes these crate tokens: `tokio`, `axum`, `hyper`, `serde`, `tr
 
 ## Usage
 
-Run inside Hopper via **Scripts > Run Script**. No arguments needed.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu), then choose **Scripts → Export Rust Analysis** in the active document. The [PreviewUniversal walkthrough](preview-universal.md#export-from-hopper) shows how to check the output on both architectures.
 
 For programmatic use, pass an existing Hopper document to the export function.
 

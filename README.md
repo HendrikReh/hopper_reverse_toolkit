@@ -14,11 +14,16 @@ This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable a
 
 **New in [v1.7.0](CHANGELOG.md#v170)** — [Explain This Call](docs/hopper_explain_call.md) follows Apple silicon calls through linker stubs, identifies Objective-C selectors and lists matching methods. Mach-O annotations now require a matching build, slice and instruction bytes.
 
+**[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
+
+Follow one call from a stripped Apple silicon binary to two possible methods. Check the program's output, generate the diagrams and add reviewed annotations to your Hopper database.
+
 ## Table of contents
 
 - [About Hopper](#about-hopper)
 - [Included files and versions](#included-files-and-versions)
 - [Quick start](#quick-start)
+- [Hopper and toolkit walkthrough](docs/preview-universal.md)
 - [Artifact guide](#artifact-guide)
 - [Recommended workflow](#recommended-workflow)
 - [Prompt pack](#prompt-pack)
@@ -65,49 +70,50 @@ For Hopper scripting details beyond the toolkit workflow, see [`docs/hopper_6_2_
 
 ## Quick start
 
-Use the scripts in this checkout. Each Hopper script runs on its own. Keep the command-line tools and their Python modules together.
+[Install the five standalone scripts](docs/preview-universal.md#install-the-scripts-menu) in `~/Library/Application Support/Hopper/Scripts/`. Choose **Scripts → Reload Script Folder Content** in Hopper. Keep the command-line tools and their Python modules together in the checkout.
 
 ### Explain a single call
 
-In Hopper, select a call instruction in an arm64 or arm64e Mach-O file and run **Scripts → Run Script → hopper_explain_call.py**. No prior export is needed. Inspect the direct target, import binding, selector and candidate methods. Navigate to a candidate or save the evidence and a comment proposal separately.
+1. Open [`examples/PreviewUniversal`](examples/PreviewUniversal) in Hopper and choose **arm64e**. Wait for background analysis to finish.
+2. Choose **Navigate → Go To Address or Symbol…** and enter `0x100001090`. On **arm64**, enter `0x100000fb8`.
+3. Click the `bl` instruction and choose **Scripts → Explain This Call**. Expect `renderPage:` and two candidate methods. Use **Go to method…** to visit one, or save a report and a separate comment proposal. No console or export is required.
 
-For offline analysis, pass a virtual address from the selected slice. Replace the sample path and address with your own.
+For offline analysis, run this from the repository root with Python 3.10+ and Apple Command Line Tools.
 
 ```sh
-python3 hopper_explain_call.py ./Preview 0x100001090 --arch arm64e --out-json report.json --annotations proposed.json
+python3 hopper_explain_call.py examples/PreviewUniversal 0x100001090 --arch arm64e
 ```
 
-[Try the compiled Swift example](docs/hopper_explain_call.md#reproduce-the-swift-case). Apple Command Line Tools provide import and method resolution and Swift demangling.
+See the [walkthrough](docs/preview-universal.md#explain-this-call) for the expected output and the [command-line reference](docs/hopper_explain_call.md#run-without-hopper) for JSON and annotation options.
 
 ### Analyze a whole image
 
 #### 1. Export inside Hopper
-Run these from `Scripts → Run Script`:
-1. `hopper_export_metadata.py`
-2. `hopper_export_callgraph.py`
-3. `hopper_export_rust_analysis.py` (optional)
 
-Typical outputs written next to the executable:
-- `<binary>.hopper_export.json`
-- `<binary>.callgraph.json`
-- `<binary>.analysis.json`
+Use these commands on a writable copy of the input. [Separate the two sample slices](docs/preview-universal.md#open-the-sample) to keep the outputs distinct.
+
+| Menu command | Output beside the executable |
+|---|---|
+| **Scripts → Export Metadata** | `<binary>.hopper_export.json` |
+| **Scripts → Export Call Graph** | `<binary>.callgraph.json` |
+| **Scripts → Export Rust Analysis** (optional) | `<binary>.analysis.json` |
 
 Let Hopper finish background analysis before exporting. If analysis is still running, the scripts log a warning and continue. Run the export again after analysis finishes to capture missing results.
 
 #### 2. Enrich and render outside Hopper
 ```bash
-python enrich_hopper_exports.py /path/to/binary.hopper_export.json /path/to/binary.callgraph.json --out-json enriched_analysis.json --out-md architecture_summary.md
-python generate_mermaid.py enriched_analysis.json --subsystems subsystems.mmd --hotspots hotspots.mmd --callflow callflow.mmd
-python json_to_mermaid_architecture.py enriched_analysis.json --out architecture_synthesized.mmd
-python generate_c4_architecture.py enriched_analysis.json --mermaid-out c4_architecture.mmd --plantuml-out c4_architecture.puml
-python export_graphml.py /path/to/binary.callgraph.json /path/to/binary.graphml
+python3 enrich_hopper_exports.py /path/to/binary.hopper_export.json /path/to/binary.callgraph.json --out-json enriched_analysis.json --out-md architecture_summary.md
+python3 generate_mermaid.py enriched_analysis.json --subsystems subsystems.mmd --hotspots hotspots.mmd --callflow callflow.mmd
+python3 json_to_mermaid_architecture.py enriched_analysis.json --out architecture_synthesized.mmd
+python3 generate_c4_architecture.py enriched_analysis.json --mermaid-out c4_architecture.mmd --plantuml-out c4_architecture.puml
+python3 export_graphml.py /path/to/binary.callgraph.json /path/to/binary.graphml
 ```
 
 #### 3. Analyze with the prompt pack
 Use the templates in `prompt_pack/` with the generated JSON, summary, Mermaid, GraphML, and optional Rust analysis artifacts.
 
 #### 4. Write annotations back into Hopper
-Run `hopper_apply_annotations.py` in Hopper and choose the proposal. Review the changes in the log before confirming. For a Mach-O document, start with a fresh proposal or versioned procedure context. Older address-only files must be regenerated.
+Choose **Scripts → Apply Annotations** in Hopper and open the proposal JSON. Review the changes in the log before confirming. For a Mach-O document, start with a fresh proposal or versioned procedure context. Older address-only files must be regenerated.
 
 ## Artifact guide
 
@@ -126,12 +132,12 @@ Run `hopper_apply_annotations.py` in Hopper and choose the proposal. Review the 
 ### Inside Hopper
 - Start with `hopper_export_metadata.py` and `hopper_export_callgraph.py`.
 - Use `hopper_export_rust_analysis.py` when symbol quality or crate inference matters.
-- Use `hopper_apply_annotations.py` only after reviewing the annotation payload; it writes directly to the open document.
+- Choose **Scripts → Apply Annotations** to preview a proposal. Review the log before you apply changes to the open document.
 
 ### Outside Hopper
 - Treat `enriched_analysis.json` as the main handoff artifact.
-- Generate Mermaid or C4 views after enrichment, not before.
-- Use GraphML when you want external graph tooling rather than prompt-driven analysis.
+- Generate Mermaid or C4 views from the enriched JSON.
+- Use GraphML for external graph tools.
 
 ## Prompt pack
 
@@ -151,7 +157,7 @@ The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments
 
 ## Documentation
 
-The `docs/` directory contains detailed documentation for every script and module in the toolkit.
+Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for both slices of [PreviewUniversal](examples/README.md). The references below describe each script's options and output.
 
 ### Script references
 

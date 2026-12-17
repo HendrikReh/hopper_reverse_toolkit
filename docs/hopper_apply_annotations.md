@@ -1,6 +1,8 @@
 # Applying reviewed annotations
 
-Run **Scripts → Run Script → hopper_apply_annotations.py** and choose the proposal JSON. The script validates the full batch and logs the preview before offering **Cancel** or **Apply**. The active document must stay the same. You can also call `preview_annotations(document, payload)` or `apply_annotations(document, payload)` directly. The latter runs validation and applies the changes without a dialog.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Apply Annotations with PreviewUniversal](preview-universal.md#apply-annotations)
+
+Run **Scripts → Apply Annotations** and choose the proposal JSON. The script validates the full batch and logs the preview before offering **Cancel** or **Apply**. The active document must stay the same. You can also call `preview_annotations(document, payload)` or `apply_annotations(document, payload)` directly. The latter runs validation and applies the changes without a dialog.
 
 ## Mach-O proposals in 1.7.0
 

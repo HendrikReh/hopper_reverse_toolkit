@@ -1,7 +1,7 @@
 # hopper_export_metadata.py
 
 **Version**: 1.7.0
-**Runs in**: Hopper (Scripts > Run Script)
+**Hopper menu** · **Scripts → Export Metadata**
 
 ## Purpose
 
@@ -34,7 +34,7 @@ String records include the referring instruction addresses and containing proced
 
 ## Usage
 
-Run inside Hopper via **Scripts > Run Script**. No arguments needed.
+[Install the Scripts menu](preview-universal.md#install-the-scripts-menu), then choose **Scripts → Export Metadata** in the active document. The [PreviewUniversal walkthrough](preview-universal.md#export-from-hopper) shows how to check the output on both architectures.
 
 For programmatic use, pass an existing Hopper document to the export function.
 

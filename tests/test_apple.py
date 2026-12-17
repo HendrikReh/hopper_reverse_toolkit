@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import runpy
 import struct
@@ -74,6 +75,27 @@ def mapped(path, data, base=BASE):
     doc.getCurrentAddress = lambda: base + 512
     doc.getNameAtAddress = seg.getNameAtAddress
     return doc
+
+
+class WalkthroughTests(unittest.TestCase):
+    def test_preview_universal_call_sites(self):
+        # The guide uses fixed addresses. The compiled Swift test discovers its own.
+        path = SCRIPT_DIR / "examples" / "PreviewUniversal"
+        self.assertEqual(
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+            "7d23ea7a82ee0221d407cddad3efb137d69d3dc9f962eb8127a92ddf085ca0d4",
+        )
+        for arch, site, offset, raw, target in (
+            ("arm64e", 0x100001090, 0x15090, "cc000094", "0x1000013c0"),
+            ("arm64", 0x100000FB8, 0x4FB8, "ba000094", "0x1000012a0"),
+        ):
+            with self.subTest(arch=arch), patch.object(calls, "dyld_info", return_value=""):
+                report = calls.explain(path, site, arch)
+                self.assertEqual(report["file_offset"], offset)
+                self.assertEqual(report["bytes"], raw)
+                self.assertEqual(report["target"], target)
+                self.assertEqual(report["stub"]["section"], "__objc_stubs")
+                self.assertEqual(report["stub"]["import_slot"], "0x100004068")
 
 
 class AppleTests(unittest.TestCase):
