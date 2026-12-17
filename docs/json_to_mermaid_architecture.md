@@ -1,6 +1,6 @@
 # json_to_mermaid_architecture.py
 
-**Version**: 1.16.0
+**Version**: 2.0.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose

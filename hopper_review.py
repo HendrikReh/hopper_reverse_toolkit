@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
 from _review_page import card, render_page
@@ -26,6 +27,7 @@ from hopper_explain_call import (
     function_report,
     make_investigation,
     reopen_investigation,
+    write_json,
 )
 
 TOOLS = {
@@ -447,6 +449,30 @@ def page(inputs, output=None):
     return render_page(cards)
 
 
+def batch(binary, addresses, arch, out):
+    """Build and check a new report directory before making it visible."""
+    from hopper_toolkit import AnalysisContext as ToolkitContext
+    from hopper_toolkit import inspect_site
+
+    out = Path(out)
+    if out.exists() or out.is_symlink():
+        raise ValueError("Choose a new output directory")
+    if not 1 <= len(addresses) <= 128 or len(set(addresses)) != len(addresses):
+        raise ValueError("Select 1–128 distinct addresses")
+    with TemporaryDirectory(dir=out.parent) as temp:
+        stage = Path(temp) / "reports"
+        stage.mkdir()
+        with ToolkitContext(binary, arch) as ctx:
+            for address in addresses:
+                kind, report, _, _ = inspect_site(ctx, address)
+                write_json(stage / f"{address:#x}-{kind}.json", report)
+        verify(binary, [stage])
+        (stage / "index.html").write_text(page([stage]), encoding="utf-8")
+        if out.exists() or out.is_symlink():
+            raise ValueError("Output directory appeared during analysis")
+        stage.rename(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -474,8 +500,17 @@ def main():
     html = commands.add_parser("html", help="Save an offline HTML review")
     html.add_argument("inputs", nargs="+", type=Path)
     html.add_argument("--out", required=True, type=Path)
+    build = commands.add_parser("batch", help="Analyze and verify a new collection of sites")
+    build.add_argument("binary", type=Path)
+    build.add_argument("addresses", nargs="+", type=lambda s: int(s, 0))
+    build.add_argument("--arch", choices=("arm64", "arm64e"))
+    build.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.command == "batch":
+            batch(args.binary, args.addresses, args.arch, args.out)
+            print(args.out / "index.html")
+            return
         if args.command == "search":
             print_rows(
                 search(

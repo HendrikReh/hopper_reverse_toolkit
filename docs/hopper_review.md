@@ -10,6 +10,8 @@ python3 hopper_review.py graph decision.json decision.graphml
 
 Each candidate has its own node. Read evidence addresses, confidence and unresolved dependencies before drawing conclusions. A graph describes the saved record. It cannot establish that the saved record is accurate.
 
+To start from several addresses, [create a verified batch](hopper_toolkit.md#collect-and-verify-several-sites). Use the resulting directory with each command below.
+
 ## Search a collection
 
 Pass individual files or a folder of explanation JSON files. A folder search includes its immediate JSON files. It stops on invalid reports and identifies the file. The limits are 256 files, 8 MiB each and 64 MiB total.

@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.0.0
+
+- [Hopper Toolkit](docs/hopper_toolkit.md) selects the appropriate explainer at the cursor. Build a verified collection with the same automatic routing from the command line.
+
 ## v1.16.0
 
 - Create an [offline HTML review](docs/hopper_review.md#read-a-collection-offline) with a text filter, unresolved results, expandable evidence and a print layout.

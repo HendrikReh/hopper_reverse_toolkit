@@ -1,6 +1,6 @@
 # hopper_export_metadata.py
 
-**Version**: 1.16.0
+**Version**: 2.0.0
 **Hopper menu** · **Scripts → Export Metadata**
 
 ## Purpose
@@ -49,7 +49,7 @@ output_path, result = export_hopper_metadata(document)
 ```json
 {
   "tool": "hopper_export_metadata.py",
-  "version": "1.11.0",
+  "version": "2.0.0",
   "schema_version": 1,
   "analysis_state": "ready",
   "image": { ... },

@@ -60,6 +60,8 @@ def updated_scripts():
 
         if filename == "hopper_explain_call.py":
             call = updated
+        if filename == "hopper_explain_value.py":
+            value = updated
 
     # Embed the complete engine for the two larger standalone menu scripts.
     def compose(filename, section, source):
@@ -96,6 +98,19 @@ def updated_scripts():
     call = call[: call.index(begin) + len(begin)] + "\n" + analysis + call[call.index(end) :]
     if original != call:
         yield path, call
+
+    # Embed the five analysis views and the navigation actions, excluding
+    # their top-level launchers. This also works inside Hopper without __file__.
+    engine = call[: call.index("def run_in_hopper(")]
+    engine += value[value.index("def explain_value(") : value.index("def run_in_hopper(")]
+    engine += branch[branch.index("def decision_menu(") : branch.index("def analysis_menu(")]
+    engine += memory[
+        memory.index("def _matching_fields(") : memory.index("if HAS_HOPPER:")
+    ].replace("def run_in_hopper(", "def memory_menu(")
+    engine += "# End shared toolkit engine."
+    path, original, toolkit = compose("hopper_toolkit.py", "toolkit engine", engine)
+    if original != toolkit:
+        yield path, toolkit
 
 
 if __name__ == "__main__":

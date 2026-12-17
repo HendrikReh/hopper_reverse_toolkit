@@ -31,7 +31,8 @@ class InstallationTests(unittest.TestCase):
         self.run_tool("--check", ok=False)
         self.assertFalse(self.folder.exists())
         self.run_tool()
-        self.assertEqual(len(list(self.folder.glob("*.py"))), 9)
+        self.assertEqual(len(list(self.folder.glob("*.py"))), 10)
+        self.assertTrue((self.folder / "Hopper Toolkit.py").is_file())
         self.assertTrue((self.folder / "Explain This Memory.py").exists())
         self.run_tool("--check")
         installed = self.folder / "Explain This Value.py"

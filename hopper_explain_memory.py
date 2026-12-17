@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "1.16.0"
+VERSION = "2.0.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -1306,8 +1306,9 @@ def memory_access(w):
 def follow_across_calls(flow, pc, reg=0, after=True):
     """A bounded extension of follow_uses. Return to the immediate callers once."""
     try:
-        steps = follow_uses(flow, pc, reg, after, 3)
-        if steps and steps[-1]["kind"] == "return":
+        returns = []
+        steps = follow_uses(flow, pc, reg, after, 3, returns)
+        if returns:
             for loc in flow.callers(flow.entry(pc), None):
                 uses = follow_uses(flow, loc, 0, True, 2)
                 if uses:
@@ -1361,7 +1362,7 @@ def show_unknown(doc, report):
         doc.setCurrentAddress(int(match[0], 16))
 
 
-def follow_uses(flow, pc, reg=0, after=True, depth=None):
+def follow_uses(flow, pc, reg=0, after=True, depth=None, returns=None):
     """Follow a register definition through copies up to the first control-flow boundary."""
     active = {reg}
     spills = set()
@@ -1387,6 +1388,8 @@ def follow_uses(flow, pc, reg=0, after=True, depth=None):
         if w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
             if 0 in active:
                 add("return", "Return x0")
+                if returns is not None:
+                    returns.append(loc)
             break
         if depth is not None and w >> 26 in (5, 37):
             target = branch_target(loc, w)
@@ -1394,14 +1397,17 @@ def follow_uses(flow, pc, reg=0, after=True, depth=None):
             returned = False
             if depth and target in flow.starts and flow.text.location(target)[0] == "__text":
                 for arg in sorted(active.intersection(range(8))):
-                    nested = follow_uses(flow, target, arg, False, depth - 1)
+                    child_returns = []
+                    nested = follow_uses(flow, target, arg, False, depth - 1, child_returns)
                     if any(s["kind"] not in ("return", "limit") for s in nested):
                         add(
                             "tail" if tail else "argument",
                             f"x{arg} consumed in {flow.text.display(target)}",
                         )
                         uses.extend(nested)
-                        returned |= nested[-1]["kind"] == "return"
+                        returned |= bool(child_returns)
+                        if tail and returns is not None:
+                            returns.extend(child_returns)
             if tail:
                 break
             active.intersection_update(range(19, 30))
@@ -1414,7 +1420,7 @@ def follow_uses(flow, pc, reg=0, after=True, depth=None):
             if indirect_call(w) and src in active:
                 add("target", f"Indirect call through x{src}")
             args = sorted(active.intersection(range(8)))
-            if args:
+            if depth is None and args:
                 add("argument", "Possible call argument " + ", ".join(f"x{i}" for i in args))
             break
         if w & 0x7E000000 in (0x34000000, 0x36000000) or w & 0xFF000000 == 0x54000000:
@@ -3066,7 +3072,6 @@ class _Replay(Registers):
         self.paths = []
         self.loaded = []
         self.outputs = {}
-        self.facts = []
 
     def memory(self, pc, w, base, reg, offset, size):
         pointer = self.read(base)
@@ -3113,6 +3118,7 @@ class _Replay(Registers):
     def call(self, pc, w):
         args = {k: v for k, v in self.regs.items() if k < 8}
         super().call(pc, w)
+        self.vectors.clear()
         self.outputs = {}
         self.regs[0]["producer"] = self.flow.text.display(pc)
         if w >> 26 != 37 or self.depth >= 3:
@@ -3142,7 +3148,7 @@ class _Replay(Registers):
                     continue
                 proof = _unique_steps([start], v["evidence"], [finish])
                 self.regs[r] = {**v, "evidence": proof}
-                if not r or follow_uses(self.flow, pc, r):
+                if not r or any(u["kind"] != "argument" for u in follow_uses(self.flow, pc, r)):
                     self.outputs["x" + str(r)] = self.regs[r]
         except TraceLimit:
             self.crossed = True
@@ -5474,7 +5480,9 @@ def explain_memory(path, address, arch=None, document=None, caller=None):
 def describe_memory(r):
     lines = [
         "Explain This Memory  " + r["site"],
-        r["evidence"][-1]["instruction"] + " · " + ", ".join(r["registers"]),
+        next(s["instruction"] for s in r["evidence"] if s["address"] == r["site"])
+        + " · "
+        + ", ".join(r["registers"]),
     ]
     for f in r["fields"]:
         lines.append(f"+{f['offset']}  {f['owner']}.{f['name']} = {f['value']} [candidate]")

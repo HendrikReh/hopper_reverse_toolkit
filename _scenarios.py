@@ -34,7 +34,6 @@ class _Replay(Registers):
         self.paths = []
         self.loaded = []
         self.outputs = {}
-        self.facts = []
 
     def memory(self, pc, w, base, reg, offset, size):
         pointer = self.read(base)
@@ -81,6 +80,7 @@ class _Replay(Registers):
     def call(self, pc, w):
         args = {k: v for k, v in self.regs.items() if k < 8}
         super().call(pc, w)
+        self.vectors.clear()
         self.outputs = {}
         self.regs[0]["producer"] = self.flow.text.display(pc)
         if w >> 26 != 37 or self.depth >= 3:
@@ -110,7 +110,7 @@ class _Replay(Registers):
                     continue
                 proof = _unique_steps([start], v["evidence"], [finish])
                 self.regs[r] = {**v, "evidence": proof}
-                if not r or follow_uses(self.flow, pc, r):
+                if not r or any(u["kind"] != "argument" for u in follow_uses(self.flow, pc, r)):
                     self.outputs["x" + str(r)] = self.regs[r]
         except TraceLimit:
             self.crossed = True

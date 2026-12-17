@@ -2,7 +2,7 @@
 
 Why does a function with one direct call produce two different results? Open [DispatchUniversal](../examples/DispatchUniversal) in Hopper 6, select **AArch64e** and wait for background analysis. The screenshots use the bundled stripped sample. The result dialogs show v1.11.0 in Hopper 6.7.0. Earlier screenshots use Hopper 6.6.3. You can complete the exercise without running it.
 
-[Install the nine scripts](preview-universal.md#install-the-scripts-menu) · [Source, build and address card](../examples/dispatch/README.md)
+[Install the ten scripts](preview-universal.md#install-the-scripts-menu) · [Source, build and address card](../examples/dispatch/README.md)
 
 ## Compare callers
 

@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = {
+    "hopper_toolkit.py": "Hopper Toolkit.py",
     "hopper_explain_memory.py": "Explain This Memory.py",
     "hopper_explain_function.py": "Explain This Function.py",
     "hopper_explain_branch.py": "Explain This Branch.py",

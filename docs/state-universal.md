@@ -2,9 +2,9 @@
 
 How can three calls in different Swift functions share one decision? Follow a shipping quote through [StateUniversal](../examples/StateUniversal) in Hopper. The price, courier charge and closure result all depend on the same input. A coupon changes a separate calculation.
 
-[Install the nine scripts](preview-universal.md#install-the-scripts-menu) · [Source, checksums and both address columns](../examples/state/README.md)
+[Install the ten scripts](preview-universal.md#install-the-scripts-menu) · [Source, checksums and both address columns](../examples/state/README.md)
 
-Open the stripped executable as **AArch64e** and wait for analysis to finish. These screenshots use Hopper 6.7.0 and toolkit v1.11.0. Use **Navigate → Go To Address or Symbol…** for each address below. All investigation steps work without executing the sample.
+Open the stripped executable as **AArch64e** and wait for analysis to finish. The first ten screenshots use Hopper 6.7.0 and toolkit v1.11.0. Use **Navigate → Go To Address or Symbol…** for each address below. All investigation steps work without executing the sample.
 
 ## Start with a known input
 
@@ -97,5 +97,7 @@ Repeat at `0x100001464` and choose **Compare Paths…**. The tag and the quote a
 At `0x100001314`, choose **Scripts → Explain This Memory**. Select **Show Layout…** to see how a paired load reads fee and surcharge. Use **Go to Store…** to check initialization. Compare this with the C load at `0x1000016d4`. Its offsets and candidate values are visible without a Swift type.
 
 ![Verified field displacements and candidate values in PriorityCourier](assets/state-universal/state-layout.png)
+
+For a stored closure capture, select `0x1000013d8` on arm64e or `0x1000012b8` on arm64. **Hopper Toolkit** shows a store of x19 at offset 16 with candidate values 2 and 9. These come from the selected fee. The later indirect call can still have an unknown target.
 
 These three views were captured in Hopper with the v1.12 scripts. The candidates assume no intervening mutation through aliases or opaque calls. The evaluator bounds replay to two independent flag producers, three nested direct calls and 768 steps per attempt. It stops on loops and unsupported transitions.
