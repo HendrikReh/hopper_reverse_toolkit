@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "hopper_reverse_toolkit",
+  "project_id": "2ae4d705-63be-42f4-bae5-2ba3b16cbc2b"
+}
