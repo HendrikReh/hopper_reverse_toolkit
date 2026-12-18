@@ -11,7 +11,7 @@ PROFILE = "HendrikReh-Notary"
 
 
 def team_id():
-    """Only unconfigured releases may use the existing ad hoc signature."""
+    """The release Mac selects its own identity. Hosted verification has no private key."""
     team = os.environ.get("MACOS_TEAM_ID")
     if team is None and not os.environ.get("GITHUB_ACTIONS"):
         try:
@@ -25,18 +25,20 @@ def team_id():
     return team
 
 
+def release_team():
+    team = team_id()
+    if not team or os.environ.get("GITHUB_ACTIONS"):
+        raise SystemExit("Package releases on the configured signing Mac")
+    return team
+
+
 def run(*args):
     subprocess.run(args, check=True)
 
 
-def keychain():
-    path = os.environ.get("MACOS_KEYCHAIN")
-    return ["--keychain", path] if path else []
-
-
 def identity(team):
     result = subprocess.check_output(
-        ["security", "find-identity", "-v", "-p", "codesigning", *keychain()[1:]], text=True)
+        ["security", "find-identity", "-v", "-p", "codesigning"], text=True)
     matches = re.findall(r'([A-Fa-f0-9]{40}) "Developer ID Application: [^"\n]+ \('
                          + re.escape(team) + r'\)"', result)
     if len(matches) != 1:
@@ -45,14 +47,15 @@ def identity(team):
 
 
 def sign(path, signer):
-    run("codesign", "--force", "--sign", signer, *keychain(), "--options", "runtime",
+    run("codesign", "--force", "--sign", signer, "--options", "runtime",
         "--timestamp", path)
 
 
 def verify(path, team):
     # The leaf OID distinguishes Developer ID Application from Apple Development.
-    requirement = (f'anchor apple generic and certificate leaf[subject.OU] = "{team}" '
-                   'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
+    requirement = "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+    if team:
+        requirement += f' and certificate leaf[subject.OU] = "{team}"'
     run("codesign", "--verify", "--strict", "-R=" + requirement, path)
     if path.suffix == ".app":
         run("codesign", "--verify", "--deep", "--strict", path)
@@ -63,7 +66,7 @@ def verify(path, team):
 def notarize(archive):
     result = subprocess.check_output([
         "xcrun", "notarytool", "submit", archive, "--keychain-profile", PROFILE,
-        *keychain(), "--wait", "--timeout", "30m", "--output-format", "json",
+        "--wait", "--timeout", "30m", "--output-format", "json",
     ], text=True)
     response = json.loads(result)
     print("Notarization", response.get("id"), response.get("status"), flush=True)

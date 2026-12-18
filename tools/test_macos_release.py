@@ -43,6 +43,15 @@ class MacReleaseTests(unittest.TestCase):
         mac.app_zip(self.app, self.zip, mac.team_id())
         self.assertFalse(any(c[0] in ("security", "xcrun") for c in self.calls))
 
+    def test_release_requires_configured_mac(self):
+        with self.assertRaises(SystemExit):
+            mac.release_team()
+        mac.TEAM_FILE.write_text(self.team)
+        self.assertEqual(mac.release_team(), self.team)
+        os.environ["GITHUB_ACTIONS"] = "true"
+        with self.assertRaises(SystemExit):
+            mac.release_team()
+
     def test_shared_local_team_and_invalid_config(self):
         mac.TEAM_FILE.write_text(self.team + "\n")
         self.assertEqual(mac.team_id(), self.team)

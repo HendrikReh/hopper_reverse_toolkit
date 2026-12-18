@@ -30,7 +30,7 @@ Set up the release Mac once with the
 [shared setup command](https://github.com/HendrikReh/Folio/blob/main/docs/DeveloperGuide.md#configure-developer-id-once)
 or set `MACOS_TEAM_ID` and install the matching Developer ID Application
 identity and `HendrikReh-Notary` Keychain profile. An unconfigured Mac
-keeps ad hoc signing. Once configured, the release command signs with
+can only use `--local`. The release command signs with
 hardened runtime and a timestamp, submits to Apple, staples the accepted
 ticket and checks the extracted app with Gatekeeper. A failure stops the
 build before replacing the output. Use `--local` for development without

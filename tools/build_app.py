@@ -113,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local", action="store_true", help="Ad hoc development build without Apple submission")
     args = parser.parse_args()
-    team = None if args.local else macos_release.team_id()
+    team = None if args.local else macos_release.release_team()
     output = ROOT / ("build/local" if args.local else "build")
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
