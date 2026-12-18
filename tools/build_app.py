@@ -1,11 +1,16 @@
-"""Build, check and ad-hoc sign the Apple Silicon macOS app with Command Line Tools."""
+"""Build, check and package the Apple Silicon macOS app with Command Line Tools."""
 
+import argparse
 import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import macos_release
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -105,14 +110,18 @@ def build(stage):
 
 
 def main():
-    output = ROOT / "build"
-    output.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local", action="store_true", help="Ad hoc development build without Apple submission")
+    args = parser.parse_args()
+    team = None if args.local else macos_release.release_team()
+    output = ROOT / ("build/local" if args.local else "build")
+    output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         app = build(Path(tmp))
         dest = output / app.name
         archive = output / f"Hopper-Investigations-{h.VERSION}-arm64.zip"
         package = Path(tmp) / archive.name
-        run("ditto", "-c", "-k", "--keepParent", app, package)
+        macos_release.app_zip(app, package, team)
         if dest.exists():
             if dest.is_symlink() or not (dest / "Contents" / "MacOS" / PRODUCT).is_file():
                 raise ValueError(f"Unexpected build output at {dest}")

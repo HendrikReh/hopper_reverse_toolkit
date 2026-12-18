@@ -9,15 +9,32 @@ Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the t
 Use an Apple Silicon Mac with macOS 14 or later, recent Apple Command Line Tools with Swift 5.9 or later and Python 3.10+. The app looks for Python under `/opt/homebrew/bin`, `/usr/local/bin` and the current python.org framework. From the repository root, run
 
 ```sh
-python3 tools/build_app.py
-open "build/Hopper Investigations.app"
+python3 tools/build_app.py --local
+open "build/local/Hopper Investigations.app"
 ```
 
-The build generates the sample from [StateUniversal](../examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/`. This is a local, ad-hoc signed build. It has no Developer ID signature or Apple notarization. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
+The build generates the sample from [StateUniversal](../examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. This is a local, ad-hoc signed build. It has no Developer ID signature or Apple notarization. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
 
 Click the **moon** to switch to dark mode or the **sun** to switch to light mode. The same button appears on the welcome screen and in the workspace toolbar. The app remembers your choice on this Mac. Choose **View → Follow System Appearance** to follow macOS again.
 
 [![Dark mode with the sun button just before Import](assets/investigations/dark.png)](assets/investigations/dark.png)
+
+### Release packaging
+
+Run `python3 tools/build_app.py` without `--local` for the release ZIP in
+`build/`. Run `python3 -B tools/test_macos_release.py` to test the release
+checks without Apple credentials. Compute `SHA256SUMS.txt` only after a
+successful build. Leave the menu scripts and sample object unchanged.
+
+Set up the release Mac once with the
+[shared setup command](https://github.com/HendrikReh/Folio/blob/main/docs/DeveloperGuide.md#configure-developer-id-once)
+or set `MACOS_TEAM_ID` and install the matching Developer ID Application
+identity and `HendrikReh-Notary` Keychain profile. An unconfigured Mac
+can only use `--local`. The release command signs with
+hardened runtime and a timestamp, submits to Apple, staples the accepted
+ticket and checks the extracted app with Gatekeeper. A failure stops the
+build before replacing the output. Use `--local` for development without
+submitting to Apple.
 
 ## Start with the example
 
