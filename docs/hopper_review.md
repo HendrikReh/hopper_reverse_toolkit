@@ -1,11 +1,8 @@
 ---
 title: Review saved investigations
-source_ref: master
 ---
 
-**Version 2.0 preview** · [Download master (ZIP)](https://github.com/{{ site.repository }}/archive/refs/heads/master.zip) · [Stable {{ site.release }}](https://github.com/{{ site.repository }}/releases/tag/{{ site.release }})
-
-Use the master checkout for this guide. The stable package contains the previous menu.
+[Download {{ site.release }} scripts and samples (ZIP)](https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip){: .walkthrough-download }
 
 Use Python 3.10 or later in the checkout. The graph command reads one saved JSON explanation or call investigation. It needs neither Hopper nor the original executable.
 
@@ -16,6 +13,8 @@ python3 hopper_review.py graph decision.json decision.graphml
 ```
 
 Each candidate has its own node. Read evidence addresses, confidence and unresolved dependencies before drawing conclusions. A graph describes the saved record. It cannot establish that the saved record is accurate.
+
+To start from several addresses, [create a verified batch](hopper_toolkit.md#collect-and-verify-several-sites). Use the resulting directory with each command below.
 
 ## Search a collection
 

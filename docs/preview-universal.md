@@ -22,7 +22,9 @@ Extract the archive and open its folder in Terminal. It contains the matching to
 | [Use the prompt pack](#use-the-prompt-pack) · [Apply annotations](#apply-annotations) | Review conclusions and add all six kinds of annotation |
 | [Hopper workbench](#hopper-workbench) · [Troubleshooting](#troubleshooting) | Try editing, types, debugging, native exports and integrations, or recover from a failed step |
 
-The new result dialogs show **Hopper Disassembler 6.7.0 on macOS** and toolkit v1.11.0. Earlier screenshots use Hopper 6.6.3 with the bundled PreviewUniversal sample. The Follow Dispatch dialogs show v1.10.0. Earlier captures show v1.7.0 through v1.9.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions]({{ source }}/examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+The result dialogs show **Hopper Disassembler 6.7.0 on macOS** and toolkit v1.11.0. Earlier screenshots use Hopper 6.6.3 with the bundled PreviewUniversal sample. The Follow Dispatch dialogs show v1.10.0. Earlier captures show v1.7.0 through v1.9.0. Other builds can label controls differently. The sample is a small Swift program with two stripped Mach-O images. Each CPU-specific image is called a *slice*. The screenshots use both the checked-in universal file and copies of its individual slices. You can complete the static analysis without running the executable. [Source, checksum and rebuild instructions]({{ source }}/examples/README.md) are included. Save the source for the end if you want to solve the puzzle first.
+
+[Start with the unified Hopper Toolkit menu](hopper_toolkit.md) · [Inspect a runtime choice](#inspect-a-runtime-choice)
 
 ## Install the Scripts menu
 
@@ -32,10 +34,12 @@ In Terminal, open the repository root and run the installer. To check for missin
 python3 tools/install_hopper.py
 ```
 
-**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all eight entries.
+**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all ten entries.
 
 | Menu item | Source file |
 |---|---|
+| Hopper Toolkit | `hopper_toolkit.py` |
+| Explain This Memory | `hopper_explain_memory.py` |
 | Explain This Function | `hopper_explain_function.py` |
 | Explain This Branch | `hopper_explain_branch.py` |
 | Explain This Call | `hopper_explain_call.py` |
@@ -45,11 +49,13 @@ python3 tools/install_hopper.py
 | Export Call Graph | `hopper_export_callgraph.py` |
 | Export Rust Analysis | `hopper_export_rust_analysis.py` |
 
+The earlier menu screenshot below predates Explain This Memory and Hopper Toolkit. Look for both additional entries after installing v2.0.
+
 [![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, four explainers and all three exporters](assets/preview-universal/scripts-menu.png){: width="282" height="405" loading="lazy" }](assets/preview-universal/scripts-menu.png)
 
-**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the eight files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
+**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the ten files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
-Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the eight installed files out of the folder and reload.
+Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the ten installed files out of the folder and reload.
 
 **Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
@@ -626,7 +632,7 @@ On a compatible Mac with debugging enabled, open the **arm64** thin sample. Use 
   -l Mach-O -a -o -f -j 0x100001090 -e "$lab/arm64e/Preview"
 ```
 
-- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The eight installed tools also work without opening the editor.
+- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The ten installed tools also work without opening the editor.
 - **MCP.** If using an MCP client, see **Help → Hopper Help** and [Hopper's FAQ](https://www.hopperapp.com/faq.html). For the standard macOS installation the local STDIO command is `/Applications/Hopper Disassembler.app/Contents/MacOS/HopperMCPServer` with an empty argument list. Inspect the client's data sharing and access settings first. Ask for a read-only summary of the branch at `0x100000eb8` and check the returned addresses yourself. The toolkit commands operate independently of MCP.
 - **Other inputs and extensions.** The executable loader, DYLD and DriverKit cache readers, additional binary loading and segment editing solve different layout problems. Preview already supplies a complete Mach-O mapping. Keep one image per document for Explain This Call. Other CPU modes, Thumb, raw data, Windows and ELF loaders require suitable inputs. For custom loader and CPU extensions see the [Hopper SDK](https://www.hopperapp.com/download).
 
@@ -645,3 +651,9 @@ On a compatible Mac with debugging enabled, open the **arm64** thin sample. Use 
 | New Terminal tab lost `$lab` | Set `lab` to the printed parent directory containing `arm64` and `arm64e`, then return to the repository root. |
 
 **Finish.** Keep the databases, the original inputs and any reports you want to revisit together. The example in Git remains unchanged. Return to the [toolkit reference]({{ source }}/README.md#documentation) for the individual schemas and options.
+
+## Inspect a runtime choice
+
+In the arm64e slice go to `0x100000eb8`. Choose **Scripts → Explain This Branch → Explain Decision…**. The instruction tests bit 0 of x20. Both destinations are visible. **Why Unknown?** explains why the runtime choice remains open. Use **Follow Inputs…** to inspect the available evidence.
+
+[![Hopper shows both destinations of the bit test](assets/preview-universal/preview-decision.png){: width="926" height="112" loading="lazy" }](assets/preview-universal/preview-decision.png)

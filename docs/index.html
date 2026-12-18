@@ -9,7 +9,7 @@ layout: default
         <path fill="currentColor" d="M1 14Q122-5 271 4q26 2 38 7l-6 2 4 3C212 4 81 10 8 19l-7-2 5-2Z"/>
         <path fill="none" stroke="currentColor" stroke-width="2" d="M25 19Q147 2 277 11"/>
       </svg></span>.</h1>
-      <p>Trace calls on Apple silicon. See how Swift, Objective-C, C and C++ functions calculate a result and where the value goes next.</p>
+      <p>Select an Apple silicon instruction in Hopper. Trace a call, compare decisions or inspect memory, then verify the evidence offline.</p>
       <div class="buttons">
         <a class="cta main-action" href="#quick-start">Get started <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
         <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Download ZIP</a>
@@ -18,7 +18,7 @@ layout: default
       <a class="walkthrough-link" href="{{ '/preview-universal.html' | relative_url }}">
         PreviewUniversal walkthrough <svg aria-hidden="true"><use href="#arrow"/></svg>
       </a>
-      <a class="walkthrough-link" href="{{ '/hopper_toolkit.html' | relative_url }}">Preview Hopper Toolkit 2.0 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <a class="walkthrough-link" href="{{ '/hopper_toolkit.html' | relative_url }}">Hopper Toolkit {{ site.release }} guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
     </div>
     <div class="art"><img src="assets/cover/hopper-origami-transparent-for-light.svg" width="1024" height="704" fetchpriority="high" alt=""></div>
   </section>
@@ -28,13 +28,13 @@ layout: default
       <ol>
         <li>
           <img src="assets/cover/file.svg" width="100" height="84" alt="">
-          <h3>Export from Hopper</h3>
-          <p>Run the metadata and call graph scripts inside Hopper to save two JSON files.</p>
+          <h3>Inspect in Hopper</h3>
+          <p>Choose Scripts → Hopper Toolkit to explain the instruction under the cursor. Save a JSON report.</p>
         </li>
         <li>
           <img src="assets/cover/graph.svg" width="100" height="84" alt="">
-          <h3>Map the calls</h3>
-          <p>Combine the exports for Mermaid or C4 diagrams, or open the call graph in a GraphML viewer.</p>
+          <h3>Check the evidence</h3>
+          <p>Compare results across builds, check the original bytes and export an evidence graph for review.</p>
         </li>
         <li>
           <img src="assets/cover/comment.svg" width="100" height="84" alt="">
@@ -49,8 +49,11 @@ layout: default
   <div>
     <h2>Quick start</h2>
     <ol>
-      <li><h3>Install the eight scripts</h3>
+      <li><h3>Install the ten scripts</h3>
         <p>Unzip the toolkit and run <code>python3 tools/install_hopper.py</code> from its folder in Terminal. For an existing installation, <a href="preview-universal.html#install-the-scripts-menu">check and back up your scripts</a>. In Hopper, choose <strong>Scripts → Reload Script Folder Content</strong>.</p>
+      </li>
+      <li><h3>Start with a decision</h3>
+        <p>Open <code>examples/StateUniversal</code> as AArch64e. When analysis finishes, select <code>0x1000014cc</code> and choose <a href="hopper_toolkit.html">Scripts → Hopper Toolkit</a>. See how one comparison selects both return registers. At <code>0x100001314</code>, <a href="hopper_explain_memory.html">inspect the two fields</a> loaded together.</p>
       </li>
       <li><h3>Follow a call in Hopper</h3>
         <p>Open <code>examples/PreviewUniversal</code> as AArch64e. After analysis finishes, select the <code>bl</code> at <code>0x100001090</code> and choose <a href="hopper_explain_call.html#follow-a-dispatch">Scripts → Explain This Call</a>. Choose <strong>Follow Dispatch…</strong>, select a renderer and choose <strong>Explain Destination…</strong>. Use <strong>Return to origin</strong> to get back to the call.</p>
@@ -68,7 +71,7 @@ layout: default
         <p>Run <a href="hopper_export_metadata.html">Export Metadata</a> and <a href="hopper_export_callgraph.html">Export Call Graph</a> from the Scripts menu. In Terminal, open the toolkit folder and run the commands for your format, replacing <code>/path/to/App</code> with your binary’s path.</p>
       </li>
       <li><h3>Review the results</h3>
-        <p>Open the output in a compatible viewer. You can also <a href="hopper_apply_annotations.html">apply reviewed proposals</a> to the original Hopper document.</p>
+        <p>Use <a href="hopper_review.html">the review tool</a> to search saved reports, compare two slices or build a verified offline collection. You can also <a href="hopper_apply_annotations.html">apply reviewed proposals</a> to the original Hopper document.</p>
       </li>
     </ol>
   </div>

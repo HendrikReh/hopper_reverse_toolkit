@@ -151,3 +151,7 @@ Open `Stripped` in Hopper and select that call. Expect both ThumbnailRenderer an
 - Apple’s `xcrun dyld_info` supplies fixups and Objective-C methods. `xcrun swift-demangle` supplies readable names. Tool failures or unrecognized stubs leave partial evidence or original names. Unresolved calls, analysis in progress and incomplete stub reports do not generate proposals.
 - `image.image_base` is the current document's mapped header. `preferred_base` is its original virtual address. `offset` is the call address minus the mapped header address. `file_offset` is measured from the beginning of the whole file, including the universal slice offset. Other addresses in a report use the document's coordinate system.
 - The example is static. Output from a particular run or a debugger session would be separate evidence.
+
+## Intermediate returns
+
+**Explain Result…** preserves supported callee outputs under `result_flow.callee_results` when the wrapper result is unknown. A stored 45 at the call to invoice is distinct from a return of 45 by the caller. **Why Unknown?** identifies the stop for unresolved results. [Inspect related outputs](state-universal.md#compare-decisions).
