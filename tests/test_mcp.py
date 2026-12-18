@@ -380,7 +380,7 @@ class Workspace(unittest.TestCase):
         root = self.folder / "small-case"
         server.initialize(root, [self.folder / "small"])
         menu.output = root / "manifest.json"
-        with patch.object(h, "Document", menu):
+        with patch.object(h, "Document", menu), patch.object(h, "open_investigations"):
             h.run_in_hopper()
         session = server.Session(root, [self.folder / "small"])
         self.assertEqual(session.context()["site"], hex(START + 4))

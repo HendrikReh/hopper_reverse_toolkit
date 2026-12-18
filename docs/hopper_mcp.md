@@ -2,11 +2,13 @@
 
 Can `x0 = 2` and `x1 = 9` occur together? In `StateUniversal`, the same comparison controls two conditional selects. The two candidate return pairs are **(2, 3)** and **(7, 9)**. Reading each register independently would suggest two extra combinations.
 
-Use this walkthrough to reproduce the result with Hopper Toolkit 2.1 and inspect the evidence from Codex or Claude Code. The [Model Context Protocol](https://modelcontextprotocol.io/specification/latest/basic/transports) companion runs as a local stdio subprocess. Hopper’s native MCP server can remain configured separately. All twelve companion tools start with `hrt_`.
+Use this walkthrough to reproduce the result with Hopper Toolkit 2.2 and inspect the evidence from Codex or Claude Code. The [Model Context Protocol](https://modelcontextprotocol.io/specification/latest/basic/transports) companion runs as a local stdio subprocess. Hopper’s native MCP server can remain configured separately. All twelve companion tools start with `hrt_`.
+
+The optional [Hopper Investigations app](hopper_investigations.md) opens these workspaces, prepares saved-only client commands and can share a different saved selection. You can continue using an existing v2.1 workspace.
 
 ## 1. Set up a workspace
 
-Use macOS, Hopper 6, Apple Command Line Tools and Python 3.10 or later. Run the commands in the same Terminal session from the v2.1 checkout. Keep the checkout and Python environment where the client can reach them.
+Use macOS, Hopper 6, Apple Command Line Tools and Python 3.10 or later. Run the commands in the same Terminal session from the v2.2 checkout. Keep the checkout and Python environment where the client can reach them.
 
 ```sh
 ROOT="$PWD"
@@ -38,7 +40,7 @@ Install the menu scripts from the same checkout. The installer backs up differin
 
 [![Hopper Toolkit’s More sheet with Ask About This at the right](assets/mcp/ask.png)](assets/mcp/ask.png)
 
-4. Check the Hopper log for the report ID. Open `index.html` in the workspace to review the saved steps offline. Moving the cursor does not publish further selections. Repeat the action whenever you want to change the shared selection.
+4. Check the Hopper log for the report ID. If macOS has registered Hopper Investigations, the report opens in the app. Open `index.html` in the workspace to review the saved steps offline. Moving the cursor does not publish further selections. Repeat the action whenever you want to change the shared selection.
 
 **Choose the sharing boundary before connecting a client.** A server started with `--binary` can analyze other supported addresses in those registered images. For saved reports alone, replace every `--binary "$IMAGE"` after `serve` with `--saved-only`. Both modes expose the workspace’s saved reports within the selected scope. Use a separate workspace for each project.
 

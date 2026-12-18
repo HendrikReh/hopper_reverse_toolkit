@@ -1,6 +1,6 @@
 # hopper_export_callgraph.py
 
-**Version**: 2.1.0
+**Version**: 2.2.0
 **Hopper menu** · **Scripts → Export Call Graph**
 
 ## Purpose

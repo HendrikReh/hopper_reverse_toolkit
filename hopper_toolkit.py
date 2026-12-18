@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -6832,6 +6832,20 @@ def describe_authentication(report):
     return "\n".join([*lines, *report["warnings"]])
 
 
+def open_investigations(manifest):
+    """Offer the selected manifest to the local viewer. Sharing works without it."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/open", "-b", "com.hendrikreh.HopperInvestigations", str(manifest.resolve())],
+            capture_output=True,
+            timeout=4,
+            check=False,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def selection_kind(ctx, address):
     pc = address - ctx.text.slide
     if pc % 4 or ctx.text.location(pc)[0] != "__text":
@@ -6936,6 +6950,7 @@ def run_in_hopper():
                             raise ValueError("Select the workspace manifest.json")
                         rid = Workspace(manifest.parent).share(report)
                         doc.log("Shared with the local workspace. Report ID " + rid)
+                        open_investigations(manifest)
                     continue
                 if action == "Choose caller…":
                     selected = choose_caller(

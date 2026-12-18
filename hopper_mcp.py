@@ -9,6 +9,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Literal
 
+import hopper_object as objects
 import hopper_review as review
 import hopper_toolkit as h
 from _workspace import (
@@ -25,6 +26,11 @@ Reply = dict[str, Any]
 
 def images(paths):
     for path in paths:
+        relocatable = objects.identities(path)
+        if relocatable:
+            for image in relocatable.values():
+                yield path, image
+            continue
         found = False
         for arch in ("arm64", "arm64e"):
             try:
@@ -40,7 +46,18 @@ def images(paths):
 
 
 def initialize(root, paths):
-    return Workspace.create(root, [i for _, i in images(paths)])
+    items = list(images(paths))
+    if len(items) > 32:
+        raise ValueError("Register at most 32 Apple Silicon slices")
+    reports = [
+        objects.inventory(path, image)
+        for path, image in items
+        if image["format"] == objects.FORMAT
+    ]
+    ws = Workspace.create(root, [image for _, image in items])
+    for report in reports:
+        ws.share(report)
+    return ws
 
 
 def steps(report):
@@ -97,6 +114,18 @@ def observations(report):
 
 
 def summarize(report, proof):
+    if report.get("kind") == "object":
+        # Paired relocations can describe the same file offset. Cite the
+        # precise record rather than looking it up by address alone.
+        findings = [{"text": report["summary"], "status": "confirmed", "refs": []}]
+        findings.extend(
+            {"text": row["instruction"][:320], "status": "confirmed", "refs": [row["ref"]]}
+            for row in proof[:19]
+        )
+        limits = list(review.limits(report))
+        if len(proof) > 19:
+            limits.append("Summary truncated. Page through the remaining evidence.")
+        return findings, limits
     site = review.site(report)
     by_address = {}
     for s in proof:
@@ -160,8 +189,11 @@ class Session:
         if self.paths:
             if key not in self.paths:
                 raise ValueError("Image unavailable for this session")
-            current, _ = h.select_image(self.paths[key], image["architecture"])
-            if image_identity(current) != image:
+            if image["format"] == objects.FORMAT:
+                current = objects.identities(self.paths[key]).get(image["architecture"])
+            else:
+                current, _ = h.select_image(self.paths[key], image["architecture"])
+            if not current or image_identity(current) != image:
                 raise ValueError("Stale image. Reopen this workspace with the original build.")
         return image
 
@@ -199,6 +231,7 @@ class Session:
             "image_base": image["image_base"],
             "preferred_base": image["preferred_base"],
             "kind": review.describe_record(rid, report)["kind"],
+            **({"address_space": "slice file offsets"} if image["format"] == objects.FORMAT else {}),
             "verification": "computed" if rid in self.cache else "saved",
         }
 
@@ -272,6 +305,8 @@ class Session:
         image = self.check_image(image_id)
         if image_id not in self.paths:
             raise ValueError("Live analysis requires an explicit --binary")
+        if image["format"] == objects.FORMAT:
+            raise ValueError("Address analysis requires a linked image. Inspect the saved object report.")
         pc = h._investigation_address(address)
         caller = h._investigation_address(caller) if caller is not None else None
         if register is not None and not re.fullmatch("[wx](?:[0-9]|[12][0-9]|30)", register):
@@ -320,8 +355,11 @@ class Session:
         key = report["image"]["sha256"]
         if key not in self.paths:
             raise ValueError("Verification requires --binary")
-        with review.AnalysisContext(self.paths[key], report["image"]["architecture"]) as ctx:
-            review.verify_one(ctx, record, report)
+        if report.get("kind") == "object":
+            objects.verify(self.paths[key], report)
+        else:
+            with review.AnalysisContext(self.paths[key], report["image"]["architecture"]) as ctx:
+                review.verify_one(ctx, record, report)
         return {**self.header(rid, report), "verification": "verified", "status": "verified"}
 
     def evidence(self, report_id=None, offset=0, limit=16):

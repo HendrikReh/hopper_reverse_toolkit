@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.2.0 (unreleased)
+
+- [Hopper Investigations](docs/hopper_investigations.md) brings workspace search, evidence citations, slice comparisons, separate notes, verification and HTML export to a native Mac app. Switch between light and dark with one toolbar button.
+- **Ask About This…** opens the selected local report in the app when available. Choose a saved report for a new assistant conversation and prepare saved-only Codex or Claude Code setup commands.
+- [Import Mach-O objects](docs/hopper_investigations.md#import-object-files) to inspect symbols, sections and relocations in arm64 and arm64e slices. Review the saved inventory with MCP or verify it against the original object.
+
 ## v2.1.0 (unreleased)
 
 - [Ask About This…](docs/hopper_mcp.md) shares an explicit selection with a local workspace. The optional stdio companion offers twelve read-only tools, saved evidence, verification and an offline index.
