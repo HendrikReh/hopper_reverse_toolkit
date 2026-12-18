@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
+import hopper_object as objects
 from _review_page import card, render_page
 from _workspace import evidence, primary_report
 from hopper_explain_call import (
@@ -36,6 +37,7 @@ TOOLS = {
 
 
 TOOLS["hopper_toolkit.py"] = "authentication"
+TOOLS["hopper_object.py"] = "object"
 
 
 def read(path, *, preserve=False):
@@ -64,6 +66,11 @@ def site(report):
 
 def facts(report):
     """Emit one path at a time. Never combine unrelated alternatives."""
+    if report.get("kind") == "object":
+        yield report["summary"], {"status": "confirmed"}
+        for row in report["relocations"] + report["symbols"] + report["sections"]:
+            yield row["instruction"], {"status": "confirmed", "evidence": [row]}
+        return
     flow = report.get("result_flow", {})
     for row in flow.get("alternatives", []):
         yield f"{row['class']} → {row['value']}", row
@@ -364,6 +371,12 @@ def guard_keys(rows, ambiguities, same_slice):
 
 def semantic_rows(report, ambiguities=None, same_slice=False):
     """Compare visible values, producer dependencies and normalized calculations."""
+    if report.get("kind") == "object":
+        for key in ("sections", "symbols", "relocations"):
+            for row in report[key]:
+                ignored = {"address", "offset", "reloff", "instruction"}
+                yield {key: {k: v for k, v in row.items() if k not in ignored}}
+        return
     if ambiguities is None:
         ambiguities = []
     flow = report.get("result_flow", {})
@@ -549,10 +562,13 @@ def verify(binary, inputs):
             arch = report["image"]["architecture"]
             if arch not in ("arm64", "arm64e"):
                 raise ValueError("Expected arm64 or arm64e")
-            if arch not in contexts:
-                contexts[arch] = stack.enter_context(AnalysisContext(binary, arch))
             try:
-                verify_one(contexts[arch], path, report)
+                if report.get("kind") == "object":
+                    objects.verify(binary, report)
+                else:
+                    if arch not in contexts:
+                        contexts[arch] = stack.enter_context(AnalysisContext(binary, arch))
+                    verify_one(contexts[arch], path, report)
             except (TypeError, KeyError, AttributeError, ValueError) as error:
                 raise ValueError(f"{path}: {error}") from error
             result.append(

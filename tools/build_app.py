@@ -1,0 +1,126 @@
+"""Build, check and ad-hoc sign the Apple Silicon macOS app with Command Line Tools."""
+
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import hopper_mcp as mcp
+import hopper_toolkit as h
+
+NAME = "Hopper Investigations"
+PRODUCT = "HopperInvestigations"
+ENGINE = (
+    "investigations.py",
+    "_review_page.py",
+    "_workspace.py",
+    "hopper_mcp.py",
+    "hopper_object.py",
+    "hopper_review.py",
+    "hopper_toolkit.py",
+    "hopper_explain_call.py",
+    "hopper_explain_value.py",
+    "hopper_explain_memory.py",
+    "requirements-mcp.txt",
+)
+SWIFTC = ("xcrun", "swiftc", "-parse-as-library", "-target", "arm64-apple-macosx14.0")
+
+
+def run(*args):
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def example(dest):
+    binary = ROOT / "examples/StateUniversal"
+    workspace = mcp.initialize(dest, [binary])
+    for arch, offsets in (
+        ("arm64e", [0x14C0, 0xF28, 0xF30, 0xF38]),
+        ("arm64", [0x138C]),
+        ("arm64e", [0x14CC]),
+    ):
+        with h.AnalysisContext(binary, arch) as ctx:
+            for offset in offsets:
+                workspace.share(h.inspect_site(ctx, 0x100000000 + offset)[1])
+
+
+def build(stage):
+    app = stage / f"{NAME}.app"
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    engine = resources / "Engine"
+    engine.mkdir(parents=True)
+    (contents / "MacOS").mkdir()
+    info = {
+        "CFBundleName": NAME,
+        "CFBundleDisplayName": NAME,
+        "CFBundleIdentifier": "com.hendrikreh.HopperInvestigations",
+        "CFBundleExecutable": PRODUCT,
+        "CFBundlePackageType": "APPL",
+        "CFBundleIconFile": "AppIcon",
+        "CFBundleShortVersionString": h.VERSION,
+        "CFBundleVersion": h.VERSION,
+        "LSMinimumSystemVersion": "14.0",
+        "NSHighResolutionCapable": True,
+        "NSPrincipalClass": "NSApplication",
+        "CFBundleDocumentTypes": [
+            {
+                "CFBundleTypeName": "Hopper investigation manifest",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "LSItemContentTypes": ["public.json"],
+            }
+        ],
+    }
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    for name in ENGINE:
+        shutil.copyfile(ROOT / name, engine / name)
+    shutil.copyfile(ROOT / "LICENSE", resources / "LICENSE")
+    example(resources / "StateUniversal")
+    icons = stage / "AppIcon.iconset"
+    icons.mkdir()
+    run("xcrun", "swift", "tools/AppIcon.swift", "docs/assets/favicon.svg", icons)
+    run("iconutil", "-c", "icns", icons, "-o", resources / "AppIcon.icns")
+    checks = stage / "checks"
+    run(
+        *SWIFTC,
+        "macOS/Core.swift",
+        "macOS/Model.swift",
+        "tests/InvestigationChecks.swift",
+        "-o",
+        checks,
+    )
+    sample = stage / "Relocation.o"
+    run("xcrun", "clang", "-arch", "arm64", "-O1", "-c", "examples/Relocation.c", "-o", sample)
+    run(checks, resources, sample)
+    sources = sorted((ROOT / "macOS").glob("*.swift"))
+    run(*SWIFTC, "-O", *sources, "-o", contents / "MacOS" / PRODUCT)
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--strict", app)
+    return app
+
+
+def main():
+    output = ROOT / "build"
+    output.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        app = build(Path(tmp))
+        dest = output / app.name
+        archive = output / f"Hopper-Investigations-{h.VERSION}-arm64.zip"
+        package = Path(tmp) / archive.name
+        run("ditto", "-c", "-k", "--keepParent", app, package)
+        if dest.exists():
+            if dest.is_symlink() or not (dest / "Contents" / "MacOS" / PRODUCT).is_file():
+                raise ValueError(f"Unexpected build output at {dest}")
+            dest.rename(Path(tmp) / "previous.app")
+        app.rename(dest)
+        package.replace(archive)
+        print(dest, archive, sep="\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,7 @@ import argparse
 from _architecture import Architecture
 from _hopper_utils import load_enriched, write_text
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 
 def render_architecture(
