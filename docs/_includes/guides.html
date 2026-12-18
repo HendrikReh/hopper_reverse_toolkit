@@ -9,6 +9,10 @@
           {% unless group[0] == "Developer guides" or include.compact %}
             {% if guide[0] == "hopper_toolkit" %}
               <small>8 Hopper screenshots · {{ site.release }}</small>
+            {% elsif guide[0] == "hopper_investigations" %}
+              <small>Mac app · .o files · {{ site.release }}</small>
+            {% elsif guide[0] == "hopper_mcp" %}
+              <small>Codex and Claude Code · {{ site.release }}</small>
             {% elsif guide[0] == "preview-universal" %}
               <small>48 Hopper screenshots · {{ site.release }}</small>
             {% elsif guide[0] == "dispatch-universal" %}

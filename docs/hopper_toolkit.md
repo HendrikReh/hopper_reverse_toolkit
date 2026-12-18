@@ -34,6 +34,8 @@ Choose **Change View… → Register…** to inspect a register before the instr
 | Supported integer load or store | [Memory, fields and offsets](hopper_explain_memory.md) | StateUniversal `0x100001314` |
 | Other code or flags without a supported consumer | Function summary | StateUniversal `0x10000117c` |
 
+**More… → [Ask About This…](hopper_mcp.md)** shares only the selected report with a local workspace. If [Hopper Investigations](hopper_investigations.md) is available, the app opens that report. Launch the app once to register it with macOS. Use **Change View… → Authentication** on a signed call, or go to `0x1000013e8` to open the signing view automatically.
+
 **More…** offers caller selection, an explanation of unresolved inputs and the option to reopen a saved **call** investigation. The original slice and supporting evidence must match. These views inspect the original file and leave annotations untouched.
 
 ## Collect and verify several sites

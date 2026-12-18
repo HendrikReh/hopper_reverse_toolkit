@@ -49,7 +49,7 @@ python3 tools/install_hopper.py
 | Export Call Graph | `hopper_export_callgraph.py` |
 | Export Rust Analysis | `hopper_export_rust_analysis.py` |
 
-The earlier menu screenshot below predates Explain This Memory and Hopper Toolkit. Look for both additional entries after installing v2.0.
+The earlier menu screenshot below predates Explain This Memory and Hopper Toolkit. Look for both additional entries after installing {{ site.release }}.
 
 [![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, four explainers and all three exporters](assets/preview-universal/scripts-menu.png){: width="282" height="405" loading="lazy" }](assets/preview-universal/scripts-menu.png)
 

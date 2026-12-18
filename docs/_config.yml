@@ -1,9 +1,9 @@
 title: Hopper Reverse Toolkit
-description: Inspect Apple silicon calls, decisions and memory in Hopper. Verify saved evidence and compare results across arm64 and arm64e.
+description: Trace calls in Hopper, inspect Apple Silicon object files and compare saved evidence in the native Hopper Investigations app for macOS.
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v2.0.0
+release: v2.2.0
 include:
   - _hopper_utils.md
 exclude:

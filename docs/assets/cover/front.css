@@ -169,3 +169,24 @@ footer .wrap { padding-block: 18px; }
   .brand { max-width: 78%; }
   .front .buttons { gap: 7px; }
 }
+
+.front .pitch .walkthrough-link { display: flex; width: fit-content; margin-top: 12px; }
+.front .investigations {
+  display: grid;
+  grid-template-columns: 39% minmax(0, 1fr);
+  align-items: center;
+  gap: 6%;
+  padding-block: clamp(48px, 6vw, 82px);
+}
+.front .investigations p { margin-top: 18px; }
+.front .investigations .requirements { font-size: 14px; color: var(--text); }
+.front .workspace-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 16px 42px #0d391720, 0 0 0 1px var(--rule);
+}
+@media (max-width: 880px) {
+  .front .investigations { grid-template-columns: 1fr; gap: 32px; }
+}
