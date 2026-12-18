@@ -6,7 +6,7 @@ title: Hopper Investigations for macOS
 
 [Toolkit and examples](https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip) · [Checksums](https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/SHA256SUMS.txt)
 
-**Apple Silicon · macOS 14+ · Python 3.10+**. The app is ad-hoc signed and has no Apple notarization. Unzip it and move **Hopper Investigations.app** to `/Applications` before launching it. If macOS blocks the downloaded app, use the local build instructions below.
+**Apple Silicon · macOS 14+ · Python 3.10+**. The app is signed with Developer ID and notarized by Apple. Unzip it and move **Hopper Investigations.app** to `/Applications` before launching it.
 
 Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the two recorded paths? Open the six bundled reports, follow the evidence and carry the same question into a new assistant conversation.
 
@@ -14,14 +14,14 @@ Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the t
 
 ## Build and launch
 
-Use an Apple Silicon Mac with macOS 14 or later, recent Apple Command Line Tools with Swift 5.9 or later and Python 3.10+. The app looks for Python under `/opt/homebrew/bin`, `/usr/local/bin` and the current python.org framework. From the repository root, run
+Use an Apple Silicon Mac with macOS 14 or later, recent Apple Command Line Tools with Swift 5.9 or later and Python 3.10+. The app looks for Python under `/opt/homebrew/bin`, `/usr/local/bin` and the current python.org framework. From the root of the current [master branch](https://github.com/{{ site.repository }}/tree/master), run
 
 ```sh
-python3 tools/build_app.py
-open "build/Hopper Investigations.app"
+python3 tools/build_app.py --local
+open "build/local/Hopper Investigations.app"
 ```
 
-The build generates the sample from [StateUniversal](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/`. This is a local, ad-hoc signed build. It has no Developer ID signature or Apple notarization. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
+The build generates the sample from [StateUniversal](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. The `--local` build uses an ad hoc signature and skips submission to Apple. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
 
 Click the **moon** to switch to dark mode or the **sun** to switch to light mode. The same button appears on the welcome screen and in the workspace toolbar. The app remembers your choice on this Mac. Choose **View → Follow System Appearance** to follow macOS again.
 
