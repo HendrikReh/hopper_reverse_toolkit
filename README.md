@@ -6,106 +6,80 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org)
 [![Hopper](https://img.shields.io/badge/Hopper-v6-orange)](https://www.hopperapp.com/)
 
-**Version**: 2.2.0
-**Last updated**: 2026-12-18
-**Maintained by**: <hendrik.reh@blacksmith-consulting.ai>
+**Hopper Reverse Toolkit** helps you answer questions about Apple Silicon binaries. Select a call, branch or memory access in [Hopper](https://www.hopperapp.com/), then follow the instructions behind each possible result. The native **Hopper Investigations** app keeps those reports, evidence and notes together across sessions.
 
-This toolkit turns [Hopper](https://www.hopperapp.com/) analysis into reusable artifacts for architecture recovery, security triage, prompt-driven reverse engineering, and annotation write-back.
+[**Download v2.2.0**](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.2.0) · [**Quick start**](#quick-start) · [**Illustrated guides**](https://hendrikreh.github.io/hopper_reverse_toolkit/) · [**Ask About This with MCP**](docs/hopper_mcp.md)
 
-**[Hopper Investigations for macOS](docs/hopper_investigations.md)** opens a shared Hopper selection in a native Swift app. Search evidence, compare slices, keep private notes, inspect [Mach-O object files](docs/hopper_investigations.md#import-object-files) and resume work with MCP.
+<a href="docs/hopper_investigations.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/investigations/dark.png">
+    <img src="docs/assets/investigations/light.png" alt="Hopper Investigations shows two possible return pairs in StateUniversal alongside the comparison, both conditional selects and the original bytes." width="100%">
+  </picture>
+</a>
 
-**[Ask about a Hopper selection with MCP](docs/hopper_mcp.md)**. Share a report from **More… → Ask About This…**, then follow its evidence in Codex or Claude Code. The local companion is optional. Only the companion needs the MCP Python SDK.
-
-**[Start with Hopper Toolkit 2.2](docs/hopper_toolkit.md)** for automatic instruction selection, register and function views, and verified batches. Use the scripts from this checkout for the new features. The GitHub release badge points to the latest published package.
-
-**[Explain This Decision](docs/state-universal.md#compare-decisions)** follows related outputs through integer registers and memory. [Review a saved investigation](docs/hopper_review.md) offline.
-
-[Explain Result…](docs/hopper_explain_call.md#explain-a-result) shows how a possible implementation and its caller produce a value. Compare related calls, follow uses and reopen an investigation. [Try the illustrated StateUniversal walkthrough](docs/state-universal.md).
-
-**[Walk through PreviewUniversal](docs/preview-universal.md)** · [Install the Scripts menu](docs/preview-universal.md#install-the-scripts-menu) · [Get the sample and source](examples/README.md)
-
-Follow one call from a stripped Apple silicon binary to two possible methods. Check the program's output, generate the diagrams and add reviewed annotations to your Hopper database.
-
-## Table of contents
-
-- [About Hopper](#about-hopper)
-- [Included files and versions](#included-files-and-versions)
-- [Quick start](#quick-start)
-- [Hopper and toolkit walkthrough](docs/preview-universal.md)
-- [Artifact guide](#artifact-guide)
-- [Recommended workflow](#recommended-workflow)
-- [Prompt pack](#prompt-pack)
-- [Applying annotations inside Hopper](#applying-annotations-inside-hopper)
-- [Documentation](#documentation)
-- [Development](#development)
-- [Notes](#notes)
-- [License](#license)
-
-## About Hopper
-
-[Hopper](https://www.hopperapp.com/) is a native macOS disassembler and reverse engineering tool for analyzing executable code. It supports Mach-O, ARM, and Windows binaries and provides:
-
-- Assembly disassembly and decompilation to C-like pseudo-code
-- Interactive control flow graphs with PDF export
-- Objective-C selector extraction and Swift name demangling
-- LLDB and GDB debugger integration
-- Python scripting API for automation
-- An extensible SDK for custom loaders and CPU backends
-- AI-assisted analysis via an MCP server
-
-Hopper requires macOS 12.4 or later. This toolkit targets the Hopper v6 Python scripting API.
-
-For Hopper scripting details beyond the toolkit workflow, see [`docs/hopper_6_2_1_python_api.md`](docs/hopper_6_2_1_python_api.md).
-
-## Included files and versions
-
-| File | Version | Purpose |
-|---|---:|---|
-| `macOS/` and `tools/build_app.py` | 2.2.0 | Build the native Hopper Investigations app and run its Swift checks |
-| `investigations.py` | 2.2.0 | Connect the app to the local workspace and review tools |
-| `hopper_object.py` | 2.2.0 | Read sections, symbols and relocations in Apple Silicon object slices |
-| `hopper_toolkit.py` | 2.2.0 | Choose an explainer for the selected instruction |
-| `hopper_explain_memory.py` | 2.2.0 | Inspect integer loads, stores and candidate field layouts |
-| `hopper_mcp.py` | 2.2.0 | Manage local workspaces and serve twelve read-only MCP tools |
-| `hopper_review.py` | 2.2.0 | Review saved evidence offline |
-| `hopper_explain_function.py` | 2.2.0 | Explain a function, its calls and possible return values |
-| `hopper_explain_branch.py` | 2.2.0 | Explain a branch or conditional selection |
-| `hopper_explain_value.py` | 2.2.0 | Trace a register before or after an instruction and recover possible text |
-| `hopper_explain_call.py` | 2.2.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
-| `hopper_export_metadata.py` | 2.2.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
-| `hopper_export_callgraph.py` | 2.2.0 | Export a procedure call graph with call-site and call-type metadata |
-| `hopper_export_rust_analysis.py` | 2.2.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
-| `hopper_apply_annotations.py` | 2.2.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
-| `enrich_hopper_exports.py` | 2.2.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
-| `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
-| `export_graphml.py` | 2.2.0 | Convert `*.callgraph.json` into GraphML |
-| `generate_mermaid.py` | 2.2.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
-| `json_to_mermaid_architecture.py` | 2.2.0 | Synthesize a higher-level Mermaid architecture diagram |
-| `generate_c4_architecture.py` | 2.2.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
-| `prompt_pack/` | 2.2.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
-| `CHANGELOG.md` | n/a | Bundle history |
-| `README.md` | n/a | This document |
+**Can this function return 2 and 9 together?** In [StateUniversal](docs/state-universal.md#compare-decisions), the comparison at `0x1000014cc` sets the flags read by both conditional selects. The saved paths support **(2, 3)** and **(7, 9)**. Neither path produces **(2, 9)**. Click a numbered step to inspect its bytes and copy a citation.
 
 ## Quick start
 
-[Install the ten standalone scripts](docs/preview-universal.md#install-the-scripts-menu) in `~/Library/Application Support/Hopper/Scripts/`. Choose **Scripts → Reload Script Folder Content** in Hopper. Keep the command-line tools and their Python modules together in the checkout.
+| Choose a download | What you get |
+|---|---|
+| [Mac app for Apple Silicon](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/Hopper-Investigations-2.2.0-arm64.zip) | Native workspace and six bundled StateUniversal reports. Requires macOS 14+ and Python 3.10+. |
+| [Full toolkit and examples](https://github.com/HendrikReh/hopper_reverse_toolkit/archive/refs/tags/v2.2.0.zip) | Installer with backups, command-line tools, sample binaries, Swift app source and optional MCP server. |
+| [Hopper 6 menu scripts](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/Hopper-Toolkit-2.2.0-Scripts.zip) | Ten standalone Python files named for their [Scripts menu commands](#install-the-hopper-scripts). |
+| [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/Relocation.o) | A small universal Mach-O object for comparing arm64 and arm64e relocations. |
 
-```sh
-python3 tools/install_hopper.py
-```
-
-For an existing installation, use `python3 tools/install_hopper.py --check` to find differences. Use `--upgrade` to back up and replace differing copies. Reload the folder in Hopper after installation.
+[SHA-256 checksums](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/SHA256SUMS.txt) cover the Mac app ZIP, menu scripts ZIP and object file.
 
 ### Review an investigation on macOS
 
-On an Apple Silicon Mac with macOS 14 or later, recent Command Line Tools and Python 3.10+, build and open the optional app.
+1. Unzip **Hopper Investigations.app**, move it to `/Applications` and launch it once. The app looks for Python 3.10+ from Homebrew or python.org. The distributed app is ad-hoc signed and has no Apple notarization. You can also [build it locally](docs/hopper_investigations.md#build-and-launch) with Apple Command Line Tools.
+2. Choose **Create StateUniversal Example…** and save a new folder. This example works without Hopper or an MCP client.
+3. Select the arm64e decision at `0x1000014cc`. In **Evidence**, inspect steps **#1–#3**. In **Compare**, choose the arm64 decision at `0x10000138c`. Both reports show the same candidate pairs at different addresses.
+4. Use **Verify Binary…** with the original `examples/StateUniversal` to check the slice identity, bytes and findings. Keep analyst observations in **Notes**. **Export HTML** creates a self-contained review without those notes.
+
+[Explore the app walkthrough](docs/hopper_investigations.md) for search, citations, stale reports and the light and dark appearance switch.
+
+### Install the Hopper scripts
+
+**Scripts ZIP, first installation.** Unzip the archive and copy the ten Python files inside `Scripts/` to `~/Library/Application Support/Hopper/Scripts/`. Create the folder if needed.
+
+**Full toolkit, first installation or upgrade.** Extract the archive and run these commands from its folder. Before replacing any changed scripts, the installer saves copies in a backup folder under `~/Library/Application Support/Hopper/`.
 
 ```sh
-python3 tools/build_app.py
-open "build/Hopper Investigations.app"
+python3 tools/install_hopper.py --upgrade
+python3 tools/install_hopper.py --check
 ```
 
-Choose **Create StateUniversal Example…** to explore six reports without installing scripts or MCP. The [illustrated app guide](docs/hopper_investigations.md) covers the Hopper handoff and the light and dark appearance switch.
+Choose **Scripts → Reload Script Folder Content** in Hopper. The [Scripts menu guide](docs/preview-universal.md#install-the-scripts-menu) shows where the files go. The ten scripts work independently of the app and MCP.
+
+### Ask About This
+
+In Hopper Investigations, choose **File → New Investigation…** and register the original Mach-O. Open the same file and slice in Hopper. When background analysis finishes, select an instruction and choose **Scripts → Hopper Toolkit → More… → Ask About This…**. Select the workspace’s `manifest.json`. Hopper saves the report and opens it in the app.
+
+To resume in a new conversation, [connect Codex or Claude Code](docs/hopper_mcp.md) and ask it to use `hrt_get_context` and `hrt_inspect` to explain the shared selection with evidence addresses. The optional local MCP server offers twelve read-only tools. **Saved-only mode makes every saved report in that workspace available to the client.** Analyst notes stay separate. Use a dedicated folder for each investigation.
+
+### Inspect a Mach-O object
+
+Choose **File → Import Object Files…** and open [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/Relocation.o). Search for `_add` under **Evidence**. The `BRANCH26` relocation names an undefined symbol whose final address depends on linking. Citations use offsets within the selected slice. [Inspect the symbol table and relocations](docs/hopper_investigations.md#import-object-files) or [read the C source](examples/Relocation.c).
+
+## Table of contents
+
+- [Quick start](#quick-start) · [Install scripts](#install-the-hopper-scripts) · [Ask About This](#ask-about-this)
+- [Analysis examples](#analysis-examples) · [Analyze a whole image](#analyze-a-whole-image)
+- [Artifact guide](#artifact-guide) · [Recommended workflow](#recommended-workflow) · [Prompt pack](#prompt-pack)
+- [Applying annotations inside Hopper](#applying-annotations-inside-hopper)
+- [About Hopper](#about-hopper) · [Included files and versions](#included-files-and-versions)
+- [Documentation](#documentation) · [Development](#development) · [Notes](#notes) · [License](#license)
+
+## Analysis examples
+
+Open a sample as **AArch64e** and wait for Hopper to finish background analysis. [Hopper Toolkit](docs/hopper_toolkit.md) selects an explanation for the instruction under the cursor. Use the dedicated commands below to explore a specific question.
+
+| Sample | Where to start | What to check |
+|---|---|---|
+| [PreviewUniversal](docs/preview-universal.md) | `0x100001090` | Follow `renderPage:` to two candidate methods and trace the page number. |
+| [DispatchUniversal](docs/dispatch-universal.md) | `0x100001504` | Compare the Swift protocol implementations and their witness table entries. |
+| [StateUniversal](docs/state-universal.md) | `0x100001314` | Inspect the inherited fee and surcharge fields with [Explain This Memory](docs/hopper_explain_memory.md). |
 
 ### Explain a result
 
@@ -190,6 +164,8 @@ Choose **Scripts → Apply Annotations** in Hopper and open the proposal JSON. R
 
 | Artifact | Produced by | Contents | Typical downstream use |
 |---|---|---|---|
+| Investigation folder | Hopper Toolkit and Hopper Investigations | Registered slices, shared selection, reports, evidence, comparisons and separate analyst notes | Resume locally or with MCP |
+| `index.html` | Hopper Investigations or the workspace tools | Portable review of saved findings and evidence, excluding analyst notes | Offline review |
 | `*.hopper_export.json` | `hopper_export_metadata.py` | Document info, segments, sections, strings, symbols, procedures, locals, tags, and CFG basics | Primary structural export for enrichment and prompt-driven analysis |
 | `*.callgraph.json` | `hopper_export_callgraph.py` | Procedures plus procedure-to-procedure edges with call-site and call-type metadata | GraphML export, enrichment, flow mapping, hotspot triage |
 | `*.analysis.json` | `hopper_export_rust_analysis.py` | Rust-oriented function metadata, demangled names, signatures, tag counts, and call metadata | Rust-heavy binaries, crate inference, framework-vs-app separation |
@@ -201,12 +177,14 @@ Choose **Scripts → Apply Annotations** in Hopper and open the proposal JSON. R
 ## Recommended workflow
 
 ### Inside Hopper
-- Start with `hopper_export_metadata.py` and `hopper_export_callgraph.py`.
+- For one instruction, start with **Scripts → Hopper Toolkit**. Use **Evidence…** to follow a finding or **Save Report…** to preserve it.
+- For a whole image, start with `hopper_export_metadata.py` and `hopper_export_callgraph.py`.
 - Use `hopper_export_rust_analysis.py` when symbol quality or crate inference matters.
 - Choose **Scripts → Apply Annotations** to preview a proposal. Review the log before you apply changes to the open document.
 
 ### Outside Hopper
-- Treat `enriched_analysis.json` as the main handoff artifact.
+- Search and compare saved reports with [Hopper Investigations](docs/hopper_investigations.md) or [hopper_review.py](docs/hopper_review.md).
+- For whole-image diagrams, combine metadata and the call graph into `enriched_analysis.json`.
 - Generate Mermaid or C4 views from the enriched JSON.
 - Use GraphML for external graph tools.
 
@@ -226,6 +204,39 @@ Recommended prompt selection:
 
 The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments, inline comments, tags, colors and bookmarks. Versioned Mach-O proposals include the source image, relative offsets, expected bytes and previous values. The importer refuses a different slice, supports rebased documents and skips edits already present. The original executable stays unchanged.
 
+## About Hopper
+
+[Hopper](https://www.hopperapp.com/) provides the disassembler, decompiler, control flow graphs and scripting environment. The toolkit targets its [Hopper 6 Python API](docs/hopper_6_2_1_python_api.md). The companion app and optional read-only MCP server use the same local investigation folder.
+
+## Included files and versions
+
+| File | Version | Purpose |
+|---|---:|---|
+| `macOS/` and `tools/build_app.py` | 2.2.0 | Build the native Hopper Investigations app and run its Swift checks |
+| `investigations.py` | 2.2.0 | Connect the app to the local workspace and review tools |
+| `hopper_object.py` | 2.2.0 | Read sections, symbols and relocations in Apple Silicon object slices |
+| `hopper_toolkit.py` | 2.2.0 | Choose an explainer for the selected instruction |
+| `hopper_explain_memory.py` | 2.2.0 | Inspect integer loads, stores and candidate field layouts |
+| `hopper_mcp.py` | 2.2.0 | Manage local workspaces and serve twelve read-only MCP tools |
+| `hopper_review.py` | 2.2.0 | Review saved evidence offline |
+| `hopper_explain_function.py` | 2.2.0 | Explain a function, its calls and possible return values |
+| `hopper_explain_branch.py` | 2.2.0 | Explain a branch or conditional selection |
+| `hopper_explain_value.py` | 2.2.0 | Trace a register before or after an instruction and recover possible text |
+| `hopper_explain_call.py` | 2.2.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_export_metadata.py` | 2.2.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
+| `hopper_export_callgraph.py` | 2.2.0 | Export a procedure call graph with call-site and call-type metadata |
+| `hopper_export_rust_analysis.py` | 2.2.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
+| `hopper_apply_annotations.py` | 2.2.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
+| `enrich_hopper_exports.py` | 2.2.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
+| `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
+| `export_graphml.py` | 2.2.0 | Convert `*.callgraph.json` into GraphML |
+| `generate_mermaid.py` | 2.2.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
+| `json_to_mermaid_architecture.py` | 2.2.0 | Synthesize a higher-level Mermaid architecture diagram |
+| `generate_c4_architecture.py` | 2.2.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
+| `prompt_pack/` | 2.2.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
+| `CHANGELOG.md` | n/a | Bundle history |
+| `README.md` | n/a | This document |
+
 ## Documentation
 
 Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for both slices of [PreviewUniversal](examples/README.md). Continue with [DispatchUniversal](docs/dispatch-universal.md) for six dispatch mechanisms and [StateUniversal](docs/state-universal.md) for stored state and related results.
@@ -234,6 +245,11 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 | Document | Covers |
 |---|---|
+| [Hopper Investigations](docs/hopper_investigations.md) | Mac app, persistent workspaces, object import and evidence citations |
+| [Hopper Toolkit](docs/hopper_toolkit.md) | Automatic selection, investigation handoff and verified batches |
+| [Ask About This with MCP](docs/hopper_mcp.md) | Local server, client setup, saved-only mode and twelve read-only tools |
+| [Review saved investigations](docs/hopper_review.md) | Offline search, verification, comparisons and HTML export |
+| [Explain This Memory](docs/hopper_explain_memory.md) | Integer loads, stores, field layouts and possible closure captures |
 | [`hopper_explain_function.md`](docs/hopper_explain_function.md) | Function summaries, Swift metadata, conditional returns and proposals |
 | [`hopper_explain_branch.md`](docs/hopper_explain_branch.md) | Branch decisions, condition flags and evidence |
 | [`dispatch-universal.md`](docs/dispatch-universal.md) | Caller selection and native dispatch practice |
@@ -258,13 +274,15 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 ## Development
 
-Run `python3 -m unittest` from the repository root. To include the MCP transport tests, use a virtual environment with `python3 -m pip install -r requirements-mcp.txt`. The portable suite uses simulated Hopper documents. On macOS, the compiled Swift, C and C++ tests require recent Apple Command Line Tools. Run `python3 -m unittest tests.test_hopper_tools tests.test_apple tests.test_value_flow tests.test_install` for the portable suite.
+Run `python3 tools/build_app.py` on an Apple Silicon Mac to build the app and run its native checks. Run `python3 -m unittest` from the repository root. To include the MCP transport tests, use a virtual environment with `python3 -m pip install -r requirements-mcp.txt`. The portable suite uses simulated Hopper documents. On macOS, the compiled Swift, C and C++ tests require recent Apple Command Line Tools. Run `python3 -m unittest tests.test_hopper_tools tests.test_apple tests.test_value_flow tests.test_install` for the portable suite.
 
 Each Hopper script works as a standalone file. Edit the image reader and Apple tool adapters in `_apple.py`. Edit the shared ARM64 analysis in `hopper_explain_call.py`. Edit branch analysis and shared report controls in `hopper_explain_branch.py`, function summaries in `hopper_explain_function.py`, Swift descriptors in `_swift_metadata.py` and indirect call analysis in `_dispatch.py`. Edit the canonical result readers in `_expressions.py`, `_swift_layout.py` and `_result_flow.py`. The investigation format and checks live in `_investigation.py`. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
 
 ## Notes
 
-- Hopper's Python API differs across versions; this bundle targets the documented public segment, procedure, basic-block, and call-reference APIs.
+Maintained by <hendrik.reh@blacksmith-consulting.ai>.
+
+- Hopper’s Python API differs across versions. This bundle targets the documented public segment, procedure, basic-block, and call-reference APIs.
 - `rustfilt` is optional but recommended for Rust binaries.
 - Diagrams use the complete call list when available. They fall back to callee previews for older files. Treat subsystem labels as estimates.
 - The toolkit writes each output to a private temporary file, then replaces the destination. If the destination is a symlink, the linked file remains unchanged.
