@@ -4,21 +4,22 @@ layout: default
 <div class="front">
   <section class="frame intro-grid" aria-labelledby="headline">
     <div class="pitch">
-      <a class="tag" href="https://github.com/{{ site.repository }}/releases/tag/{{ site.release }}">{{ site.release }}<span>Python tools</span></a>
+      <a class="tag" href="https://github.com/{{ site.repository }}/releases/tag/{{ site.release }}">{{ site.release }}<span>Hopper scripts + Mac app</span></a>
       <h1 id="headline">See how your<br> <span>code connects<svg viewBox="0 0 310 20" preserveAspectRatio="none" aria-hidden="true">
         <path fill="currentColor" d="M1 14Q122-5 271 4q26 2 38 7l-6 2 4 3C212 4 81 10 8 19l-7-2 5-2Z"/>
         <path fill="none" stroke="currentColor" stroke-width="2" d="M25 19Q147 2 277 11"/>
       </svg></span>.</h1>
-      <p>Select an Apple silicon instruction in Hopper. Trace a call, compare decisions or inspect memory, then verify the evidence offline.</p>
+      <p>Trace a call in Hopper. Open the evidence in Hopper Investigations for macOS, compare Apple Silicon slices and pick up where you left off.</p>
       <div class="buttons">
         <a class="cta main-action" href="#quick-start">Get started <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
-        <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Download ZIP</a>
+        <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Toolkit ZIP</a>
       </div>
       <div class="hint"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM1 20h22M8 17l-1 3m9-3 1 3"/></svg> Hopper 6 · Python 3.10+ · macOS</div>
+      <a class="walkthrough-link" href="#investigations">Hopper Investigations for macOS <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       <a class="walkthrough-link" href="{{ '/preview-universal.html' | relative_url }}">
         PreviewUniversal walkthrough <svg aria-hidden="true"><use href="#arrow"/></svg>
       </a>
-      <a class="walkthrough-link" href="{{ '/hopper_toolkit.html' | relative_url }}">Hopper Toolkit {{ site.release }} guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <a class="walkthrough-link" href="{{ '/hopper_mcp.html' | relative_url }}">Ask About This with MCP <svg aria-hidden="true"><use href="#arrow"/></svg></a>
     </div>
     <div class="art"><img src="assets/cover/hopper-origami-transparent-for-light.svg" width="1024" height="704" fetchpriority="high" alt=""></div>
   </section>
@@ -44,15 +45,35 @@ layout: default
       </ol>
     </div>
   </section>
+  <section class="frame investigations" id="investigations" aria-labelledby="app-heading">
+    <div>
+      <h2 id="app-heading">Hopper Investigations</h2>
+      <p>Can a function return 2 and 9 together? Open the six StateUniversal reports in the Mac app. Follow the flags that select both values, check the bytes and keep your notes separate.</p>
+      <p>Share a report with <a href="hopper_mcp.html">Ask About This</a> or <a href="hopper_investigations.html#import-object-files">inspect a Mach-O object file</a> before linking.</p>
+      <div class="buttons">
+        <a class="cta main-action" href="hopper_investigations.html">App walkthrough <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="cta" href="https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/Hopper-Investigations-{{ site.release | remove_first: 'v' }}-arm64.zip">Mac app ZIP</a>
+      </div>
+      <p class="requirements">Apple Silicon · macOS 14+ · Python 3.10+<br>Ad-hoc signed build without Apple notarization. <a href="https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/SHA256SUMS.txt">Checksums</a></p>
+    </div>
+    <a class="workspace-preview" href="hopper_investigations.html">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/investigations/dark.png">
+        <img src="assets/investigations/light.png" alt="Open the StateUniversal walkthrough in Hopper Investigations" width="1220" height="828" loading="lazy">
+      </picture>
+    </a>
+  </section>
 </div>
 <section class="wrap start" id="quick-start">
   <div>
     <h2>Quick start</h2>
     <ol>
       <li><h3>Install the ten scripts</h3>
-        <p>Unzip the toolkit and run <code>python3 tools/install_hopper.py</code> from its folder in Terminal. For an existing installation, <a href="preview-universal.html#install-the-scripts-menu">check and back up your scripts</a>. In Hopper, choose <strong>Scripts → Reload Script Folder Content</strong>.</p>
+        <p><a href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip">Toolkit, examples and source</a> · <a href="https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/Hopper-Toolkit-{{ site.release | remove_first: 'v' }}-Scripts.zip">Menu scripts only</a></p>
+        <p>For the installer, unzip the full toolkit and run <code>python3 tools/install_hopper.py</code> from its folder in Terminal. For an existing installation, <a href="preview-universal.html#install-the-scripts-menu">check and back up your scripts</a>. In Hopper, choose <strong>Scripts → Reload Script Folder Content</strong>.</p>
       </li>
       <li><h3>Start with a decision</h3>
+        <a href="hopper_toolkit.html">Hopper Toolkit {{ site.release }} guide <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a>
         <p>Open <code>examples/StateUniversal</code> as AArch64e. When analysis finishes, select <code>0x1000014cc</code> and choose <a href="hopper_toolkit.html">Scripts → Hopper Toolkit</a>. See how one comparison selects both return registers. At <code>0x100001314</code>, <a href="hopper_explain_memory.html">inspect the two fields</a> loaded together.</p>
       </li>
       <li><h3>Follow a call in Hopper</h3>

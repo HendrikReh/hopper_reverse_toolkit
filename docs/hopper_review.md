@@ -16,6 +16,8 @@ Each candidate has its own node. Read evidence addresses, confidence and unresol
 
 To start from several addresses, [create a verified batch](hopper_toolkit.md#collect-and-verify-several-sites). Use the resulting directory with each command below.
 
+[Hopper Investigations](hopper_investigations.md) lets you search, verify and compare these reports in a Mac window. It also supports [relocatable object files](hopper_investigations.md#import-object-files).
+
 ## Search a collection
 
 Pass individual files or a folder of explanation JSON files. A folder search includes its immediate JSON files. It stops on invalid reports and identifies the file. The limits are 256 files, 8 MiB each and 64 MiB total.
@@ -36,7 +38,7 @@ python3 hopper_explain_branch.py examples/StateUniversal 0x10000138c --arch arm6
 python3 hopper_review.py compare decision.json plain.json --fail-on-change
 ```
 
-The comparison reports movement and slice identity separately from changes in result tuples, method and wrapper values, fields, predicates and uncertainty. It pairs guard sources by ascending address within each report. Confirm that these sources have the same meaning when compiler order changes. Matching observations do not prove that the instructions have identical behavior. The optional switch exits with status 1 when observations differ.
+The comparison reports movement and slice identity separately from changes in result tuples, method and wrapper values, fields, predicates and uncertainty. It matches guard producers by instruction and use patterns, then uses affected outputs to distinguish similar producers. Temporary register names and equivalent shifts and multiplications are normalized. The `ambiguous` array lists sources that could not be paired across images. Ambiguity sets `changed` so automated checks stop for review. Look at `call_instructions` for differences such as `blr` versus `blraa`. Matching observations do not prove that the instructions have identical behavior. The optional switch exits with status 1 when observations differ.
 
 ## Verify the original evidence
 
