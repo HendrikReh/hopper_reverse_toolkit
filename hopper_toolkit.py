@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -3377,6 +3377,7 @@ def _field_layout(index, desc, metadata):
         result[off] = {
             "name": rec["name"],
             "owner": typ["name"],
+            "type_kind": typ["kind"],
             "offset": off,
             "size": 8,
             "evidence": [
@@ -4815,6 +4816,37 @@ def _sets_flags(w):
     )
 
 
+def _tag_selection(flow, words, choice):
+    """A low-byte test and zero/payload select are shared by several Swift representations."""
+    mask, compare, select = (words.get(choice + i, 0) for i in (-8, -4, 0))
+    if (
+        mask & 0xFFC0FC00 != 0x12001C00
+        or mask >> 16 & 63
+        or compare & 0xFFFFFC1F != 0x7100041F
+        or compare >> 5 & 31 != mask & 31
+        or select & 0xFFE0FFE0 != 0x9A8003E0
+        or select >> 16 & 31 == 31
+        or mask & 31 == 31
+        or mask >> 5 & 31 == 31
+    ):
+        return None
+    tag = "w" + str(mask >> 5 & 31)
+    payload = "x" + str(select >> 16 & 31)
+    return {
+        "status": "candidate",
+        "tag": tag,
+        "payload": payload,
+        "mask": 255,
+        "empty_tag": 1,
+        "description": f"Possible Optional or enum representation. Low byte of {tag} equal to 1 selects zero, otherwise {payload}. Type and case unknown.",
+        "evidence": [
+            flow.step(choice - 8, mask, "Extract low byte of " + tag),
+            flow.step(choice - 4, compare, "Compare tag with 1"),
+            flow.step(choice, select, "Select zero or " + payload),
+        ],
+    }
+
+
 def decision_report(ctx, address, caller=None):
     report = selection_report(ctx, address, "hopper_explain_branch.py")
     flow = ctx.flow()
@@ -4949,6 +4981,10 @@ def decision_report(ctx, address, caller=None):
         expression=expression,
         evidence=_unique_steps(inputs, effects, *(p["evidence"] for p in paths)),
     )
+    if report["analysis_state"] != "incomplete":
+        representation = _tag_selection(flow, words, choice)
+        if representation:
+            report["representation"] = representation
     if paths:
         report["status"] = "candidate"
     report["warnings"] = list(dict.fromkeys(report["warnings"]))
@@ -4961,6 +4997,8 @@ def describe_decision(report):
         report["expression"],
         *(e["instruction"] for e in report["effects"]),
     ]
+    if "representation" in report:
+        lines.append(report["representation"]["description"])
     for p in report["paths"]:
         lines.append(
             str(p["outcome"]) + " · " + (p.get("next", "") + " " + _format_path(p)).strip()
@@ -5642,7 +5680,7 @@ def _read_record(path):
 
 
 def _read_investigation(path):
-    data = _read_record(path)
+    data = path if isinstance(path, dict) else _read_record(path)
     _investigation_header(data)
     if data.get("kind") != "dispatch_investigation":
         return make_investigation(data)
@@ -5722,6 +5760,12 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
                     ignore.update({"result_flow", "selected_caller"} - old.keys())
             if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
                 ignore.update({"callee_results","replay_limit"} - old.keys())
+            if saved.get("version","").startswith(("1.","2.0.")):
+                if "schema_version" in new:
+                    # Rich layout and tag evidence was added in 2.1.
+                    ignore.update({"layout","capture","representation"} - old.keys())
+                if "owner" in new and "offset" in new:
+                    ignore.update({"type_kind"} - old.keys())
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:
@@ -5785,6 +5829,8 @@ def reopen_investigation(ctx, path):
         flow = ctx.flow()
         flow.callers(flow.entry(pc), caller - ctx.text.slide)
     fresh = ctx.explain(origin, caller)
+    if "across_calls" in report:
+        fresh["across_calls"] = follow_across_calls(ctx.flow(), pc)
     if "comparison" in report:
         fresh["comparison"] = compare_paths(ctx, fresh)
     if caller is not None:
@@ -6111,10 +6157,72 @@ def _matching_fields(ctx, flow, entry, offsets, size):
                     continue
                 for field in row["fields"]:
                     if field["size"] == size and field["offset"] in offsets:
-                        yield field
+                        yield field, row["class"]
 
 
-def memory_report(ctx, address, caller=None):
+def _capture_context(ctx, flow, words, pc, base, offset, width, regs):
+    """Require a Swift allocation, a returned code/context pair and a matching body load."""
+    if (
+        base != 0
+        or offset < 16
+        or width != 8
+        or len(regs) != 1
+        or words.get(pc - 4) != 0xAA0003E1
+        or words.get(pc - 8, 0) >> 26 != 37
+    ):
+        return None
+    alloc = ctx.explain(pc - 8 + ctx.text.slide)
+    if alloc.get("import", {}).get("symbol") != "_swift_allocObject":
+        return None
+    machine = Registers(flow)
+    machine.regs[1] = {**unknown("Context"), "context": True}
+    for loc in range(pc + 4, pc + 48, 4):
+        word = words.get(loc)
+        if word in _RESULT_RETURNS:
+            break
+        if (
+            word is None
+            or branch_edges(loc, word) != (loc + 4,)
+            or indirect_call(word)
+            or word >> 26 == 37
+        ):
+            return None
+        machine.execute(loc, word, loc + 4)
+    else:
+        return None
+    ptr = machine.read(0)
+    if not machine.read(1).get("context"):
+        return None
+    target = ptr.get("unsigned_origin")
+    if not target and ptr.get("kind") == "address":
+        target = hex(ptr["value"])
+    if not target:
+        return None
+    body = int(target, 16) - ctx.text.slide
+    if flow.entry(body) != body:
+        return None
+    first = flow.words(body)[body]
+    load = memory_access(first)
+    if not load or load[:4] != ("ldr", 20, offset, width):
+        return None
+    proof = [
+        flow.step(pc - 8, words[pc - 8], "Swift object allocation"),
+        flow.step(pc - 4, words[pc - 4], "Return context in x1"),
+        flow.step(pc, words[pc], f"Store capture candidate at +{offset}"),
+        *ptr["evidence"],
+        flow.step(loc, words[loc], "Return code and context"),
+        flow.step(body, first, f"Load through x20 at +{offset}"),
+    ]
+    return {
+        "body": target,
+        "offset": offset,
+        "runtime_target": None,
+        "evidence": proof,
+        "status": "candidate",
+    }
+
+
+def memory_report(ctx, address, caller=None, *, include_capture=True):
     report = selection_report(ctx, address, "hopper_explain_memory.py")
     flow = ctx.flow()
     pc = address - ctx.text.slide
@@ -6140,6 +6248,7 @@ def memory_report(ctx, address, caller=None):
         offset=offset,
         width=width,
         registers=[f"x{i}" if i != 31 else "zr" for i in regs],
+        layout=[],
         fields=fields,
         paths=paths,
         status="unknown",
@@ -6153,7 +6262,19 @@ def memory_report(ctx, address, caller=None):
         return report
     if base == 20 and read:
         try:
-            for field in _matching_fields(ctx, flow, entry, offsets, width):
+            for field, receiver in _matching_fields(ctx, flow, entry, offsets, width):
+                item = {
+                    "receiver": receiver,
+                    "owner": field["owner"],
+                    "offset": field["offset"],
+                    "name": field["name"],
+                    "type_kind": field["type_kind"],
+                    "inherited": field["owner"] != receiver,
+                    "basis": "metadata",
+                    "status": "candidate",
+                }
+                if item not in report["layout"]:
+                    report["layout"].append(item)
                 if field not in fields:
                     fields.append(field)
         except TraceLimit as error:
@@ -6192,7 +6313,18 @@ def memory_report(ctx, address, caller=None):
                 dest.append(
                     flow.step(loc, opword, other[0] + " matching displacement (possible alias)")
                 )
-    proof = _unique_steps(*(f["evidence"] for f in fields), *(p["evidence"] for p in paths))
+    if not read and include_capture:
+        try:
+            capture = _capture_context(ctx, flow, words, pc, base, offset, width, regs)
+            if capture:
+                report["capture"] = capture
+        except ValueError as error:
+            report["warnings"].append(str(error))
+    proof = _unique_steps(
+        *(f["evidence"] for f in fields),
+        *(p["evidence"] for p in paths),
+        report.get("capture", {}).get("evidence", []),
+    )
     for e in proof:
         if (
             e["instruction"].lower().startswith(("initialize field", "store ", "spill "))
@@ -6207,9 +6339,9 @@ def memory_report(ctx, address, caller=None):
     return report
 
 
-def explain_memory(path, address, arch=None, document=None, caller=None):
+def explain_memory(path, address, arch=None, document=None, caller=None, *, include_capture=True):
     with AnalysisContext(path, arch, document) as ctx:
-        return memory_report(ctx, address, caller)
+        return memory_report(ctx, address, caller, include_capture=include_capture)
 
 
 def describe_memory(r):
@@ -6221,6 +6353,15 @@ def describe_memory(r):
     ]
     for f in r["fields"]:
         lines.append(f"+{f['offset']}  {f['owner']}.{f['name']} = {f['value']} [candidate]")
+    for item in r.get("layout", []):
+        relation = "inherited" if item["inherited"] else "declared"
+        lines.append(
+            f"{item['type_kind']} {item['receiver']} · {relation} {item['name']} · metadata offset"
+        )
+    if "capture" in r:
+        lines.append(
+            f"Possible closure capture at +{r['offset']} read by {r['capture']['body']}. Runtime target unknown."
+        )
     lines.extend(_format_path(p) for p in r["paths"])
     lines.append(f"{len(r['stores'])} possible stores · {len(r['reads'])} nearby reads")
     lines.extend(dict.fromkeys(t for p in r["paths"] for t in p["assumptions"]))
@@ -6283,7 +6424,412 @@ def memory_menu():
             dispatch_action(ctx, "No supported matches in this scope", ["Back"])
 
 
+_STYLE = """
+:root{color-scheme:light;--ink:#172a38;--accent:#006956;--line:#cbd6d6}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f4f6f7;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1024px,94%);margin:38px auto}
+h1,h2,p{margin:0}
+header{border-top:5px solid var(--accent);padding:24px 0}
+h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.04em}
+header p,small{color:#48616b}
+b,small{font-size:.84rem;letter-spacing:.045em}
+b{color:var(--accent);text-transform:uppercase}
+form,.meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+form{padding-bottom:10px}
+input[type=search]{font:inherit;border:1px solid #728891;border-radius:6px;padding:8px 12px;width:min(360px,100%)}
+output{margin-left:auto;font-variant-numeric:tabular-nums}
+article{margin:16px 0;padding:24px;background:white;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+h2{font-size:1.28rem;margin:10px 0}
+code,td{font:14px/1.6 ui-monospace,Menlo,monospace}
+.meta code{color:var(--accent);font-weight:bold}
+ul{list-style:none;padding:0}
+li{border-left:3px solid #85bcb3;padding:6px 12px;background:#f0f8f6;margin:4px 0}
+aside{background:#fff5da;padding:12px 16px;margin:12px 0}
+summary{cursor:pointer;color:var(--accent);font-weight:600;padding:8px 0}
+details{border-top:1px solid var(--line);margin-top:16px}
+table{width:100%;text-align:left;border-collapse:collapse;table-layout:fixed}
+th,td{vertical-align:top;padding:6px;border-bottom:1px solid var(--line)}
+th{font-size:13px}
+th:nth-child(-n+2){width:22%}
+@media(max-width:600px){article{padding:14px}.meta{gap:7px}td{font-size:12px}th:nth-child(-n+2){width:28%}main{margin:12px auto}}
+@media print{body{background:white}form{display:none}article{break-inside:avoid}main{width:100%;margin:0}}
+"""
+_SCRIPT = """
+const form = document.querySelector("form");
+const cards = [...document.querySelectorAll("article")];
+function filter() {
+  const q = document.getElementById("search").value.trim().toLowerCase();
+  const only = document.getElementById("open").checked;
+  let count = 0;
+  for (const card of cards) {
+    card.hidden = (only && !card.querySelector("aside")) || !card.textContent.toLowerCase().includes(q);
+    if (!card.hidden) count++;
+  }
+  document.querySelector("output").textContent = count + " of " + cards.length + " reports";
+}
+form.addEventListener("input", filter);
+form.addEventListener("submit", event => event.preventDefault());
+filter();
+"""
+
+
+def card(row, steps, index):
+    from pathlib import Path
+
+    def safe(text):
+        # Hopper ships a reduced standard library. Only emit escaped text nodes.
+        return (
+            str(text)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+            .replace("'", "&#x27;")
+        )
+
+    parts = [
+        f'<article id="report-{index}"><div class="meta"><b>{safe(row["kind"])}</b><code>{safe(row["site"])}</code><small>{safe(row["arch"])} · {safe(Path(row["file"]).name)}</small></div>',
+        f"<h2>{safe(row['title'])}</h2>",
+    ]
+    if row["observations"]:
+        parts.append(
+            "<ul>"
+            + "".join(f"<li><code>{safe(item)}</code></li>" for item in row["observations"])
+            + "</ul>"
+        )
+    if row["unresolved"]:
+        parts.append(
+            "<aside><strong>Unresolved</strong>"
+            + "".join(f"<p>{safe(item)}</p>" for item in row["unresolved"])
+            + "</aside>"
+        )
+    parts.append(
+        f"<details><summary>Evidence · {len(steps)} steps</summary><p>Slice SHA-256 <code>{safe(row['sha256'])}</code></p>"
+    )
+    if steps:
+        parts.append(
+            "<table><thead><tr><th>Address</th><th>Bytes</th><th>Instruction</th></tr></thead><tbody>"
+        )
+        parts.extend(
+            "<tr>" + "".join(f"<td>{safe(v)}</td>" for v in step) + "</tr>" for step in steps
+        )
+        parts.append("</tbody></table>")
+    return "".join(parts) + "</details></article>"
+
+
+def render_page(cards):
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Investigation review · Hopper Reverse Toolkit</title><style>{_STYLE}</style></head>
+<body><main><header><b>Hopper Reverse Toolkit</b><h1>Investigation review</h1>
+<p>Saved static observations. Expand evidence to inspect instruction bytes and slice identity.</p></header>
+<form><label for="search">Filter</label><input id="search" type="search" placeholder="Address, result or instruction">
+<label><input id="open" type="checkbox"> Unresolved only</label><output aria-live="polite">{len(cards)} reports</output></form>
+{"".join(cards)}</main><script>{_SCRIPT}</script></body></html>"""
+
+
+# Shared workspace (edit in _workspace.py, then run tools/sync_hopper.py).
+_IMAGE_KEYS = (
+    "format",
+    "architecture",
+    "sha256",
+    "uuid",
+    "preferred_base",
+    "cpu_type",
+    "cpu_subtype",
+    "slice_size",
+)
+_WORKSPACE_VERSION = "hopper-workspace-1"
+
+
+def image_identity(image):
+    return {k: image[k] for k in _IMAGE_KEYS}
+
+
+def report_digest(report):
+    encoded = json.dumps(report, sort_keys=True, allow_nan=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def checked_id(value):
+    if not isinstance(value, str) or not re.fullmatch("[a-f0-9]{64}", value):
+        raise ValueError("Expected a SHA-256 identifier")
+    return value
+
+
+def evidence(report):
+    """Deduplicate proof steps in first-seen order for an offline reader."""
+    seen = set()
+    pending = [report]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            if {"address", "bytes", "instruction"} <= item.keys():
+                key = tuple(str(item[k]) for k in ("address", "bytes", "instruction"))
+                if key not in seen:
+                    seen.add(key)
+                    yield key
+            pending.extend(reversed(list(item.values())))
+        elif isinstance(item, list):
+            pending.extend(reversed(item))
+
+
+def primary_report(record):
+    """Keep the original candidate and destination available for full verification."""
+    if record.get("kind") == "dispatch_investigation":
+        saved = make_investigation(
+            record.get("call"), record.get("candidate"), record.get("destination")
+        )
+        if record != saved:
+            raise ValueError("Invalid investigation envelope")
+        return record["call"]
+    return record
+
+
+class Workspace:
+    """Only init and explicit analyst actions write. Readers accept IDs, never paths."""
+
+    directories = ("reports", "evidence", "comparisons", "notes")
+
+    @classmethod
+    def create(cls, root, images):
+        root = Path(root)
+        identities = {image["sha256"]: image_identity(image) for image in images}
+        if not 1 <= len(identities) <= 32:
+            raise ValueError("Register 1–32 Apple Silicon slices")
+        root.mkdir(mode=0o700)
+        for name in cls.directories:
+            (root / name).mkdir(mode=0o700)
+        write_json(root / "manifest.json", {"format": _WORKSPACE_VERSION, "images": identities})
+        ws = cls(root)
+        ws.index()
+        return ws
+
+    def __init__(self, root):
+        root = Path(root)
+        if root.is_symlink() or not root.is_dir():
+            raise ValueError("Select a local workspace directory")
+        self.root = root.resolve()
+        self.identity = self.root.stat()
+        manifest = _read_record(self.file("manifest.json"))
+        if not isinstance(manifest, dict) or manifest.get("format") != _WORKSPACE_VERSION:
+            raise ValueError("Expected a Hopper workspace manifest")
+        self.images = manifest.get("images")
+        if not isinstance(self.images, dict) or not 1 <= len(self.images) <= 32:
+            raise ValueError("Invalid image registry")
+        for key, image in self.images.items():
+            if (
+                checked_id(key) != image["sha256"]
+                or image_identity(image) != image
+                or image["architecture"] not in ("arm64", "arm64e")
+            ):
+                raise ValueError("Invalid image identity")
+
+    def file(self, name, folder=None):
+        root = self.root
+        if (
+            root.stat().st_ino != self.identity.st_ino
+            or root.stat().st_dev != self.identity.st_dev
+            or root.is_symlink()
+        ):
+            raise ValueError("Workspace changed")
+        if folder:
+            root = root / folder
+            if root.is_symlink() or not root.is_dir():
+                raise ValueError("Invalid workspace directory")
+        p = root / name
+        if p.is_symlink() or (p.exists() and (not p.is_file() or p.stat().st_nlink != 1)):
+            raise ValueError("Invalid workspace file")
+        return p
+
+    def selected(self):
+        path = self.file("selection.json")
+        if path.exists():
+            return checked_id(_read_record(path)["report_id"])
+        return None
+
+    def check(self, report):
+        report = primary_report(report)
+        _investigation_header(report, report["tool"])
+        image = report["image"]
+        if self.images.get(checked_id(image["sha256"])) != image_identity(image):
+            raise ValueError("Image mismatch. Register this exact build and slice.")
+        if report.get("analysis_state") == "incomplete":
+            raise ValueError("Wait for Hopper analysis to finish")
+
+    def load(self, rid):
+        path = self.file(checked_id(rid) + ".json", "reports")
+        if not path.exists():
+            raise ValueError("Unknown report ID")
+        report = _read_record(path)
+        if rid != report_digest(report):
+            raise ValueError("Saved report changed")
+        self.check(report)
+        return report
+
+    def records(self):
+        folder = self.file("manifest.json").parent / "reports"
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("Invalid reports directory")
+        total = 0
+        ids = []
+        for path in folder.iterdir():
+            if path.suffix != ".json":
+                continue
+            total += self.file(path.name, "reports").stat().st_size
+            ids.append(checked_id(path.stem))
+            if len(ids) > 256 or total > 64 << 20:
+                raise ValueError("Select at most 256 records and 64 MiB per workspace")
+        for rid in sorted(ids):
+            yield rid, self.load(rid)
+
+    def share(self, report):
+        self.check(report)
+        rid = report_digest(report)
+        path = self.file(rid + ".json", "reports")
+        proof = self.file(rid + ".json", "evidence")
+        selection = self.file("selection.json")
+        if path.exists():
+            self.load(rid)
+        else:
+            size = len(json.dumps(report, indent=2).encode()) + 1
+            if size > 8 << 20:
+                raise ValueError("Report exceeds 8 MiB")
+            existing = [self.file(key + ".json", "reports") for key, _ in self.records()]
+            if len(existing) >= 256 or size + sum(p.stat().st_size for p in existing) > 64 << 20:
+                raise ValueError("Workspace is full")
+            write_json(path, report)
+        write_json(proof, {"report_id": rid, "steps": list(evidence(report))})
+        self.index()
+        write_json(selection, {"report_id": rid})
+        return rid
+
+    def index(self):
+        cards = []
+        for rid, record in self.records():
+            r = primary_report(record)
+            flow = r.get("result_flow", {})
+            kind = r.get("kind") or r["tool"].removeprefix("hopper_explain_").removesuffix(".py")
+            observations = [
+                _format_path(p) for p in [*r.get("paths", []), *flow.get("callee_results", [])]
+            ]
+            observations.extend(
+                f"{f['owner']}.{f['name']} = {f['value']}" for f in r.get("fields", [])
+            )
+            observations.extend(
+                f"{a['class']} → {a['value']}" for a in flow.get("alternatives", [])
+            )
+            row = {
+                "file": rid,
+                "kind": kind,
+                "site": r.get("call_site") or r["site"],
+                "arch": r["image"]["architecture"],
+                "title": r.get("expression")
+                or r.get("selector")
+                or r.get("summary")
+                or r.get("mnemonic")
+                or kind,
+                "observations": observations,
+                "unresolved": [*r.get("warnings", []), *flow.get("limitations", [])],
+                "sha256": r["image"]["sha256"],
+            }
+            cards.append(card(row, list(evidence(record)), len(cards) + 1))
+        with atomic_output(self.file("index.html")) as out:
+            out.write(render_page(cards))
+
+
+# End shared workspace.
+
+
 # End shared toolkit engine.
+
+
+def authentication_instruction(word):
+    """Describe the encoded operation only. No signing key material is available."""
+    if word in (0xD503233F, 0xD503237F, 0xD50323BF, 0xD50323FF):
+        key = "ib" if word & 64 else "ia"
+        op = ("aut" if word & 128 else "pac") + key + "sp"
+        pointer, modifier = "x30", "sp"
+    elif word in (0xD65F0BFF, 0xD65F0FFF):
+        key = "ib" if word & 1024 else "ia"
+        op, pointer, modifier = "reta" + key[-1], "x30", "sp"
+    elif word & 0xFFFFC000 == 0xDAC10000:
+        key = ("ia", "ib", "da", "db")[word >> 10 & 3]
+        prefix = "aut" if word & 0x1000 else "pac"
+        zero = bool(word & 0x2000)
+        reg = word >> 5 & 31
+        if word & 31 == 31 or (zero and reg != 31):
+            return None
+        op = prefix + (key[0] + "z" + key[1] if zero else key)
+        pointer = f"x{word & 31}"
+        modifier = "zero" if zero else "sp" if reg == 31 else f"x{reg}"
+    elif word & 0xFFDFF800 == 0xD71F0800 or word & 0xFFDFF81F == 0xD61F081F:
+        key = "ib" if word & 1024 else "ia"
+        zero = not word & 0x01000000
+        op = ("blra" if word & 0x200000 else "bra") + key[-1] + ("z" if zero else "")
+        pointer = f"x{word >> 5 & 31}"
+        modifier = "zero" if zero else "sp" if word & 31 == 31 else f"x{word & 31}"
+    else:
+        return None
+    return {"mnemonic": op, "pointer": pointer, "key": key, "modifier": modifier}
+
+
+def authentication_report(ctx, address, caller=None):
+    report = selection_report(ctx, address, "hopper_toolkit.py")
+    pc = address - ctx.text.slide
+    flow = ctx.flow()
+    word = int.from_bytes(flow.checked(pc, 4), "little")
+    spec = authentication_instruction(word)
+    if not spec:
+        raise ValueError("Select a supported signing or authentication instruction")
+    report.update(
+        **spec,
+        kind="authentication",
+        status="confirmed",
+        origin=None,
+        runtime_success=None,
+        modifier_value=None,
+        selected_caller=hex(caller) if caller is not None else None,
+    )
+    pointer, modifier = spec["pointer"], spec["modifier"]
+    label = f"{spec['mnemonic']} · {pointer} · {spec['key'].upper()} key · modifier {modifier}"
+    step = flow.step(pc, word, label)
+    report["warnings"].append(
+        "Static operands only. Authentication success and runtime target are unknown."
+    )
+    if modifier == "zero":
+        report["modifier_value"] = "0x0"
+    if report["analysis_state"] != "incomplete":
+        regs = [pointer] + ([modifier] if modifier.startswith("x") else [])
+        try:
+            values = flow.trace(pc, regs, None if caller is None else caller - ctx.text.slide)[
+                "inputs"
+            ]
+            source = values[pointer]
+            if source.get("unsigned_origin"):
+                report["origin"] = source["unsigned_origin"]
+            elif spec["mnemonic"].startswith("pac") and source.get("kind") == "address":
+                report["origin"] = hex(source["value"])
+            if "value" in values.get(modifier, {}):
+                report["modifier_value"] = hex(values[modifier]["value"])
+            report["evidence"] = _unique_steps(*(v["evidence"] for v in values.values()))
+        except TraceLimit as error:
+            report["warnings"].append(str(error))
+    report["evidence"].append(step)
+    report["summary"] = label
+    return report
+
+
+def describe_authentication(report):
+    lines = ["Explain Authentication  " + report["site"], report["summary"]]
+    if report["modifier_value"]:
+        lines.append("Modifier value " + report["modifier_value"])
+    if report["origin"]:
+        lines.append("Unsigned origin " + report["origin"] + " [candidate]")
+    return "\n".join([*lines, *report["warnings"]])
 
 
 def selection_kind(ctx, address):
@@ -6293,6 +6839,8 @@ def selection_kind(ctx, address):
     word = int.from_bytes(ctx.flow().checked(pc, 4), "little")
     if word >> 26 == 37 or indirect_call(word):
         return "call"
+    if authentication_instruction(word):
+        return "authentication"
     if branch_mnemonic(word) or _sets_flags(word):
         return "decision"
     if memory_access(word):
@@ -6314,6 +6862,7 @@ def inspect_site(ctx, address, mode="auto", caller=None, register=None, after=Fa
         report = explain_value(ctx.path, address, register, ctx.arch, ctx.document, caller, after)
         return mode, report, describe_value(report), list(evidence_steps(report["result"]))
     analyses = {
+        "authentication": (authentication_report, describe_authentication),
         "function": (function_report, describe_function),
         "decision": (decision_report, describe_decision),
         "memory": (memory_report, describe_memory),
@@ -6353,6 +6902,7 @@ def run_in_hopper():
                 "call": "Explain Result…",
                 "decision": "Explain Decision…",
                 "memory": "Explore Memory…",
+                "authentication": "Explain Authentication…",
                 "function": "Inspect Calls…",
                 "value": "Follow Uses…",
             }[kind]
@@ -6361,11 +6911,31 @@ def run_in_hopper():
             if action == "Close":
                 return
             if action == "More…":
-                more = ["Back", "Why Unknown?", "Choose caller…", "Open Call Investigation…"]
+                more = [
+                    "Back",
+                    "Why Unknown?",
+                    "Choose caller…",
+                    "Open Call Investigation…",
+                    "Ask About This…",
+                ]
                 if report.get("dispatch"):
                     more.append("Follow Dispatch…")
                 action = dispatch_action(ctx, "Inspect the selected context", more)
                 if action == "Back":
+                    continue
+                if action == "Ask About This…":
+                    output = Document.askFile(
+                        "Select the local workspace manifest.json to share this report",
+                        str(ctx.path.parent),
+                        False,
+                    )
+                    if output:
+                        verify_selection(ctx)
+                        manifest = Path(output)
+                        if manifest.name != "manifest.json":
+                            raise ValueError("Select the workspace manifest.json")
+                        rid = Workspace(manifest.parent).share(report)
+                        doc.log("Shared with the local workspace. Report ID " + rid)
                     continue
                 if action == "Choose caller…":
                     selected = choose_caller(
@@ -6388,7 +6958,7 @@ def run_in_hopper():
                 selected = dispatch_action(
                     ctx,
                     "Choose the analysis for this instruction",
-                    ["Back", "Automatic", "Function", "Register…"],
+                    ["Back", "Automatic", "Function", "Register…", "Authentication"],
                 )
                 if selected == "Register…":
                     query = Document.ask("Register before this instruction, e.g. x0")
@@ -6396,9 +6966,9 @@ def run_in_hopper():
                         register = query.strip()
                         mode = "value"
                 elif selected != "Back":
-                    mode = "auto" if selected == "Automatic" else "function"
+                    mode = "auto" if selected == "Automatic" else selected.lower()
                 continue
-            if action == "Evidence…":
+            if action == "Evidence…" or action == "Explain Authentication…":
                 if steps:
                     go_to_step(doc, steps)
                     return
@@ -6449,7 +7019,16 @@ def main():
     parser.add_argument("--caller", type=lambda s: int(s, 0))
     parser.add_argument(
         "--kind",
-        choices=("auto", "call", "memory", "decision", "branch", "function", "value"),
+        choices=(
+            "auto",
+            "call",
+            "memory",
+            "decision",
+            "branch",
+            "function",
+            "value",
+            "authentication",
+        ),
         default="auto",
     )
     parser.add_argument("--register", help="Inspect this register instead of automatic routing")

@@ -1,0 +1,2 @@
+# Optional local stdio companion only. Hopper menu scripts use the standard library.
+mcp>=2.3,<3

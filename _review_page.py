@@ -1,7 +1,5 @@
 """An offline, self-contained view over a bounded collection of Hopper reports."""
 
-from html import escape
-
 _STYLE = """
 :root{color-scheme:light;--ink:#172a38;--accent:#006956;--line:#cbd6d6}
 *{box-sizing:border-box}
@@ -56,7 +54,15 @@ def card(row, steps, index):
     from pathlib import Path
 
     def safe(text):
-        return escape(str(text))
+        # Hopper ships a reduced standard library. Only emit escaped text nodes.
+        return (
+            str(text)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+            .replace("'", "&#x27;")
+        )
 
     parts = [
         f'<article id="report-{index}"><div class="meta"><b>{safe(row["kind"])}</b><code>{safe(row["site"])}</code><small>{safe(row["arch"])} · {safe(Path(row["file"]).name)}</small></div>',

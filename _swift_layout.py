@@ -35,6 +35,7 @@ def _field_layout(index, desc, metadata):
         result[off] = {
             "name": rec["name"],
             "owner": typ["name"],
+            "type_kind": typ["kind"],
             "offset": off,
             "size": 8,
             "evidence": [

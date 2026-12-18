@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -3377,6 +3377,7 @@ def _field_layout(index, desc, metadata):
         result[off] = {
             "name": rec["name"],
             "owner": typ["name"],
+            "type_kind": typ["kind"],
             "offset": off,
             "size": 8,
             "evidence": [
@@ -4814,6 +4815,37 @@ def _sets_flags(w):
     )
 
 
+def _tag_selection(flow, words, choice):
+    """A low-byte test and zero/payload select are shared by several Swift representations."""
+    mask, compare, select = (words.get(choice + i, 0) for i in (-8, -4, 0))
+    if (
+        mask & 0xFFC0FC00 != 0x12001C00
+        or mask >> 16 & 63
+        or compare & 0xFFFFFC1F != 0x7100041F
+        or compare >> 5 & 31 != mask & 31
+        or select & 0xFFE0FFE0 != 0x9A8003E0
+        or select >> 16 & 31 == 31
+        or mask & 31 == 31
+        or mask >> 5 & 31 == 31
+    ):
+        return None
+    tag = "w" + str(mask >> 5 & 31)
+    payload = "x" + str(select >> 16 & 31)
+    return {
+        "status": "candidate",
+        "tag": tag,
+        "payload": payload,
+        "mask": 255,
+        "empty_tag": 1,
+        "description": f"Possible Optional or enum representation. Low byte of {tag} equal to 1 selects zero, otherwise {payload}. Type and case unknown.",
+        "evidence": [
+            flow.step(choice - 8, mask, "Extract low byte of " + tag),
+            flow.step(choice - 4, compare, "Compare tag with 1"),
+            flow.step(choice, select, "Select zero or " + payload),
+        ],
+    }
+
+
 def decision_report(ctx, address, caller=None):
     report = selection_report(ctx, address, "hopper_explain_branch.py")
     flow = ctx.flow()
@@ -4948,6 +4980,10 @@ def decision_report(ctx, address, caller=None):
         expression=expression,
         evidence=_unique_steps(inputs, effects, *(p["evidence"] for p in paths)),
     )
+    if report["analysis_state"] != "incomplete":
+        representation = _tag_selection(flow, words, choice)
+        if representation:
+            report["representation"] = representation
     if paths:
         report["status"] = "candidate"
     report["warnings"] = list(dict.fromkeys(report["warnings"]))
@@ -4960,6 +4996,8 @@ def describe_decision(report):
         report["expression"],
         *(e["instruction"] for e in report["effects"]),
     ]
+    if "representation" in report:
+        lines.append(report["representation"]["description"])
     for p in report["paths"]:
         lines.append(
             str(p["outcome"]) + " · " + (p.get("next", "") + " " + _format_path(p)).strip()
@@ -5376,10 +5414,72 @@ def _matching_fields(ctx, flow, entry, offsets, size):
                     continue
                 for field in row["fields"]:
                     if field["size"] == size and field["offset"] in offsets:
-                        yield field
+                        yield field, row["class"]
 
 
-def memory_report(ctx, address, caller=None):
+def _capture_context(ctx, flow, words, pc, base, offset, width, regs):
+    """Require a Swift allocation, a returned code/context pair and a matching body load."""
+    if (
+        base != 0
+        or offset < 16
+        or width != 8
+        or len(regs) != 1
+        or words.get(pc - 4) != 0xAA0003E1
+        or words.get(pc - 8, 0) >> 26 != 37
+    ):
+        return None
+    alloc = ctx.explain(pc - 8 + ctx.text.slide)
+    if alloc.get("import", {}).get("symbol") != "_swift_allocObject":
+        return None
+    machine = Registers(flow)
+    machine.regs[1] = {**unknown("Context"), "context": True}
+    for loc in range(pc + 4, pc + 48, 4):
+        word = words.get(loc)
+        if word in _RESULT_RETURNS:
+            break
+        if (
+            word is None
+            or branch_edges(loc, word) != (loc + 4,)
+            or indirect_call(word)
+            or word >> 26 == 37
+        ):
+            return None
+        machine.execute(loc, word, loc + 4)
+    else:
+        return None
+    ptr = machine.read(0)
+    if not machine.read(1).get("context"):
+        return None
+    target = ptr.get("unsigned_origin")
+    if not target and ptr.get("kind") == "address":
+        target = hex(ptr["value"])
+    if not target:
+        return None
+    body = int(target, 16) - ctx.text.slide
+    if flow.entry(body) != body:
+        return None
+    first = flow.words(body)[body]
+    load = memory_access(first)
+    if not load or load[:4] != ("ldr", 20, offset, width):
+        return None
+    proof = [
+        flow.step(pc - 8, words[pc - 8], "Swift object allocation"),
+        flow.step(pc - 4, words[pc - 4], "Return context in x1"),
+        flow.step(pc, words[pc], f"Store capture candidate at +{offset}"),
+        *ptr["evidence"],
+        flow.step(loc, words[loc], "Return code and context"),
+        flow.step(body, first, f"Load through x20 at +{offset}"),
+    ]
+    return {
+        "body": target,
+        "offset": offset,
+        "runtime_target": None,
+        "evidence": proof,
+        "status": "candidate",
+    }
+
+
+def memory_report(ctx, address, caller=None, *, include_capture=True):
     report = selection_report(ctx, address, "hopper_explain_memory.py")
     flow = ctx.flow()
     pc = address - ctx.text.slide
@@ -5405,6 +5505,7 @@ def memory_report(ctx, address, caller=None):
         offset=offset,
         width=width,
         registers=[f"x{i}" if i != 31 else "zr" for i in regs],
+        layout=[],
         fields=fields,
         paths=paths,
         status="unknown",
@@ -5418,7 +5519,19 @@ def memory_report(ctx, address, caller=None):
         return report
     if base == 20 and read:
         try:
-            for field in _matching_fields(ctx, flow, entry, offsets, width):
+            for field, receiver in _matching_fields(ctx, flow, entry, offsets, width):
+                item = {
+                    "receiver": receiver,
+                    "owner": field["owner"],
+                    "offset": field["offset"],
+                    "name": field["name"],
+                    "type_kind": field["type_kind"],
+                    "inherited": field["owner"] != receiver,
+                    "basis": "metadata",
+                    "status": "candidate",
+                }
+                if item not in report["layout"]:
+                    report["layout"].append(item)
                 if field not in fields:
                     fields.append(field)
         except TraceLimit as error:
@@ -5457,7 +5570,18 @@ def memory_report(ctx, address, caller=None):
                 dest.append(
                     flow.step(loc, opword, other[0] + " matching displacement (possible alias)")
                 )
-    proof = _unique_steps(*(f["evidence"] for f in fields), *(p["evidence"] for p in paths))
+    if not read and include_capture:
+        try:
+            capture = _capture_context(ctx, flow, words, pc, base, offset, width, regs)
+            if capture:
+                report["capture"] = capture
+        except ValueError as error:
+            report["warnings"].append(str(error))
+    proof = _unique_steps(
+        *(f["evidence"] for f in fields),
+        *(p["evidence"] for p in paths),
+        report.get("capture", {}).get("evidence", []),
+    )
     for e in proof:
         if (
             e["instruction"].lower().startswith(("initialize field", "store ", "spill "))
@@ -5472,9 +5596,9 @@ def memory_report(ctx, address, caller=None):
     return report
 
 
-def explain_memory(path, address, arch=None, document=None, caller=None):
+def explain_memory(path, address, arch=None, document=None, caller=None, *, include_capture=True):
     with AnalysisContext(path, arch, document) as ctx:
-        return memory_report(ctx, address, caller)
+        return memory_report(ctx, address, caller, include_capture=include_capture)
 
 
 def describe_memory(r):
@@ -5486,6 +5610,15 @@ def describe_memory(r):
     ]
     for f in r["fields"]:
         lines.append(f"+{f['offset']}  {f['owner']}.{f['name']} = {f['value']} [candidate]")
+    for item in r.get("layout", []):
+        relation = "inherited" if item["inherited"] else "declared"
+        lines.append(
+            f"{item['type_kind']} {item['receiver']} · {relation} {item['name']} · metadata offset"
+        )
+    if "capture" in r:
+        lines.append(
+            f"Possible closure capture at +{r['offset']} read by {r['capture']['body']}. Runtime target unknown."
+        )
     lines.extend(_format_path(p) for p in r["paths"])
     lines.append(f"{len(r['stores'])} possible stores · {len(r['reads'])} nearby reads")
     lines.extend(dict.fromkeys(t for p in r["paths"] for t in p["assumptions"]))

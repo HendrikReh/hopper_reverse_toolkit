@@ -17,7 +17,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -3376,6 +3376,7 @@ def _field_layout(index, desc, metadata):
         result[off] = {
             "name": rec["name"],
             "owner": typ["name"],
+            "type_kind": typ["kind"],
             "offset": off,
             "size": 8,
             "evidence": [
@@ -4814,6 +4815,37 @@ def _sets_flags(w):
     )
 
 
+def _tag_selection(flow, words, choice):
+    """A low-byte test and zero/payload select are shared by several Swift representations."""
+    mask, compare, select = (words.get(choice + i, 0) for i in (-8, -4, 0))
+    if (
+        mask & 0xFFC0FC00 != 0x12001C00
+        or mask >> 16 & 63
+        or compare & 0xFFFFFC1F != 0x7100041F
+        or compare >> 5 & 31 != mask & 31
+        or select & 0xFFE0FFE0 != 0x9A8003E0
+        or select >> 16 & 31 == 31
+        or mask & 31 == 31
+        or mask >> 5 & 31 == 31
+    ):
+        return None
+    tag = "w" + str(mask >> 5 & 31)
+    payload = "x" + str(select >> 16 & 31)
+    return {
+        "status": "candidate",
+        "tag": tag,
+        "payload": payload,
+        "mask": 255,
+        "empty_tag": 1,
+        "description": f"Possible Optional or enum representation. Low byte of {tag} equal to 1 selects zero, otherwise {payload}. Type and case unknown.",
+        "evidence": [
+            flow.step(choice - 8, mask, "Extract low byte of " + tag),
+            flow.step(choice - 4, compare, "Compare tag with 1"),
+            flow.step(choice, select, "Select zero or " + payload),
+        ],
+    }
+
+
 def decision_report(ctx, address, caller=None):
     report = selection_report(ctx, address, "hopper_explain_branch.py")
     flow = ctx.flow()
@@ -4948,6 +4980,10 @@ def decision_report(ctx, address, caller=None):
         expression=expression,
         evidence=_unique_steps(inputs, effects, *(p["evidence"] for p in paths)),
     )
+    if report["analysis_state"] != "incomplete":
+        representation = _tag_selection(flow, words, choice)
+        if representation:
+            report["representation"] = representation
     if paths:
         report["status"] = "candidate"
     report["warnings"] = list(dict.fromkeys(report["warnings"]))
@@ -4960,6 +4996,8 @@ def describe_decision(report):
         report["expression"],
         *(e["instruction"] for e in report["effects"]),
     ]
+    if "representation" in report:
+        lines.append(report["representation"]["description"])
     for p in report["paths"]:
         lines.append(
             str(p["outcome"]) + " · " + (p.get("next", "") + " " + _format_path(p)).strip()
@@ -5641,7 +5679,7 @@ def _read_record(path):
 
 
 def _read_investigation(path):
-    data = _read_record(path)
+    data = path if isinstance(path, dict) else _read_record(path)
     _investigation_header(data)
     if data.get("kind") != "dispatch_investigation":
         return make_investigation(data)
@@ -5721,6 +5759,12 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
                     ignore.update({"result_flow", "selected_caller"} - old.keys())
             if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
                 ignore.update({"callee_results","replay_limit"} - old.keys())
+            if saved.get("version","").startswith(("1.","2.0.")):
+                if "schema_version" in new:
+                    # Rich layout and tag evidence was added in 2.1.
+                    ignore.update({"layout","capture","representation"} - old.keys())
+                if "owner" in new and "offset" in new:
+                    ignore.update({"type_kind"} - old.keys())
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:
@@ -5784,6 +5828,8 @@ def reopen_investigation(ctx, path):
         flow = ctx.flow()
         flow.callers(flow.entry(pc), caller - ctx.text.slide)
     fresh = ctx.explain(origin, caller)
+    if "across_calls" in report:
+        fresh["across_calls"] = follow_across_calls(ctx.flow(), pc)
     if "comparison" in report:
         fresh["comparison"] = compare_paths(ctx, fresh)
     if caller is not None:

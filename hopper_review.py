@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
 from _review_page import card, render_page
+from _workspace import evidence, primary_report
 from hopper_explain_call import (
     AnalysisContext,
     _check_investigation_evidence,
@@ -25,7 +26,6 @@ from hopper_explain_call import (
     check_outputs,
     decision_report,
     function_report,
-    make_investigation,
     reopen_investigation,
     write_json,
 )
@@ -35,7 +35,10 @@ TOOLS = {
 }
 
 
-def read(path):
+TOOLS["hopper_toolkit.py"] = "authentication"
+
+
+def read(path, *, preserve=False):
     data = _read_record(path)
     if (
         not isinstance(data, dict)
@@ -44,13 +47,7 @@ def read(path):
     ):
         raise ValueError("Expected a saved explanation or investigation")
     _investigation_header(data, data["tool"])
-    if data.get("kind") == "dispatch_investigation":
-        saved = make_investigation(data.get("call"), data.get("candidate"), data.get("destination"))
-        if data != saved:
-            raise ValueError("Invalid investigation envelope")
-        report = data["call"]
-    else:
-        report = data
+    report = primary_report(data)
     image = report.get("image")
     if (
         not isinstance(image, dict)
@@ -58,7 +55,7 @@ def read(path):
         or not re.fullmatch(r"0x[0-9a-f]{1,16}", site(report))
     ):
         raise ValueError("Missing address or image")
-    return report
+    return data if preserve else report
 
 
 def site(report):
@@ -74,13 +71,26 @@ def facts(report):
         yield _format_path(row), row
     for f in report.get("fields", []):
         yield f"{f['owner']}.{f['name']} = {f['value']}", f
+    if "representation" in report:
+        yield report["representation"]["description"], report["representation"]
+    if "capture" in report:
+        capture = report["capture"]
+        yield (
+            f"Possible capture +{capture['offset']} read by {capture['body']}. Runtime target unknown.",
+            capture,
+        )
     if "register" in report and "result" in report:
         value = report["result"]
         yield f"{report['register']} = {value.get('value', '?')}", value
-    for step in report.get("across_calls", []) or flow.get("uses", []):
+    for step in report.get("across_calls", flow.get("uses", [])):
         yield step["instruction"], {"evidence": [step], "status": "inferred"}
     if report.get("summary"):
         yield report["summary"], report
+    if report.get("origin") and report.get("kind") == "authentication":
+        yield (
+            "Unsigned origin " + report["origin"],
+            {"status": "candidate", "evidence": report["evidence"]},
+        )
     if report.get("condition") and not report.get("paths"):
         yield str(report["condition"]), report
 
@@ -153,7 +163,7 @@ def graph(report, fmt):
     return text + "\n"
 
 
-def records(inputs):
+def records(inputs, *, preserve=False):
     """Expand explicit files or one level of a report directory, deterministically."""
     seen = set()
     total = 0
@@ -168,7 +178,7 @@ def records(inputs):
             if len(seen) > 256 or total > 64 << 20:
                 raise ValueError("Select at most 256 records and 64 MiB per review")
             try:
-                yield file, read(file)
+                yield file, read(file, preserve=preserve)
             except (TypeError, KeyError, AttributeError, ValueError) as error:
                 raise ValueError(f"{file}: {error}") from error
     if not seen:
@@ -252,8 +262,110 @@ def print_rows(rows, as_json):
                 print("   ", item)
 
 
-def semantic_rows(report):
-    """Compare visible values. Guard ordinals are local to the selected report."""
+def normalized(text):
+    """Alpha-rename temporaries. Compare bounded arithmetic syntax without evaluating it."""
+    import ast
+
+    if not isinstance(text, str) or len(text) > 512:
+        return text
+    names = {}
+
+    def reg(m):
+        return m[1] + "temp" + str(names.setdefault(m[2], len(names)))
+
+    value = re.sub(r"\b([wx])([89]|1\d|2[0-8])\b", reg, text)
+    value = re.sub(r"(?<!#)\b0x[0-9a-f]{8,16}\b", "<address>", value)
+
+    def tree(node):
+        if isinstance(node, ast.BinOp):
+            left, right = tree(node.left), tree(node.right)
+            op = type(node.op).__name__
+            if (
+                isinstance(node.op, ast.LShift)
+                and isinstance(node.right, ast.Constant)
+                and type(node.right.value) is int
+                and 0 <= node.right.value <= 63
+            ):
+                op, right = "Mult", str(1 << node.right.value)
+            if op in ("Add", "Mult", "BitAnd", "BitOr", "BitXor"):
+                left, right = sorted([left, right])
+            return f"{op}({left},{right})"
+        if isinstance(node, ast.Call) and not node.keywords:
+            return tree(node.func) + "(" + ",".join(tree(a) for a in node.args) + ")"
+        if isinstance(node, (ast.Name, ast.Attribute, ast.Constant)):
+            return ast.unparse(node)
+        raise ValueError("Non-arithmetic term")
+
+    try:
+        return tree(ast.parse(value.replace("×", "*"), mode="eval").body)
+    except (SyntaxError, ValueError, RecursionError):
+        return value
+
+
+def conditions(row):
+    return row.get("guards", []) or ([row["condition"]] if row.get("condition") else [])
+
+
+def guard_keys(rows, ambiguities, same_slice):
+    """Match producers by their instruction and the operations consuming their result."""
+    profiles = {}
+    for row in rows:
+        guards = conditions(row)
+        sites = {g["source"] for g in guards}
+        steps = row.get("evidence", [])
+        for g in guards:
+            source = g["source"]
+            profile = profiles.setdefault(source, set())
+            # Preserve the producer and its first uses in proof order. Addresses,
+            # argument labels and the order in which producers occur are incidental.
+            start = next((i for i, s in enumerate(steps) if s["address"] == source), None)
+            if start is not None:
+                chain = []
+                for step in steps[start : start + 4]:
+                    if chain and step["address"] in sites:
+                        break
+                    chain.append(step["instruction"])
+                profile.add(normalized(" | ".join(chain)))
+    keys = {src: tuple(sorted(values)) for src, values in profiles.items()}
+    duplicates = Counter(keys.values())
+    for source, key in keys.items():
+        if duplicates[key] > 1:
+            # Distinct effects can disambiguate otherwise identical producers.
+            dependencies = set()
+            indexed = {}
+            for row in rows:
+                guards = conditions(row)
+                for g in guards:
+                    if g["source"] != source:
+                        continue
+                    others = tuple(
+                        sorted((v["source"], v["bit"], v["value"]) for v in guards if v != g)
+                    )
+                    values = {
+                        **row.get("outputs", {}),
+                        "outcome": row.get("outcome"),
+                        "class": row.get("class"),
+                    }
+                    group = indexed.setdefault((others, g["bit"]), {})
+                    opposite = group.get(1 - g["value"])
+                    if opposite:
+                        dependencies.update(k for k in values if values[k] != opposite.get(k))
+                    group[g["value"]] = values
+            keys[source] = (key, tuple(sorted(dependencies)))
+    duplicates = Counter(keys.values())
+    for source, key in keys.items():
+        if duplicates[key] > 1:
+            if same_slice:
+                keys[source] = (key, source)
+            else:
+                ambiguities.append(source)
+    return keys
+
+
+def semantic_rows(report, ambiguities=None, same_slice=False):
+    """Compare visible values, producer dependencies and normalized calculations."""
+    if ambiguities is None:
+        ambiguities = []
     flow = report.get("result_flow", {})
     rows = [
         *report.get("paths", []),
@@ -261,12 +373,7 @@ def semantic_rows(report):
         *flow.get("alternatives", []),
     ]
 
-    def conditions(row):
-        return row.get("guards", []) or ([row["condition"]] if row.get("condition") else [])
-
-    sources = sorted(
-        {g["source"] for row in rows for g in conditions(row)}, key=lambda s: int(s, 16)
-    )
+    sources = guard_keys(rows, ambiguities, same_slice)
 
     def fields(items):
         return sorted(
@@ -275,9 +382,12 @@ def semantic_rows(report):
         )
 
     for row in rows:
-        guards = sorted([sources.index(g["source"]), g["bit"], g["value"]] for g in conditions(row))
+        guards = sorted(
+            ([sources[g["source"]], g["bit"], g["value"]] for g in conditions(row)), key=str
+        )
         yield {
             "guards": guards,
+            **{k: normalized(row[k]) for k in ("calculation", "outer_calculation") if k in row},
             "fields": fields(row.get("fields", [])),
             **{
                 key: row[key]
@@ -304,7 +414,7 @@ def semantic_rows(report):
             "value": result.get("value"),
         }
     signature = {
-        key: report[key]
+        key: normalized(report[key]) if key == "expression" else report[key]
         for key in (
             "kind",
             "mnemonic",
@@ -312,6 +422,10 @@ def semantic_rows(report):
             "condition",
             "expression",
             "selector",
+            "modifier",
+            "pointer",
+            "key",
+            "modifier_value",
             "base",
             "width",
             "offset",
@@ -320,6 +434,10 @@ def semantic_rows(report):
         )
         if key in report
     }
+    if "call_site" in report:
+        signature.pop("offset", None)
+        if signature.get("mnemonic") in ("blraa", "blrab", "blraaz", "blrabz"):
+            signature["mnemonic"] = "blr"
     if signature:
         yield signature
     for reason in limits(report):
@@ -329,7 +447,7 @@ def semantic_rows(report):
             "call": c.get("selector") or c.get("target_name") or c["mnemonic"],
             "kind": c["kind"],
         }
-        for observation in semantic_rows(c):
+        for observation in semantic_rows(c, ambiguities, same_slice):
             yield {"callee": observation}
 
 
@@ -340,8 +458,13 @@ def compare(before, after):
     ):
         raise ValueError("Choose two reports of the same kind")
 
+    ambiguous = []
+    same = bool(before["image"].get("sha256")) and before["image"]["sha256"] == after["image"].get(
+        "sha256"
+    )
+
     def index(r):
-        return Counter(json.dumps(row, sort_keys=True) for row in semantic_rows(r))
+        return Counter(json.dumps(row, sort_keys=True) for row in semantic_rows(r, ambiguous, same))
 
     def unpack(delta):
         return [json.loads(k) for k in sorted(delta.elements())]
@@ -351,10 +474,15 @@ def compare(before, after):
         "before": site(before),
         "after": site(after),
         "architectures": [r["image"]["architecture"] for r in (before, after)],
-        "same_slice": bool(before["image"].get("sha256"))
-        and before["image"]["sha256"] == after["image"].get("sha256"),
+        "same_slice": same,
+        "ambiguous": sorted(set(ambiguous)),
+        **(
+            {"call_instructions": [before["mnemonic"], after["mnemonic"]]}
+            if "call_site" in before
+            else {}
+        ),
         "relocated": site(before) != site(after),
-        "changed": a != b,
+        "changed": a != b or bool(ambiguous),
         "added": unpack(b - a),
         "removed": unpack(a - b),
     }
@@ -385,10 +513,22 @@ def verify_one(ctx, path, report):
             caller=caller,
             after=report["position"] == "after",
         )
+    elif kind == "authentication":
+        from hopper_toolkit import AnalysisContext as ToolkitContext
+        from hopper_toolkit import authentication_report
+
+        with ToolkitContext(ctx.path, ctx.image["architecture"]) as verified:
+            fresh = authentication_report(verified, address, caller)
     elif kind == "memory":
         from hopper_explain_memory import explain_memory
 
-        fresh = explain_memory(ctx.path, address, ctx.image["architecture"], caller=caller)
+        fresh = explain_memory(
+            ctx.path,
+            address,
+            ctx.image["architecture"],
+            caller=caller,
+            include_capture=not report["version"].startswith(("1.", "2.0.")),
+        )
     else:
         analyze = (
             function_report
@@ -419,23 +559,6 @@ def verify(binary, inputs):
                 {"file": str(path), "site": site(report), "arch": arch, "status": "verified"}
             )
     return result
-
-
-def evidence(report):
-    """Deduplicate proof steps in first-seen order for an offline reader."""
-    seen = set()
-    pending = [report]
-    while pending:
-        item = pending.pop()
-        if isinstance(item, dict):
-            if {"address", "bytes", "instruction"} <= item.keys():
-                key = tuple(str(item[k]) for k in ("address", "bytes", "instruction"))
-                if key not in seen:
-                    seen.add(key)
-                    yield key
-            pending.extend(reversed(list(item.values())))
-        elif isinstance(item, list):
-            pending.extend(reversed(item))
 
 
 def page(inputs, output=None):
