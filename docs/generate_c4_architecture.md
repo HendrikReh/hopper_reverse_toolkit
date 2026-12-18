@@ -1,6 +1,6 @@
 # generate_c4_architecture.py
 
-**Version**: 1.11.0
+**Version**: 2.0.0
 **Runs in**: Command line (outside Hopper)
 
 ## Purpose

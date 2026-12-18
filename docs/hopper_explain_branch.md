@@ -24,3 +24,7 @@ python3 hopper_explain_branch.py examples/PreviewUniversal 0x100000e14 --arch ar
 ```
 
 Use **Choose caller…** with a number or address in Hopper or `--caller` in Terminal to scope the trace to a direct call site. **Save report…** writes Markdown for a `.md` name or JSON otherwise. Branch reports are read-only and make no annotation proposals. The [register tracer limits](hopper_explain_value.md#what-the-reader-can-follow) apply.
+
+## Explain Decision
+
+Select a comparison, conditional branch or conditional selection and use **Explain Decision…**. Inspect the tested inputs, effects, and related outcomes. Use **Save Investigation…** for JSON. The CLI equivalent is `python3 hopper_explain_branch.py examples/StateUniversal 0x1000014cc --arch arm64e --decision --out-json decision.json`. [Try the illustrated example](state-universal.md#compare-decisions).

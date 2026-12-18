@@ -71,3 +71,7 @@ The reader uses `LC_FUNCTION_STARTS` and static branch destinations. It tracks i
 Tracing follows at most one incoming call boundary, eight automatically discovered call sites and 16 paths. Each function is limited to 16 KiB, each path segment to 256 instructions and the backward search to 4,096 steps. Missing boundaries, incoming loops and exceeded path budgets produce an explanation of the limit. The direct-call index covers up to 64 MiB of code and 262,144 direct calls. For larger inputs or more than eight incoming calls, choose a caller explicitly.
 
 The optional `strings` scan handles up to 4 MiB of code and 1,024 results. It looks for consecutive `movz` or `movn` followed by `movk` writes to one register inside a function. It reports four to eight printable ASCII bytes in little-endian order. Numbers can also look like text. Check the use of the register before interpreting a candidate as a string.
+
+## Follow across calls
+
+Choose **Follow Uses… → Follow Across Calls…**. The extended trace checks direct calls, bounded forwarding and tail calls, immediate caller uses, and matching stack spills and reloads. A bare return or an overwrite before a read does not count as an argument use. [Check the DispatchUniversal example](dispatch-universal.md#check-the-next-call).

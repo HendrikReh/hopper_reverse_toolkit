@@ -1,9 +1,9 @@
 title: Hopper Reverse Toolkit
-description: Trace Apple silicon calls in Hopper, compare possible return values and follow their uses in Swift, Objective-C, C and C++.
+description: Inspect Apple silicon calls, decisions and memory in Hopper. Verify saved evidence and compare results across arm64 and arm64e.
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v1.11.0
+release: v2.0.0
 include:
   - _hopper_utils.md
 exclude:

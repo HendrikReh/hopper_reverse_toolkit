@@ -1,4 +1,5 @@
 Inside Hopper:
+  hopper_toolkit: Hopper Toolkit
   preview-universal: PreviewUniversal walkthrough
   dispatch-universal: DispatchUniversal walkthrough
   state-universal: StateUniversal walkthrough
@@ -6,20 +7,18 @@ Inside Hopper:
   hopper_explain_branch: Explain This Branch
   hopper_explain_call: Explain This Call
   hopper_explain_value: Explain This Value
+  hopper_explain_memory: Explain This Memory
   hopper_export_metadata: Export metadata
   hopper_export_callgraph: Export the call graph
   hopper_export_rust_analysis: Analyze Rust symbols
   hopper_apply_annotations: Apply annotations
 Command line:
+  hopper_review: Review saved investigations
   enrich_hopper_exports: Enrich exports
   generate_mermaid: Generate Mermaid diagrams
   json_to_mermaid_architecture: Map the architecture
   generate_c4_architecture: Generate C4 diagrams
   export_graphml: Export GraphML
-Version 2.0 preview:
-  hopper_toolkit: Try the unified toolkit
-  hopper_explain_memory: Explain This Memory
-  hopper_review: Review saved investigations
 Developer guides:
   hopper_6_2_1_python_api: Hopper 6.2.1 Python API
   _hopper_utils: Shared Python helpers

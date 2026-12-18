@@ -7,12 +7,14 @@
       <a href="{{ url | relative_url }}"{% if page.name == filename %} aria-current="page"{% endif %}>
         <span>{{ guide[1] }}
           {% unless group[0] == "Developer guides" or include.compact %}
-            {% if guide[0] == "preview-universal" %}
-              <small>47 Hopper screenshots · {{ site.release }}</small>
+            {% if guide[0] == "hopper_toolkit" %}
+              <small>8 Hopper screenshots · {{ site.release }}</small>
+            {% elsif guide[0] == "preview-universal" %}
+              <small>48 Hopper screenshots · {{ site.release }}</small>
             {% elsif guide[0] == "dispatch-universal" %}
-              <small>14 Hopper screenshots · {{ site.release }}</small>
+              <small>16 Hopper screenshots · {{ site.release }}</small>
             {% elsif guide[0] == "state-universal" %}
-              <small>10 Hopper screenshots · {{ site.release }}</small>
+              <small>13 Hopper screenshots · {{ site.release }}</small>
             {% else %}
               <code>{{ guide[0] }}.py</code>
             {% endif %}
