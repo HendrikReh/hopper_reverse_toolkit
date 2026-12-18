@@ -32,7 +32,7 @@
 
 ### Review an investigation on macOS
 
-1. Unzip **Hopper Investigations.app**, move it to `/Applications` and launch it once. The app looks for Python 3.10+ from Homebrew or python.org. The distributed app is ad-hoc signed and has no Apple notarization. You can also [build it locally](docs/hopper_investigations.md#build-and-launch) with Apple Command Line Tools.
+1. Unzip **Hopper Investigations.app**, move it to `/Applications` and launch it once. The app looks for Python 3.10+ from Homebrew or python.org. The Mac app is signed with Developer ID and notarized by Apple. You can also [build it locally](docs/hopper_investigations.md#build-and-launch) with Apple Command Line Tools.
 2. Choose **Create StateUniversal Example…** and save a new folder. This example works without Hopper or an MCP client.
 3. Select the arm64e decision at `0x1000014cc`. In **Evidence**, inspect steps **#1–#3**. In **Compare**, choose the arm64 decision at `0x10000138c`. Both reports show the same candidate pairs at different addresses.
 4. Use **Verify Binary…** with the original `examples/StateUniversal` to check the slice identity, bytes and findings. Keep analyst observations in **Notes**. **Export HTML** creates a self-contained review without those notes.

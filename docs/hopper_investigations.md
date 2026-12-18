@@ -4,6 +4,10 @@ Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the t
 
 [![The StateUniversal decision in Hopper Investigations with two candidate return pairs and the selected comparison](assets/investigations/light.png)](assets/investigations/light.png)
 
+## Install the Mac app
+
+[Download Hopper Investigations 2.2.0](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/Hopper-Investigations-2.2.0-arm64.zip) for Apple Silicon, macOS 14 or later and Python 3.10+. The app is signed with Developer ID and notarized by Apple. [Check the SHA-256 checksum](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.2.0/SHA256SUMS.txt), unzip the archive and move **Hopper Investigations.app** to `/Applications`.
+
 ## Build and launch
 
 Use an Apple Silicon Mac with macOS 14 or later, recent Apple Command Line Tools with Swift 5.9 or later and Python 3.10+. The app looks for Python under `/opt/homebrew/bin`, `/usr/local/bin` and the current python.org framework. From the repository root, run
@@ -13,7 +17,7 @@ python3 tools/build_app.py --local
 open "build/local/Hopper Investigations.app"
 ```
 
-The build generates the sample from [StateUniversal](../examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. This is a local, ad-hoc signed build. It has no Developer ID signature or Apple notarization. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
+The build generates the sample from [StateUniversal](../examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. The `--local` build uses an ad hoc signature and skips submission to Apple. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
 
 Click the **moon** to switch to dark mode or the **sun** to switch to light mode. The same button appears on the welcome screen and in the workspace toolbar. The app remembers your choice on this Mac. Choose **View → Follow System Appearance** to follow macOS again.
 
