@@ -107,6 +107,10 @@ def updated_scripts():
     engine += memory[
         memory.index("def _matching_fields(") : memory.index("if HAS_HOPPER:")
     ].replace("def run_in_hopper(", "def memory_menu(")
+    page = (ROOT / "_review_page.py").read_text(encoding="utf-8")
+    workspace = (ROOT / "_workspace.py").read_text(encoding="utf-8")
+    engine += page[page.index("_STYLE = ") :] + "\n\n"
+    engine += workspace[workspace.index("# Shared workspace (") :] + "\n\n"
     engine += "# End shared toolkit engine."
     path, original, toolkit = compose("hopper_toolkit.py", "toolkit engine", engine)
     if original != toolkit:

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.1.0 (unreleased)
+
+- [Ask About This…](docs/hopper_mcp.md) shares an explicit selection with a local workspace. The optional stdio companion offers twelve read-only tools, saved evidence, verification and an offline index.
+- Compare guard dependencies and normalized calculations across slices. Ambiguous source assignments require review.
+- Inspect signing and authentication operands in Hopper Toolkit. Runtime success remains unknown.
+- Distinguish metadata-backed field layouts from inferred tags and closure captures. Reopen earlier investigations with their original evidence.
+
 ## v2.0.0
 
 - [Hopper Toolkit](docs/hopper_toolkit.md) selects the appropriate explainer at the cursor. Build a verified collection with the same automatic routing from the command line.

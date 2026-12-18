@@ -4,7 +4,12 @@ import json
 import re
 from pathlib import Path
 
-from hopper_explain_call import SCHEMA_VERSION, compare_paths, explain_function
+from hopper_explain_call import (
+    SCHEMA_VERSION,
+    compare_paths,
+    explain_function,
+    follow_across_calls,
+)
 
 # Shared investigation record (edit in _investigation.py, then run tools/sync_hopper.py).
 _INVESTIGATION_LIMIT = 8 << 20
@@ -99,7 +104,7 @@ def _read_record(path):
 
 
 def _read_investigation(path):
-    data = _read_record(path)
+    data = path if isinstance(path, dict) else _read_record(path)
     _investigation_header(data)
     if data.get("kind") != "dispatch_investigation":
         return make_investigation(data)
@@ -179,6 +184,12 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
                     ignore.update({"result_flow", "selected_caller"} - old.keys())
             if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
                 ignore.update({"callee_results","replay_limit"} - old.keys())
+            if saved.get("version","").startswith(("1.","2.0.")):
+                if "schema_version" in new:
+                    # Rich layout and tag evidence was added in 2.1.
+                    ignore.update({"layout","capture","representation"} - old.keys())
+                if "owner" in new and "offset" in new:
+                    ignore.update({"type_kind"} - old.keys())
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:
@@ -242,6 +253,8 @@ def reopen_investigation(ctx, path):
         flow = ctx.flow()
         flow.callers(flow.entry(pc), caller - ctx.text.slide)
     fresh = ctx.explain(origin, caller)
+    if "across_calls" in report:
+        fresh["across_calls"] = follow_across_calls(ctx.flow(), pc)
     if "comparison" in report:
         fresh["comparison"] = compare_paths(ctx, fresh)
     if caller is not None:

@@ -18,7 +18,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any, TextIO
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
@@ -3377,6 +3377,7 @@ def _field_layout(index, desc, metadata):
         result[off] = {
             "name": rec["name"],
             "owner": typ["name"],
+            "type_kind": typ["kind"],
             "offset": off,
             "size": 8,
             "evidence": [
@@ -4814,6 +4815,37 @@ def _sets_flags(w):
     )
 
 
+def _tag_selection(flow, words, choice):
+    """A low-byte test and zero/payload select are shared by several Swift representations."""
+    mask, compare, select = (words.get(choice + i, 0) for i in (-8, -4, 0))
+    if (
+        mask & 0xFFC0FC00 != 0x12001C00
+        or mask >> 16 & 63
+        or compare & 0xFFFFFC1F != 0x7100041F
+        or compare >> 5 & 31 != mask & 31
+        or select & 0xFFE0FFE0 != 0x9A8003E0
+        or select >> 16 & 31 == 31
+        or mask & 31 == 31
+        or mask >> 5 & 31 == 31
+    ):
+        return None
+    tag = "w" + str(mask >> 5 & 31)
+    payload = "x" + str(select >> 16 & 31)
+    return {
+        "status": "candidate",
+        "tag": tag,
+        "payload": payload,
+        "mask": 255,
+        "empty_tag": 1,
+        "description": f"Possible Optional or enum representation. Low byte of {tag} equal to 1 selects zero, otherwise {payload}. Type and case unknown.",
+        "evidence": [
+            flow.step(choice - 8, mask, "Extract low byte of " + tag),
+            flow.step(choice - 4, compare, "Compare tag with 1"),
+            flow.step(choice, select, "Select zero or " + payload),
+        ],
+    }
+
+
 def decision_report(ctx, address, caller=None):
     report = selection_report(ctx, address, "hopper_explain_branch.py")
     flow = ctx.flow()
@@ -4948,6 +4980,10 @@ def decision_report(ctx, address, caller=None):
         expression=expression,
         evidence=_unique_steps(inputs, effects, *(p["evidence"] for p in paths)),
     )
+    if report["analysis_state"] != "incomplete":
+        representation = _tag_selection(flow, words, choice)
+        if representation:
+            report["representation"] = representation
     if paths:
         report["status"] = "candidate"
     report["warnings"] = list(dict.fromkeys(report["warnings"]))
@@ -4960,6 +4996,8 @@ def describe_decision(report):
         report["expression"],
         *(e["instruction"] for e in report["effects"]),
     ]
+    if "representation" in report:
+        lines.append(report["representation"]["description"])
     for p in report["paths"]:
         lines.append(
             str(p["outcome"]) + " · " + (p.get("next", "") + " " + _format_path(p)).strip()
