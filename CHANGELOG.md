@@ -2,6 +2,8 @@
 
 ## v2.3.0
 
+[Released 2026-12-22](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.3.0)
+
 - [Hopper Investigations](docs/hopper_investigations.md) shows each possible result once, with its condition, values and evidence in one row. Select a step to inspect it without leaving the findings.
 - Tell reports apart in the sidebar by address, instruction and possible values, grouped by slice. Move through them with the arrow keys and keep the current tab open.
 - Read comparison differences as text under the report they belong to. Saved comparisons keep their exact format.
