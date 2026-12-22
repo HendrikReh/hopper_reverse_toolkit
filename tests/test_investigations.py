@@ -85,6 +85,58 @@ class Investigations(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("compare", report=self.first, other=self.save(0x1314))
 
+    def test_rows_are_distinguishable(self):
+        stores = [self.save(0xF30), self.save(0xF38)]
+        rows = {row["id"]: row for row in self.call("open")["reports"]}
+        self.assertEqual({rows[r]["title"] for r in stores}, {"str"})
+        self.assertEqual(
+            [rows[r]["headline"] for r in stores],
+            [
+                "str 8 bytes per register at [x22, +888]",
+                "str 8 bytes per register at [x23, +896]",
+            ],
+        )
+        self.assertEqual([rows[r]["preview"] for r in stores], ["x0 = 2 or 7", "x1 = 3 or 9"])
+        # Pairs from one path stay together. (2, 9) must never be suggested.
+        self.assertEqual(rows[self.first]["preview"], "(x0, x1) = (2, 3) or (7, 9)")
+
+    def test_readable_differences(self):
+        stores = [self.save(0xF30), self.save(0xF38)]
+        delta = self.call("compare", report=stores[0], other=stores[1], save=True)
+        self.assertTrue(delta["same_slice"])
+        self.assertEqual(
+            [row["title"] for row in delta["removed"]], ["x0 = 2", "x0 = 7", "Instruction str"]
+        )
+        self.assertIn("When bit 0 = 1", delta["added"][1]["details"][0])
+        self.assertIn("Status: candidate", delta["shared"])
+        self.assertNotIn("{", str([row["details"] for row in delta["added"]]))
+        # The saved file keeps the exact observations, not the display text.
+        saved = json.loads(next((self.root / "comparisons").iterdir()).read_bytes())
+        self.assertEqual(saved["removed"][0]["outputs"], {"x0": 2})
+
+    def test_identical_wording_never_hides_a_difference(self):
+        delta = {"removed": [{"outputs": {"x0": 1}, "value": None}], "added": [{"outputs": {"x0": 1}}]}
+        shown = app.differences(delta)
+        self.assertEqual(shown["removed"][0]["title"], shown["added"][0]["title"])
+        self.assertNotEqual(shown["removed"][0]["details"], shown["added"][0]["details"])
+
+    def test_every_compared_value_is_shown(self):
+        row = {
+            "guards": [[["bl <address> | mov x1, x0"], 0, 1]],
+            "outputs": {"x0": 41},
+            "outcome": True,
+            "calculation": {"op": "add", "args": ["x9", 42]},
+            "fields": [["Courier", "fee", 16, 8, 43]],
+            "assumptions": ["May alias"],
+            "future_key": 44,
+        }
+        shown = app.describe(row)
+        text = shown["title"] + str(shown["details"])
+        for value in ("41", "42", "43", "44", "True", "Courier.fee", "May alias", "mov x1, x0"):
+            self.assertIn(value, text)
+        nested = app.describe({"callee": {"unresolved": "Unknown target"}})
+        self.assertEqual(nested["title"], "In the called function: Unresolved: Unknown target")
+
     def test_private_note(self):
         text = "Analyst only <secret> — Δ"
         self.call("note", report=self.first, note=text, previous="")

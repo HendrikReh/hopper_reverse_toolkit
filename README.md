@@ -13,7 +13,7 @@
 <a href="docs/hopper_investigations.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/investigations/dark.png">
-    <img src="docs/assets/investigations/light.png" alt="Hopper Investigations shows two possible return pairs in StateUniversal alongside the comparison, both conditional selects and the original bytes." width="100%">
+    <img src="docs/assets/investigations/light.png" alt="Hopper Investigations lists two possible return pairs in StateUniversal, one row per path, with the condition, evidence steps and original bytes." width="100%">
   </picture>
 </a>
 

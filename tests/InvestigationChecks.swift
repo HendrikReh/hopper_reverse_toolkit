@@ -9,6 +9,48 @@ struct InvestigationChecks {
         precondition(model.failure == nil, model.failure ?? "Helper error")
     }
 
+    /// Requests made while another report loads must land on the last one chosen.
+    @MainActor
+    static func checkNavigation(_ model: Model, _ rows: [Report]) async {
+        model.tab = .evidence
+        for row in rows { model.browse(row.id) }
+        precondition(model.browsing == rows.last?.id)
+        await idle(model)
+        precondition(model.report?.id == rows.last?.id && model.browsing == nil)
+        precondition(model.tab == .evidence)
+        model.browse(rows[1].id)
+        model.tab = .compare
+        await idle(model)
+        precondition(model.report?.id == rows[1].id && model.comparison?.after == rows[2].site)
+        model.citedOnly = true
+        precondition(model.steps.count == model.detail?.cited.count)
+        model.showInEvidence(33)
+        precondition(model.tab == .evidence && !model.citedOnly && model.step?.ref == 33)
+        model.inspector = false
+        model.inspect(2)
+        precondition(model.inspector && model.tab == .evidence)
+
+        // Cancel keeps the draft, Save writes it before leaving and Discard drops it.
+        model.insertCitation()
+        let draft = model.draft
+        precondition(draft.contains("evidence #2") && draft.contains(rows[1].id))
+        model.ask = { .cancel }
+        model.browse(rows[0].id)
+        precondition(model.report?.id == rows[1].id && model.draft == draft && model.browsing == nil)
+        model.ask = { .save }
+        model.browse(rows[0].id)
+        await idle(model)
+        precondition(model.report?.id == rows[0].id && !model.dirty)
+        model.draft = "Discard me"
+        model.ask = { .discard }
+        model.browse(rows[1].id)
+        await idle(model)
+        precondition(model.report?.id == rows[1].id && model.draft == draft)
+        model.browse(rows[0].id)
+        await idle(model)
+        precondition(model.draft.isEmpty)
+    }
+
     @MainActor
     static func main() async throws {
         let engine = Engine(resources: URL(fileURLWithPath: CommandLine.arguments[1]))
@@ -24,6 +66,21 @@ struct InvestigationChecks {
         precondition(detail.steps.count == 33 && detail.steps[1].address == "0x1000014d0")
         precondition(detail.findings.map { $0.outputs?["x1"] } == [3, 9])
         precondition(detail.findings.map { $0.outcome } == [false, true])
+        precondition(detail.paths.count == 2 && detail.registers == ["x0", "x1"])
+        precondition(detail.paths.map { $0.guards?.first?.value } == [0, 1])
+        precondition(detail.paths[0].guards?.first?.text == "0x100000c10 bit 0 = 0")
+        precondition(detail.paths[0].guards?.first?.label == "--rush")
+        precondition(detail.paths(citing: 1) == "Paths 1, 2" && detail.paths(citing: 31) == "Path 1")
+        precondition(detail.paths(citing: 4) == nil && detail.cited == [1, 2, 3, 31, 33])
+        precondition(report.preview == "(x0, x1) = (2, 3) or (7, 9)")
+        precondition(!report.matchesOnlyEvidence("14cc") && report.matchesOnlyEvidence("movk"))
+        let slices = snapshot.slices(matching: "")
+        precondition(slices.map(\.title) == ["arm64", "arm64e"])
+        precondition(
+            slices[1].reports.map(\.site) == [
+                "0x100000f28", "0x100000f30", "0x100000f38", "0x1000014c0", "0x1000014cc",
+            ])
+        precondition(snapshot.slices(matching: "no_such_site").isEmpty)
         let cite = report.citation(detail.steps[1])
         precondition(cite.contains(report.id) && cite.contains("#2") && cite.contains("0x1000014d0"))
         precondition(report.prompt.contains(report.id) && report.prompt.contains("hrt_get_context"))
@@ -32,7 +89,14 @@ struct InvestigationChecks {
         precondition(options.count == 1 && options[0].arch == "arm64")
         let delta: Comparison = try await engine.run(
             Request("compare", folder, report.id, other: options[0].id))
-        precondition(delta.relocated && !delta.changed)
+        precondition(delta.relocated && !delta.changed && !delta.sameSlice)
+        precondition(delta.verdict.hasPrefix("No differences"))
+        let stores = slices[1].reports.filter { $0.kind == "memory" }
+        precondition(stores[0].headline != stores[1].headline)
+        let fields: Comparison = try await engine.run(
+            Request("compare", folder, stores[0].id, other: stores[1].id))
+        precondition(fields.sameSlice && fields.verdict == "6 observations differ")
+        precondition(fields.removed.map(\.title).contains("x0 = 2") && !fields.shared.isEmpty)
         let saved: Status = try await engine.run(Request("note", folder, report.id, note: "Δ", previous: ""))
         precondition(saved.status == "saved")
         let next: Detail = try await engine.run(Request("detail", folder, report.id))
@@ -80,6 +144,7 @@ struct InvestigationChecks {
         precondition(model.comparison?.changed == false)
         let other: Detail = try await engine.run(Request("detail", folder, options[0].id))
         precondition(other.note == "Do not replace an unsaved draft")
+        await checkNavigation(model, slices[1].reports)
         model.share()
         await idle(model)
         precondition(model.handoff)
