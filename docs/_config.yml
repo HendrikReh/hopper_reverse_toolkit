@@ -3,7 +3,7 @@ description: Trace calls in Hopper, inspect Apple Silicon object files and compa
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v2.2.0
+release: v2.3.0
 include:
   - _hopper_utils.md
 exclude:
