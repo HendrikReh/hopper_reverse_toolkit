@@ -26,6 +26,39 @@ enum Section: String, CaseIterable {
     case notes = "Notes"
 }
 
+enum Field { case reports, evidence }
+
+enum LeaveChoice { case save, discard, cancel }
+
+/// What the helper is doing, for the progress label and the title of a failure.
+enum Activity {
+    case open, report, compare, save, share, export, verify
+
+    var progress: String {
+        switch self {
+        case .open: "Opening investigation…"
+        case .report: "Opening report…"
+        case .compare: "Comparing reports…"
+        case .save: "Saving note…"
+        case .share: "Sharing selection…"
+        case .export: "Exporting HTML review…"
+        case .verify: "Verifying against the binary…"
+        }
+    }
+
+    var failure: String {
+        switch self {
+        case .open: "Couldn’t open the investigation"
+        case .report: "Couldn’t open the report"
+        case .compare: "Couldn’t compare the reports"
+        case .save: "Couldn’t save the note"
+        case .share: "Couldn’t share the selection"
+        case .export: "Couldn’t export the HTML review"
+        case .verify: "Couldn’t verify the report"
+        }
+    }
+}
+
 // Changes to a selection are atomic file replacements. Remember both the inode
 // and date so a new share of the same report still brings it into focus.
 private struct Stamp: Equatable {
@@ -54,23 +87,47 @@ final class Model: ObservableObject {
         self.engine = engine
         self.preferences = preferences
         theme = Theme(rawValue: preferences.string(forKey: "theme") ?? "") ?? .system
+        inspector = preferences.object(forKey: "inspector") as? Bool ?? true
+        details = preferences.bool(forKey: "details")
     }
 
     @Published var theme: Theme {
         didSet { preferences.set(theme.rawValue, forKey: "theme") }
     }
+    @Published var inspector: Bool {
+        didSet { preferences.set(inspector, forKey: "inspector") }
+    }
+    @Published var details: Bool {
+        didSet { preferences.set(details, forKey: "details") }
+    }
+    @Published var sidebar = NavigationSplitViewVisibility.all
+    @Published var focus: Field?
     @Published var folder: URL?
     @Published var snapshot: Snapshot?
     @Published var detail: Detail?
-    @Published var tab: Section = .findings
+    @Published var tab: Section = .findings {
+        didSet { follow() }
+    }
     @Published var query = ""
     @Published var filter = ""
+    @Published var citedOnly = false
     @Published var ref = 1
-    @Published var peer = ""
+    @Published var peer = "" {
+        didSet {
+            guard peer != oldValue else { return }
+            comparison = nil
+            follow()
+        }
+    }
     @Published var comparison: Comparison?
     @Published var draft = ""
     @Published var busy = false
+    /// The row to highlight while its details load.
+    @Published var browsing: String?
+    /// Shown only when the helper takes long enough to notice.
+    @Published var progress: String?
     @Published var failure: String?
+    var failureTitle = Model.checkChoice
     @Published var handoff = false
     @Published var pending: URL?
     @Published var verification: Status?
@@ -80,8 +137,15 @@ final class Model: ObservableObject {
     private var saved = ""
     private var noticeTimer: Task<Void, Never>?
 
+    static let checkChoice = "Check your choice"
+    var ask: () -> LeaveChoice = Model.confirmLeaving
+
     var dirty: Bool { draft != saved }
-    var recent: URL? { preferences.url(forKey: "lastWorkspace") }
+    var recent: URL? {
+        preferences.url(forKey: "lastWorkspace").flatMap {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("manifest.json").path) ? $0 : nil
+        }
+    }
     var reports: [Report] { snapshot?.reports ?? [] }
     var counts: String {
         let slices = snapshot?.imageCount ?? 0
@@ -90,9 +154,27 @@ final class Model: ObservableObject {
     }
     var report: Report? { reports.first { $0.id == detail?.id } }
     var step: Step? { detail?.steps.first { $0.ref == ref } }
+    var steps: [Step] {
+        guard let detail else { return [] }
+        let cited = detail.cited
+        return detail.steps.filter {
+            (!citedOnly || cited.contains($0.ref))
+                && (filter.isEmpty
+                    || "\($0.address) \($0.instruction) \($0.bytes) #\($0.ref)"
+                        .localizedCaseInsensitiveContains(filter))
+        }
+    }
     var peers: [Report] {
         guard let report else { return [] }
         return snapshot?.comparisons(for: report) ?? []
+    }
+
+    var canShare: Bool { report != nil && pending == nil && !busy }
+
+    func reveal(_ name: String? = nil) {
+        guard let folder else { return }
+        let url = name.map(folder.appendingPathComponent) ?? folder
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     func related(to step: Step) -> [Report] {
@@ -109,36 +191,121 @@ final class Model: ObservableObject {
         }
     }
 
-    func copy(_ text: String) {
+    func copy(_ text: String, as label: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        notify("Copied to clipboard")
+        notify("\(label) copied")
     }
 
-    func canLeave() -> Bool {
-        guard !busy else { return false }
-        guard dirty else { return true }
+    func copyCitation() {
+        if let report, let step { copy(report.citation(step), as: "Citation #\(step.ref)") }
+    }
+
+    /// Show a step beside the current view, keeping the finding that cites it in sight.
+    func inspect(_ ref: Int) {
+        self.ref = ref
+        inspector = true
+    }
+
+    func showInEvidence(_ ref: Int) {
+        self.ref = ref
+        filter = ""
+        if detail?.cited.contains(ref) != true { citedOnly = false }
+        tab = .evidence
+    }
+
+    func find(_ field: Field) {
+        if field == .reports { sidebar = .all } else { tab = .evidence }
+        focus = field
+    }
+
+    func insertCitation() {
+        guard let report, let step else { return }
+        if !draft.isEmpty && !draft.hasSuffix("\n") { draft += "\n" }
+        draft += "- \(report.citation(step))\n"
+    }
+
+    private static func confirmLeaving() -> LeaveChoice {
         let alert = NSAlert()
-        alert.messageText = "Discard your unsaved note?"
-        alert.informativeText = "Choose Cancel to return to your draft and save it."
+        alert.messageText = "Save your note before leaving this report?"
+        alert.informativeText = "Your changes will be lost if you don’t save them."
+        alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Discard").hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn
+        alert.addButton(withTitle: "Don’t Save").hasDestructiveAction = true
+        return switch alert.runModal() {
+        case .alertFirstButtonReturn: .save
+        case .alertThirdButtonReturn: .discard
+        default: .cancel
+        }
     }
 
-    private func perform(_ action: @escaping @MainActor () async throws -> Void) {
-        guard !busy else { return }
+    /// Run an action that replaces the current note. The answer is true once it is safe to go on.
+    func leave(_ done: @escaping (Bool) -> Void) {
+        guard dirty else { return done(true) }
+        guard !busy else { return done(false) }
+        switch ask() {
+        case .save: saveNote(done)
+        case .discard:
+            draft = saved
+            done(true)
+        case .cancel: done(false)
+        }
+    }
+
+    private func reject(_ message: String) {
+        failureTitle = Model.checkChoice
+        failure = message
+    }
+
+    private func perform(
+        _ activity: Activity, done: ((Bool) -> Void)? = nil,
+        _ action: @escaping @MainActor () async throws -> Void
+    ) {
+        guard !busy else {
+            done?(false)
+            return
+        }
         busy = true
+        let delay = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { progress = activity.progress }
+        }
         Task {
-            defer { busy = false }
-            do { try await action() } catch { failure = error.localizedDescription }
+            var finished = true
+            do { try await action() } catch {
+                finished = false
+                browsing = nil
+                failureTitle = activity.failure
+                failure = error.localizedDescription
+            }
+            delay.cancel()
+            progress = nil
+            busy = false
+            done?(finished)
+            if finished { follow() }
+        }
+    }
+
+    /// Requests made while the helper was busy wait here instead of being dropped.
+    private func follow() {
+        guard !busy, let folder else { return }
+        if let id = browsing {
+            guard id != detail?.id else {
+                browsing = nil
+                return follow()
+            }
+            perform(.report) { [self] in
+                show(try await engine.run(Request("detail", folder, id)))
+                if browsing == id { browsing = nil }
+            }
+        } else if tab == .compare, comparison == nil, !peer.isEmpty {
+            compare()
         }
     }
 
     func receive(_ url: URL) {
         guard url.isFileURL, url.lastPathComponent == "manifest.json" else {
-            failure = "Choose an investigation’s manifest.json."
-            return
+            return reject("Choose an investigation’s manifest.json.")
         }
         pending = url.deletingLastPathComponent()
         tick()
@@ -153,33 +320,46 @@ final class Model: ObservableObject {
         if pending == nil, let folder, selection != Stamp(folder.appendingPathComponent("selection.json")) {
             pending = folder
         }
-        if let pending, !dirty, !handoff { open(pending) }
+        if let pending, !dirty, !handoff {
+            open(pending, notice: folder == pending ? "Showing the new shared selection" : nil)
+        }
     }
 
-    func open(_ root: URL, binaries: [URL]? = nil, importing: [URL]? = nil, sample: Bool = false) {
-        guard canLeave() else { return }
+    func open(
+        _ root: URL, binaries: [URL]? = nil, importing: [URL]? = nil, sample: Bool = false,
+        notice: String? = nil
+    ) {
+        leave { [self] ready in
+            if ready { load(root, binaries: binaries, importing: importing, sample: sample, notice: notice) }
+        }
+    }
+
+    private func load(_ root: URL, binaries: [URL]?, importing: [URL]?, sample: Bool, notice: String?) {
+        guard !busy else { return }
         pending = nil
         let op = binaries != nil ? "create" : importing != nil ? "import" : "open"
-        perform { [self] in
+        perform(.open) { [self] in
             if sample { try FileManager.default.copyItem(at: engine.sample, to: root) }
             let file = root.appendingPathComponent("selection.json")
             let stamp = Stamp(file)
             if folder == root { selection = stamp }
             let data: Snapshot = try await engine.run(Request(op, root, paths: importing, binaries: binaries))
-            let id = data.selected ?? data.reports.first?.id
+            let id = data.selected ?? data.slices(matching: "").first?.reports.first?.id
             let view: Detail? = if let id { try await engine.run(Request("detail", root, id)) } else { nil }
             folder = root
             snapshot = data
             selection = op == "open" ? stamp : Stamp(file)
             query = ""
+            browsing = nil
+            tab = .findings
             show(view)
             preferences.set(root, forKey: "lastWorkspace")
+            if let notice { notify(notice) }
         }
     }
 
     private func show(_ view: Detail?) {
         detail = view
-        tab = .findings
         ref = 1
         filter = ""
         saved = view?.note ?? ""
@@ -190,42 +370,47 @@ final class Model: ObservableObject {
         peer = peers.first?.id ?? ""
     }
 
+    /// Keep the current tab, so the same view can be read across several reports.
     func browse(_ id: String) {
-        guard let folder, id != detail?.id, canLeave() else { return }
-        perform { [self] in
-            let data: Detail = try await engine.run(Request("detail", folder, id))
-            show(data)
+        guard folder != nil, id != browsing ?? detail?.id else { return }
+        leave { [self] ready in
+            guard ready else { return }
+            browsing = id
+            follow()
         }
     }
 
     func compare(save: Bool = false) {
         guard let folder, let report, !peer.isEmpty else { return }
-        comparison = nil
-        perform { [self] in
+        let other = peer
+        perform(.compare) { [self] in
             let delta: Comparison = try await engine.run(
-                Request("compare", folder, report.id, other: peer, save: save))
-            comparison = delta
+                Request("compare", folder, report.id, other: other, save: save))
+            if peer == other { comparison = delta }
             if save { notify("Saved in comparisons/") }
         }
     }
 
-    func saveNote() {
-        guard let folder, let report, dirty else { return }
+    func saveNote(_ done: ((Bool) -> Void)? = nil) {
+        guard let folder, let report, dirty else {
+            done?(!dirty)
+            return
+        }
         let text = draft
-        perform { [self] in
+        perform(.save, done: done) { [self] in
             let _: Status = try await engine.run(
                 Request("note", folder, report.id, note: text, previous: saved))
             saved = text
             if let index = reports.firstIndex(where: { $0.id == report.id }) {
                 snapshot?.reports[index].hasNote = true
             }
-            notify("Analyst note saved")
+            notify("Note saved")
         }
     }
 
     func share() {
-        guard let folder, let report, pending == nil else { return }
-        perform { [self] in
+        guard let folder, let report, canShare else { return }
+        perform(.share) { [self] in
             let _: Status = try await engine.run(Request("select", folder, report.id))
             selection = Stamp(folder.appendingPathComponent("selection.json"))
             snapshot?.selected = report.id
@@ -235,9 +420,9 @@ final class Model: ObservableObject {
 
     func exportHTML() {
         guard let folder else { return }
-        perform { [self] in
+        perform(.export) { [self] in
             let _: Status = try await engine.run(Request("export", folder))
-            NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent("index.html")])
+            reveal("index.html")
         }
     }
 
@@ -249,7 +434,7 @@ final class Model: ObservableObject {
         guard picker.runModal() == .OK, let file = picker.url, let start = Stamp(file) else { return }
         verification = nil
         checked = nil
-        perform { [self] in
+        perform(.verify) { [self] in
             let result: Status = try await engine.run(Request("verify", folder, report.id, binary: file))
             checked = (file, start)
             verification = result
@@ -267,7 +452,7 @@ final class Model: ObservableObject {
         } else if url.lastPathComponent == "manifest.json" {
             open(url.deletingLastPathComponent())
         } else {
-            failure = "Choose manifest.json, or import a report into an existing workspace."
+            reject("Choose manifest.json, or import a report into an existing workspace.")
         }
     }
 
@@ -293,8 +478,7 @@ final class Model: ObservableObject {
         save.prompt = "Create"
         guard save.runModal() == .OK, let url = save.url else { return }
         guard !FileManager.default.fileExists(atPath: url.path) else {
-            failure = "Choose a new folder name."
-            return
+            return reject("Choose a new folder name.")
         }
         open(url, binaries: binaries, sample: sample)
     }

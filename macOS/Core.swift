@@ -9,16 +9,43 @@ struct Snapshot: Decodable, Sendable {
         let peers = reports.filter { $0.id != report.id && $0.kind == report.kind }
         return peers.filter { $0.arch != report.arch } + peers.filter { $0.arch == report.arch }
     }
+
+    /// Group by slice in address order, so rows keep their place when the shared selection changes.
+    func slices(matching query: String) -> [Slice] {
+        let archs = Dictionary(grouping: reports, by: \.arch).mapValues { Set($0.map(\.image)).count }
+        return Dictionary(grouping: reports.filter { $0.matches(query) }, by: \.image)
+            .map { image, rows in
+                let arch = rows[0].arch
+                return Slice(
+                    id: image,
+                    title: archs[arch, default: 1] > 1 ? "\(arch) · \(image.prefix(8))" : arch,
+                    reports: rows.sorted { ($0.offset, $0.id) < ($1.offset, $1.id) })
+            }
+            .sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+    }
+}
+
+struct Slice: Identifiable, Sendable {
+    let id, title: String
+    let reports: [Report]
 }
 
 struct Report: Decodable, Identifiable, Sendable {
-    let id, title, site, kind, arch, image, keywords: String
+    let id, title, headline, preview, site, kind, arch, image, keywords: String
     let count: Int
     var hasNote: Bool
 
     func matches(_ text: String) -> Bool {
-        let fields = [id, title, site, kind, arch, image, keywords]
-        return text.split(whereSeparator: \.isWhitespace).allSatisfy { term in
+        matches(text, in: [id, title, headline, preview, site, kind, arch, image, keywords])
+    }
+
+    /// A row can match through its evidence alone. Say so instead of looking unrelated.
+    func matchesOnlyEvidence(_ text: String) -> Bool {
+        matches(text) && !matches(text, in: [id, title, headline, preview, site, kind, arch, image])
+    }
+
+    private func matches(_ text: String, in fields: [String]) -> Bool {
+        text.split(whereSeparator: \.isWhitespace).allSatisfy { term in
             if ["arm64", "arm64e"].contains(term.lowercased()) { return arch == term.lowercased() }
             return fields.contains { $0.localizedCaseInsensitiveContains(String(term)) }
         }
@@ -26,6 +53,7 @@ struct Report: Decodable, Identifiable, Sendable {
 
     var isObject: Bool { kind == "object" }
     var location: String { isObject ? "File +\(site)" : site }
+    var offset: UInt64 { UInt64(site.dropFirst(2), radix: 16) ?? 0 }
     var label: String { "\(kind.capitalized) · \(location) · \(arch)" }
 
     func citation(_ step: Step) -> String {
@@ -56,11 +84,48 @@ struct Step: Decodable, Identifiable, Sendable {
     var id: Int { ref }
 }
 
+/// A path depends on one bit of the value produced at `source`.
+struct Guard: Decodable, Sendable {
+    let source: String
+    let bit, value: Int
+    let label: String?
+
+    enum CodingKeys: String, CodingKey {
+        case source, bit, value
+        case label = "candidate_label"
+    }
+
+    var text: String { "\(source) bit \(bit) = \(value)" }
+}
+
 struct Finding: Decodable, Sendable {
     let text, status: String
     let refs: [Int]
     let outputs: [String: Decimal]?
     let outcome: Bool?
+    let guards: [Guard]?
+}
+
+enum Confidence: String, CaseIterable {
+    case confirmed, candidate, inferred, unknown
+
+    var title: String {
+        switch self {
+        case .confirmed: "Confirmed"
+        case .candidate: "Candidates"
+        case .inferred: "Inferred"
+        case .unknown: "Unresolved"
+        }
+    }
+
+    var meaning: String {
+        switch self {
+        case .confirmed: "Read directly from the saved bytes or records."
+        case .candidate: "Possible from static evidence. Not observed at runtime."
+        case .inferred: "Follows from the surrounding instructions."
+        case .unknown: "The analysis could not establish a value or target."
+        }
+    }
 }
 
 struct Detail: Decodable, Sendable {
@@ -69,13 +134,58 @@ struct Detail: Decodable, Sendable {
     let steps: [Step]
     let findings: [Finding]
     let limitations: [String]
+
+    /// Findings with register values, one per path. They stay in saved order.
+    var paths: [Finding] { findings.filter { $0.outputs?.isEmpty == false } }
+    var registers: [String] { Set(paths.flatMap { Array(($0.outputs ?? [:]).keys) }).sorted() }
+
+    func observations(_ level: Confidence) -> [Finding] {
+        findings.filter { $0.outputs?.isEmpty != false && $0.status == level.rawValue }
+    }
+
+    var cited: Set<Int> { Set(findings.flatMap(\.refs)) }
+
+    /// Names the paths a step supports, numbered like the rows in Findings.
+    func paths(citing ref: Int) -> String? {
+        let numbers = paths.enumerated().filter { $0.element.refs.contains(ref) }.map { "\($0.offset + 1)" }
+        guard !numbers.isEmpty else { return nil }
+        return (numbers.count == 1 ? "Path " : "Paths ") + numbers.joined(separator: ", ")
+    }
+}
+
+struct Difference: Decodable, Sendable {
+    let title: String
+    let details: [String]
 }
 
 struct Comparison: Decodable, Sendable {
     let before, after: String
-    let changed, relocated: Bool
-    let added, removed, ambiguous: [String]
-    let architectures: [String]
+    let changed, relocated, sameSlice: Bool
+    let added, removed: [Difference]
+    let ambiguous, shared, architectures: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case before, after, changed, relocated, added, removed, ambiguous, shared, architectures
+        case sameSlice = "same_slice"
+    }
+
+    var verdict: String {
+        guard changed else { return "No differences in the reported observations" }
+        let count = added.count + removed.count
+        if count == 0 { return "Some observations could not be matched" }
+        return "\(count) observation\(count == 1 ? "" : "s") differ\(count == 1 ? "s" : "")"
+    }
+
+    var relation: String {
+        if sameSlice {
+            return relocated ? "Two addresses in the same slice." : "The same address in the same slice."
+        }
+        let slices =
+            Set(architectures).count > 1
+            ? "Different slices, \(architectures.joined(separator: " and "))"
+            : "Two builds of \(architectures.first ?? "one architecture")"
+        return slices + (relocated ? ", at different addresses." : ", at the same address.")
+    }
 }
 
 struct Status: Decodable, Sendable {

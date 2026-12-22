@@ -51,6 +51,106 @@ def save_note(ws, rid, text, previous):
         os.close(fd)
 
 
+def headline(report, info, proof):
+    """Name a report by what it selects. A bare mnemonic tells two stores apart poorly."""
+    if info["title"] != report.get("mnemonic"):
+        return info["title"][:300]
+    return proof[0]["instruction"][:300]
+
+
+def preview(report, proof):
+    """Summarize saved results for the list. Values on one path stay together."""
+    if report.get("kind") == "object":
+        return ""
+    findings, _ = mcp.summarize(report, proof)
+    paths = [f["outputs"] for f in findings if f.get("outputs")]
+    names = sorted({name for path in paths for name in path})
+    if len(names) == 1:
+        values = [str(path[names[0]]) for path in paths]
+        label = names[0]
+    elif names:
+        values = ["(" + ", ".join(str(p.get(n, "?")) for n in names) + ")" for p in paths]
+        label = "(" + ", ".join(names) + ")"
+    else:
+        known = [f["text"] for f in findings if f["status"] in ("confirmed", "candidate")]
+        return (known or ["Unresolved"])[0][:300]
+    values = list(dict.fromkeys(values))
+    text = " or ".join(values[:3])
+    if len(values) > 3:
+        text += f" or {len(values) - 3} more"
+    return f"{label} = {text}"[:300]
+
+
+def phrase(value):
+    if isinstance(value, dict):
+        return ", ".join(f"{k} = {phrase(v)}" for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return ", ".join(phrase(v) for v in value)
+    return str(value)
+
+
+def describe(row):
+    """Turn one compared observation into a title and the details behind it."""
+    if "callee" in row:
+        inner = describe(row["callee"])
+        return {**inner, "title": "In the called function: " + inner["title"]}
+    for key, name in (("sections", "Section"), ("symbols", "Symbol"), ("relocations", "Relocation")):
+        if key in row:
+            rest = dict(row[key])
+            title = rest.pop("name", None) or rest.pop("symbol", None) or rest.pop("type", None)
+            facts = [f"{k.replace('_', ' ').capitalize()}: {phrase(v)}" for k, v in rest.items()]
+            return {"title": f"{name} {phrase(title or '')}".strip(), "details": [" · ".join(facts)]}
+    rest = {k: v for k, v in row.items() if v not in (None, "", [], {})}
+    fields = [
+        f"{owner + '.' if owner else ''}{name} = {phrase(value)} (offset {offset}, {size} bytes)"
+        for owner, name, offset, size, value in rest.pop("fields", [])
+    ]
+    if "outputs" in rest:
+        title = phrase(rest.pop("outputs"))
+    elif "class" in rest:
+        title = f"{rest.pop('class')} → {phrase(rest.pop('value', '?'))}"
+    elif "register" in rest:
+        title = f"{rest.pop('register')} = {phrase(rest.pop('value', '?'))}"
+    elif "unresolved" in rest:
+        title = f"Unresolved: {rest.pop('unresolved')}"
+    elif "call" in rest:
+        title = f"Call {rest.pop('call')}"
+    elif "expression" in rest or "mnemonic" in rest:
+        title = f"Instruction {phrase(rest.pop('expression', None) or rest.pop('mnemonic'))}"
+    elif fields:
+        title = fields.pop(0)
+    else:
+        title = "Observation"
+    details = []
+    for source, bit, value in rest.pop("guards", []):
+        details.append(f"When bit {bit} = {value}, from {phrase(source).replace(' | ', '; ')}")
+    details.extend("Field " + field for field in fields)
+    details.extend(str(text) for text in rest.pop("assumptions", []))
+    facts = [f"{k.replace('_', ' ').capitalize()}: {phrase(v)}" for k, v in rest.items()]
+    # A path keeps each fact apart so context shared by every path can be stated once.
+    details.extend(facts if "guards" in row else [" · ".join(facts)] if facts else [])
+    return {"title": title, "details": details}
+
+
+def differences(delta):
+    """Readable differences. State context common to every row once and hide nothing."""
+    rows = {side: [describe(row) for row in delta[side]] for side in ("removed", "added")}
+    # Wording that looks identical on both sides would conceal a real difference.
+    for side, other in (("removed", "added"), ("added", "removed")):
+        for row, raw in zip(rows[side], delta[side]):
+            if any(row["title"] == r["title"] and row["details"] == r["details"] for r in rows[other]):
+                row["raw"] = json.dumps(raw, ensure_ascii=False, sort_keys=True)
+    everything = rows["removed"] + rows["added"]
+    for row in everything:
+        if "raw" in row:
+            row["details"] = [*row["details"], row.pop("raw")]
+    context = [r["details"] for r, raw in zip(everything, delta["removed"] + delta["added"]) if "guards" in raw]
+    shared = [d for d in context[0] if all(d in c for c in context)] if len(context) > 1 else []
+    for row in everything:
+        row["details"] = [d for d in row["details"] if d not in shared]
+    return {**rows, "shared": shared}
+
+
 def snapshot(ws):
     rows = []
     selected = ws.selected()
@@ -67,6 +167,8 @@ def snapshot(ws):
             {
                 "id": rid,
                 "title": info["title"][:300],
+                "headline": headline(report, info, proof),
+                "preview": preview(report, proof),
                 "site": info["site"],
                 "kind": info["kind"],
                 "arch": info["arch"],
@@ -165,13 +267,7 @@ def execute(req):
         if req.get("save") is True:
             write_json(ws.file(rid + "-" + other + ".json", "comparisons"), delta)
         # Keep exact semantics in the saved comparison. Give Swift display strings.
-        return {
-            **delta,
-            **{
-                k: [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in delta[k]]
-                for k in ("added", "removed")
-            },
-        }
+        return {**delta, **differences(delta)}
     raise ValueError("Unknown investigation command")
 
 

@@ -2,7 +2,7 @@
 
 Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the two recorded paths? Open the six bundled reports, follow the evidence and carry the same question into a new assistant conversation.
 
-[![The StateUniversal decision in Hopper Investigations with two candidate return pairs and the selected comparison](assets/investigations/light.png)](assets/investigations/light.png)
+[![The StateUniversal decision in Hopper Investigations with one row per path, its condition and its evidence steps](assets/investigations/light.png)](assets/investigations/light.png)
 
 ## Install the Mac app
 
@@ -19,9 +19,9 @@ open "build/local/Hopper Investigations.app"
 
 The build generates the sample from [StateUniversal](../examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. The `--local` build uses an ad hoc signature and skips submission to Apple. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
 
-Click the **moon** to switch to dark mode or the **sun** to switch to light mode. The same button appears on the welcome screen and in the workspace toolbar. The app remembers your choice on this Mac. Choose **View → Follow System Appearance** to follow macOS again.
+Click the **moon** to switch to dark mode or the **sun** to switch to light mode. The same button appears on the welcome screen and in the workspace toolbar. The app remembers your choice on this Mac. Choose **View → Appearance → Follow System Appearance** to follow macOS again.
 
-[![Dark mode with the sun button just before Import](assets/investigations/dark.png)](assets/investigations/dark.png)
+[![A call report in dark mode with possible results, inferred uses and unresolved registers](assets/investigations/dark.png)](assets/investigations/dark.png)
 
 ### Release packaging
 
@@ -43,8 +43,8 @@ submitting to Apple.
 ## Start with the example
 
 1. Choose **Create StateUniversal Example…**. Enter a new folder name in a writable location. The app copies the reports into that folder. Each copy is independent.
-2. Select **Decision · 0x1000014cc · arm64e**. The scope icon identifies the shared report. Browsing another report leaves that selection intact.
-3. Read **Joint outcomes** row by row. In this example the condition is signed greater than 31. Both conditional selects consume the same flags.
+2. Under **arm64e** in the sidebar, select `0x1000014cc`. Reports are grouped by slice in address order, and each row shows the selected instruction and its possible values. **Shared** marks the report that Hopper and connected assistants start from. Browsing another report leaves that selection intact.
+3. Read **Possible results** row by row. Each row is one path with its values, condition and evidence. In this example the condition is signed greater than 31. Both conditional selects consume the same flags.
 
 | Subtotal from the call at `0x1000014c0` | Greater than 31 | x0 | x1 |
 |---:|:---:|---:|---:|
@@ -53,13 +53,25 @@ submitting to Apple.
 
 The two rows are static candidates. Neither supports `(2, 9)`. Stored values can change through aliases and calls whose effects are unknown. See the [StateUniversal walkthrough](state-universal.md) for the corresponding source.
 
-4. Click **#2** under a finding. **Evidence** highlights the first `csel` at `0x1000014d0`. Click **#1** for the comparison and **#3** for the second select at `0x1000014dc`. Filter the list by instruction, address or bytes.
-5. Choose **Copy Citation** to copy the full report ID, architecture, report site, step number, address, instruction and bytes. The local MCP server uses the same step numbers.
+4. Click **#2** in a row to inspect the first `csel` at `0x1000014d0` beside the findings. Click **#1** for the comparison and **#3** for the second select at `0x1000014dc`. Choose **Show in Evidence** to see the step in the full trace. There, filter by instruction, address or bytes, or select **Cited only** to keep the steps that support a finding.
+5. Choose **Copy Citation** (⇧⌘C) to copy the full report ID, architecture, report site, step number, address, instruction and bytes. The local MCP server uses the same step numbers.
 6. Select step **#4** at `0x1000014c0`. In the inspector, open the related call report to see the candidate subtotals 27 and 43. The sidebar also contains the caller at `0x100000f28` and the stores at `0x100000f30` and `0x100000f38`.
 
 [![Evidence step two selected at 0x1000014d0 with its instruction bytes and Copy Citation control](assets/investigations/evidence.png)](assets/investigations/evidence.png)
 
-Search the sidebar for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID prefix. Search includes supporting addresses, so an address may match several reports. Use **File → Reload Shared Selection** (⌘R) to return to the shared report. On the next launch, use **Resume** or **Open Investigation…** and select the folder or its `manifest.json`.
+Search the sidebar (⌘F) for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID prefix. Search includes supporting addresses, so an address may match several reports. **Match in evidence** marks a report found only through its supporting steps. Use **File → Reload Shared Selection** (⌘R) to return to the shared report. On the next launch, use **Resume** or **Open Investigation…** and select the folder or its `manifest.json`.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| ⌘1 to ⌘4 | Findings, Evidence, Compare and Notes |
+| ↑ and ↓ | Move through the reports or evidence steps. The current tab stays open. |
+| ⌘F and ⌥⌘F | Find a report or filter evidence |
+| ⇧⌘C | Copy the citation for the selected step |
+| ⇧⌘B | Verify the report against a binary |
+| ⇧⌘A | Ask About This… |
+| ⌃⌘S and ⌥⌘I | Show or hide the sidebar and the inspector |
 
 ## Bring in a selection from Hopper
 
@@ -73,21 +85,21 @@ Search the sidebar for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID prefix
 
 3. In Hopper, choose **Scripts → Reload Script Folder Content**. Open the registered file and wait for analysis to finish. For the example choose the AArch64e slice of `examples/StateUniversal` and navigate to `0x1000014cc`.
 4. Run **Scripts → Hopper Toolkit → More… → Ask About This…**. Select the workspace’s **manifest.json**. Hopper logs the report ID and asks macOS to open the investigation. The saved workspace also works without the app. Moving the cursor alone shares nothing.
-5. A new selection opens automatically. If you have an unsaved note, save it first or explicitly discard it. If the handoff sheet is open, close it with **Done**.
+5. A new selection opens automatically. If you have an unsaved note, a banner offers **Save and Switch**. If the handoff sheet is open, close it with **Done**.
 
 Use **Import → Saved Reports…** for saved toolkit JSON from a registered build. The last imported report becomes the shared selection. If an image does not match, register the correct build in a new investigation.
 
 ## Compare and verify
 
-Return to the arm64e decision and select **Compare**. Choose the arm64 decision at `0x10000138c`. The address changed and the reported observations match. **Save Comparison** writes the comparison under `comparisons/`. Review ambiguous matches before interpreting a difference.
+Return to the arm64e decision and select **Compare**. Choose the arm64 decision at `0x10000138c`. The addresses differ and the reported observations match. When two reports disagree, each difference is listed under the report it belongs to. **Save Comparison** writes the comparison under `comparisons/`. Review ambiguous matches before interpreting a difference.
 
 [![Comparison of the same reported outcomes at two different slice addresses](assets/investigations/compare.png)](assets/investigations/compare.png)
 
-The **Saved evidence** badge means the app has checked the stored report against its ID and manifest. Choose **Verify Binary…** and select `examples/StateUniversal` to check slice identity, bytes and reproduced findings. A different build or missing slice is stale. An edited report fails its content check. Verification never replaces the stored evidence. Recheck after reopening or switching reports.
+**Not verified** in the report header means the app has checked the stored report against its ID and manifest, but not against the original binary. Click it or choose **Verify Binary…** (⇧⌘B) and select `examples/StateUniversal` to check slice identity, bytes and reproduced findings. A different build or missing slice is stale. An edited report fails its content check. Verification never replaces the stored evidence. Recheck after reopening or switching reports.
 
 ## Keep notes and export a review
 
-Use **Notes** and **Save Note** (⌘S) for a separate Markdown note of up to 64 KiB per report. If another editor changed it on disk, copy the draft before reloading. The app refuses to overwrite a conflicting note.
+Use **Notes** and **Save Note** (⌘S) for a separate Markdown note of up to 64 KiB per report. **Insert Citation** adds the selected evidence step. The app offers to save an unsaved note before you leave its report. If another editor changed it on disk, copy the draft before reloading. The app refuses to overwrite a conflicting note.
 
 ```text
 investigation/
@@ -111,7 +123,7 @@ Choose **Ask About This…** in the app to set the current report as the workspa
 [![Ask About This sheet with the report ID, continuation prompt and optional client setup](assets/investigations/ask.png)](assets/investigations/ask.png)
 
 - **Already connected to this workspace** — Start a new conversation and ask the question below. **Copy Prompt** is optional. It pins the report ID if the shared selection changes later.
-- **First connection** — Keep the app in a stable location. Expand **Connect a client in saved-only mode**, choose Codex or Claude Code and review the commands. **Copy Setup Commands** puts them on the clipboard. Running them in Terminal creates a separate Python environment, installs the optional SDK and registers `hopper-rt`. For Claude Code run them in the project where you want the registration. See the [MCP guide](hopper_mcp.md) for connection checks, removal and explicit binary access.
+- **First connection** — Keep the app in a stable location. Expand **Not connected yet?**, choose Codex or Claude Code and review the commands. **Copy Setup Commands** puts them on the clipboard. Running them in Terminal creates a separate Python environment, installs the optional SDK and registers `hopper-rt`. For Claude Code run them in the project where you want the registration. See the [MCP guide](hopper_mcp.md) for connection checks, removal and explicit binary access.
 
 > Use hrt_get_context, then hrt_inspect with evidence detail. Can x0 equal 2 when x1 equals 9? Preserve the joint outcomes and cite the report ID, step numbers and addresses. Use hrt_search to find the subtotal call and the two stores.
 

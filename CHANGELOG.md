@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- [Hopper Investigations](docs/hopper_investigations.md) shows each possible result once, with its condition, values and evidence in one row. Select a step to inspect it without leaving the findings.
+- Tell reports apart in the sidebar by address, instruction and possible values, grouped by slice. Move through them with the arrow keys and keep the current tab open.
+- Read comparison differences as text under the report they belong to. Saved comparisons keep their exact format.
+- See in the report header whether evidence was verified. Reach the main actions from the new **Report** menu and [keyboard shortcuts](docs/hopper_investigations.md#keyboard-shortcuts).
+- Save an unsaved note when you leave its report, and insert the selected citation into a note.
+
 ## v2.2.0
 
 [Released 2026-12-18](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.2.0)
