@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {

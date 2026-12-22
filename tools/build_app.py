@@ -40,6 +40,14 @@ def run(*args):
     subprocess.run(args, cwd=ROOT, check=True)
 
 
+def copyright_notice():
+    """Show the license holder in the About dialog without a second copy to maintain."""
+    for line in (ROOT / "LICENSE").read_text(encoding="utf-8").splitlines():
+        if line.startswith("Copyright ©"):
+            return line
+    raise ValueError("LICENSE has no copyright line")
+
+
 def example(dest):
     binary = ROOT / "examples/StateUniversal"
     workspace = mcp.initialize(dest, [binary])
@@ -70,6 +78,7 @@ def build(stage):
         "CFBundleShortVersionString": h.VERSION,
         "CFBundleVersion": h.VERSION,
         "LSMinimumSystemVersion": "14.0",
+        "NSHumanReadableCopyright": copyright_notice(),
         "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",
         "CFBundleDocumentTypes": [

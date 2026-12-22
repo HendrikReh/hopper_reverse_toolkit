@@ -1,6 +1,6 @@
 # hopper_export_metadata.py
 
-**Version**: 2.2.0
+**Version**: 2.3.0
 **Hopper menu** · **Scripts → Export Metadata**
 
 ## Purpose
