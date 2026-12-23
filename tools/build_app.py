@@ -48,6 +48,22 @@ def copyright_notice():
     raise ValueError("LICENSE has no copyright line")
 
 
+def source_info(root=ROOT):
+    """Identify the checkout. A source archive has no commit, even inside another repository."""
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", root, *args], text=True, stderr=subprocess.DEVNULL).strip()
+
+    try:
+        if Path(git("rev-parse", "--show-toplevel")).resolve() != Path(root).resolve():
+            return {}
+        commit, date = git("log", "-1", "--format=%H %cs").split()
+        return {"SourceCommit": commit, "SourceCommitDate": date,
+                "SourceModified": bool(git("status", "--porcelain"))}
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+
+
 def example(dest):
     binary = ROOT / "examples/StateUniversal"
     workspace = mcp.initialize(dest, [binary])
@@ -79,6 +95,7 @@ def build(stage):
         "CFBundleVersion": h.VERSION,
         "LSMinimumSystemVersion": "14.0",
         "NSHumanReadableCopyright": copyright_notice(),
+        **source_info(),
         "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",
         "CFBundleDocumentTypes": [

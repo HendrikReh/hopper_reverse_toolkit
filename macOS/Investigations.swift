@@ -5,6 +5,7 @@ import SwiftUI
 final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private let model = Model()
     private var window: NSWindow!
+    private var aboutWindow: NSWindow?
 
     static func main() {
         let delegate = Investigations()
@@ -57,9 +58,7 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         }
 
         let app = submenu("Hopper Investigations")
-        app.addItem(
-            withTitle: "About Hopper Investigations", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)),
-            keyEquivalent: "")
+        add("About Hopper Investigations", #selector(about), to: app)
         app.addItem(.separator())
         app.addItem(
             withTitle: "Hide Hopper Investigations", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
@@ -124,6 +123,7 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let report = model.report != nil
         switch item.action {
+        case #selector(about): return true
         case #selector(setTheme):
             item.state = item.representedObject as? String == model.theme.rawValue ? .on : .off
             return true
@@ -148,6 +148,13 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         }
     }
 
+    @objc func about() {
+        if aboutWindow == nil {
+            aboutWindow = About.makeWindow(python: model.engine.python)
+            aboutWindow?.center()
+        }
+        aboutWindow?.makeKeyAndOrderFront(nil)
+    }
     @objc func newCase() { model.create() }
     @objc func openCase() { model.chooseWorkspace() }
     @objc func example() { model.create(sample: true) }

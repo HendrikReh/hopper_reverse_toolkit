@@ -23,6 +23,8 @@ Click the **moon** to switch to dark mode or the **sun** to switch to light mode
 
 [![A call report in dark mode with possible results, inferred uses and unresolved registers](assets/investigations/dark.png)](assets/investigations/dark.png)
 
+Choose **Hopper Investigations → About Hopper Investigations** to see the version, the git commit the app was built from, and the macOS and Python versions in use. A build from a checkout with uncommitted changes says so. **Copy Details** copies them with the full commit ID for a bug report.
+
 ### Release packaging
 
 Run `python3 tools/build_app.py` without `--local` for the release ZIP in

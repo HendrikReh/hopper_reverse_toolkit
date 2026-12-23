@@ -217,6 +217,56 @@ struct Request: Encodable, Sendable {
     }
 }
 
+/// What this copy of the app is and which source it was built from.
+struct AppInfo: Sendable {
+    struct Row: Identifiable, Sendable {
+        let id, value: String
+        var short: String?
+        var note: String?
+        var code = false
+    }
+
+    let name, version, copyright, minimum, identifier: String
+    let commit, date: String?
+    let modified: Bool
+
+    init(_ info: [String: Any]) {
+        func text(_ key: String) -> String? { info[key] as? String }
+        name = text("CFBundleName") ?? "Hopper Investigations"
+        version = text("CFBundleShortVersionString") ?? "Unknown"
+        copyright = text("NSHumanReadableCopyright") ?? ""
+        minimum = text("LSMinimumSystemVersion") ?? "14.0"
+        identifier = text("CFBundleIdentifier") ?? "Unknown"
+        commit = text("SourceCommit")
+        date = text("SourceCommitDate")
+        modified = info["SourceModified"] as? Bool ?? false
+    }
+
+    func details(
+        python: String, path: String?, system: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> [Row] {
+        let patch = system.patchVersion == 0 ? "" : ".\(system.patchVersion)"
+        let note = [date, modified ? "with uncommitted changes" : nil].compactMap { $0 }.joined(separator: ", ")
+        return [
+            Row(
+                id: "Commit", value: commit ?? "Not recorded", short: commit.map { String($0.prefix(12)) },
+                note: note.isEmpty ? nil : note, code: commit != nil),
+            Row(
+                id: "macOS", value: "\(system.majorVersion).\(system.minorVersion)\(patch)",
+                note: "Requires \(minimum) or later"),
+            Row(id: "Architecture", value: "Apple Silicon (arm64)"),
+            Row(id: "Python", value: python, note: path),
+            Row(id: "Bundle ID", value: identifier, code: true),
+        ]
+    }
+
+    /// Plain text for a bug report, with the full commit ID.
+    func text(_ details: [Row]) -> String {
+        let rows = details.map { row in "\(row.id): \(row.value)" + (row.note.map { " (\($0))" } ?? "") }
+        return (["\(name) \(version)"] + rows + [copyright]).joined(separator: "\n")
+    }
+}
+
 struct EngineError: LocalizedError, Decodable {
     let error: String
     var errorDescription: String? { error }
@@ -272,6 +322,26 @@ actor Engine {
             throw EngineError(error: "The local helper failed. Check Python 3.10+ and the app installation.")
         }
         return try decoder.decode(T.self, from: data)
+    }
+
+    /// Ask outside the actor, so a long analysis does not hold up the answer.
+    nonisolated static func version(of python: String?) async -> String? {
+        guard let python else { return nil }
+        return await Task.detached {
+            let process = Process()
+            let stdout = Pipe()
+            process.executableURL = URL(fileURLWithPath: python)
+            process.arguments = ["-I", "-S", "--version"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = stdout
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return nil }
+            let data = (try? stdout.fileHandleForReading.readToEnd()) ?? nil
+            process.waitUntilExit()
+            guard process.terminationStatus == 0, let data else { return nil }
+            let words = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace)
+            return words.last.map(String.init)
+        }.value
     }
 
     nonisolated func setup(for folder: URL, claude: Bool) -> String {
