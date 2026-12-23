@@ -51,9 +51,32 @@ struct InvestigationChecks {
         precondition(model.draft.isEmpty)
     }
 
+    static func checkAbout(_ engine: Engine) async {
+        let commit = "0123456789abcdef0123456789abcdef01234567"
+        let info: [String: Any] = [
+            "CFBundleShortVersionString": "9.8.7", "NSHumanReadableCopyright": "Copyright © Example",
+            "SourceCommit": commit, "SourceCommitDate": "2026-01-02", "SourceModified": true,
+        ]
+        let system = OperatingSystemVersion(majorVersion: 14, minorVersion: 6, patchVersion: 1)
+        let app = AppInfo(info)
+        let rows = app.details(python: "3.12.1", path: "/python3", system: system)
+        precondition(rows[0].short == "0123456789ab" && rows[0].note == "2026-01-02, with uncommitted changes")
+        let text = app.text(rows)
+        for part in ["9.8.7", commit, "macOS: 14.6.1", "Python: 3.12.1 (/python3)", "Copyright © Example"] {
+            precondition(text.contains(part), part)
+        }
+        let archive = AppInfo([:]).details(python: "", path: nil, system: system)
+        precondition(archive[0].value == "Not recorded" && archive[0].note == nil)
+        let python = await Engine.version(of: engine.python)
+        precondition(python?.hasPrefix("3.") == true)
+        let missing = await Engine.version(of: nil)
+        precondition(missing == nil)
+    }
+
     @MainActor
     static func main() async throws {
         let engine = Engine(resources: URL(fileURLWithPath: CommandLine.arguments[1]))
+        await checkAbout(engine)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.copyItem(at: engine.sample, to: folder)
         defer { try? FileManager.default.removeItem(at: folder) }

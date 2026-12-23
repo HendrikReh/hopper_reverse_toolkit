@@ -6,7 +6,35 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import build_app
 import macos_release as mac
+
+
+class SourceInfoTests(unittest.TestCase):
+    def test_commit_and_local_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", root, "-c", "user.name=T", "-c", "user.email=t@example.com",
+                     "-c", "commit.gpgsign=false", *args], text=True).strip()
+
+            self.assertEqual(build_app.source_info(root), {})
+            git("init", "-q")
+            self.assertEqual(build_app.source_info(root), {})
+            (root / "a").write_text("1")
+            git("add", "a")
+            git("commit", "-q", "-m", "First")
+            info = build_app.source_info(root)
+            self.assertEqual(info["SourceCommit"], git("rev-parse", "HEAD"))
+            self.assertRegex(info["SourceCommitDate"], r"^\d{4}-\d\d-\d\d$")
+            self.assertIs(info["SourceModified"], False)
+            (root / "new.swift").write_text("2")
+            self.assertIs(build_app.source_info(root)["SourceModified"], True)
+            nested = root / "archive"
+            nested.mkdir()
+            self.assertEqual(build_app.source_info(nested), {})
 
 
 class MacReleaseTests(unittest.TestCase):
