@@ -2,6 +2,8 @@
 
 ## v2.4.0
 
+[Released 2026-12-23](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.4.0)
+
 - **About Hopper Investigations** shows the version, git commit, macOS and Python details and the copyright notice. **Copy Details** puts them on the clipboard for a bug report.
 
 ## v2.3.0
