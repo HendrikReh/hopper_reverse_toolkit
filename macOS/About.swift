@@ -4,6 +4,7 @@ import SwiftUI
 final class About: ObservableObject {
     let info: AppInfo
     private let path: String?
+    var close: () -> Void = {}
     @Published private var python = "Checking…"
     @Published private(set) var copied = false
     private var timer: Task<Void, Never>?
@@ -38,15 +39,22 @@ final class About: ObservableObject {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isExcludedFromWindowsMenu = true
+        about.close = { [weak panel] in panel?.performClose(nil) }
         return panel
     }
 }
 
 private final class AboutPanel: NSPanel {
-    /// Esc closes the window, like the standard About panel.
+    /// Esc closes the window, like the standard About panel. Return does what the Close button does.
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
     override func keyDown(with event: NSEvent) {
-        if event.charactersIgnoringModifiers == "\u{1b}" { cancelOperation(nil) } else { super.keyDown(with: event) }
+        // The button's own Return shortcut does not fire in this panel.
+        let keys = ["\u{1b}", "\r", "\u{3}"]  // Esc, Return and Enter
+        if keys.contains(event.charactersIgnoringModifiers ?? "") {
+            performClose(nil)
+        } else {
+            super.keyDown(with: event)
+        }
     }
 }
 
@@ -78,8 +86,11 @@ struct AboutView: View {
                 }
             }.font(.callout).frame(maxWidth: .infinity, alignment: .leading)
             Divider()
-            Button(about.copied ? "Copied" : "Copy Details", action: about.copy)
-                .help("Copy the version, full commit ID and system details")
+            HStack {
+                Button(about.copied ? "Copied" : "Copy Details", action: about.copy)
+                    .help("Copy the version, full commit ID and system details")
+                Button("Close", action: about.close).keyboardShortcut(.defaultAction)
+            }
             Text(about.info.copyright).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
         // The transparent title bar already adds space above.
