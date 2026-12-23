@@ -1,6 +1,6 @@
 # hopper_export_rust_analysis.py
 
-**Version**: 2.3.0
+**Version**: 2.4.0
 **Hopper menu** · **Scripts → Export Rust Analysis**
 
 ## Purpose
@@ -48,7 +48,7 @@ output_path = export_analysis(document)
 ```json
 {
   "tool": "hopper_export_rust_analysis.py",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "schema_version": 1,
   "analysis_state": "ready",
   "image": { ... },

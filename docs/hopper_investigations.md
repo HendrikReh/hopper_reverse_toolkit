@@ -27,6 +27,8 @@ Click the **moon** to switch to dark mode or the **sun** to switch to light mode
 
 [![A call report in dark mode with possible results, inferred uses and unresolved registers](assets/investigations/dark.png){: width="1220" height="828" loading="lazy" }](assets/investigations/dark.png)
 
+Choose **Hopper Investigations → About Hopper Investigations** to see the version, the git commit the app was built from, and the macOS and Python versions in use. A build from a checkout with uncommitted changes says so. **Copy Details** copies them with the full commit ID for a bug report.
+
 ## Start with the example
 
 1. Choose **Create StateUniversal Example…**. Enter a new folder name in a writable location. The app copies the reports into that folder. Each copy is independent.
