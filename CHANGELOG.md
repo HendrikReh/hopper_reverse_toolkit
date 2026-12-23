@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.4.0
 
 - **About Hopper Investigations** shows the version, git commit, macOS and Python details and the copyright notice. **Copy Details** puts them on the clipboard for a bug report.
 

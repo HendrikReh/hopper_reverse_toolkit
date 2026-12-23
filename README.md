@@ -8,7 +8,7 @@
 
 **Hopper Reverse Toolkit** helps you answer questions about Apple Silicon binaries. Select a call, branch or memory access in [Hopper](https://www.hopperapp.com/), then follow the instructions behind each possible result. The native **Hopper Investigations** app keeps those reports, evidence and notes together across sessions.
 
-[**Download v2.3.0**](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.3.0) · [**Quick start**](#quick-start) · [**Illustrated guides**](https://hendrikreh.github.io/hopper_reverse_toolkit/) · [**Ask About This with MCP**](docs/hopper_mcp.md)
+[**Download v2.4.0**](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.4.0) · [**Quick start**](#quick-start) · [**Illustrated guides**](https://hendrikreh.github.io/hopper_reverse_toolkit/) · [**Ask About This with MCP**](docs/hopper_mcp.md)
 
 <a href="docs/hopper_investigations.md">
   <picture>
@@ -23,12 +23,12 @@
 
 | Choose a download | What you get |
 |---|---|
-| [Mac app for Apple Silicon](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.3.0/Hopper-Investigations-2.3.0-arm64.zip) | Native workspace and six bundled StateUniversal reports. Requires macOS 14+ and Python 3.10+. |
-| [Full toolkit and examples](https://github.com/HendrikReh/hopper_reverse_toolkit/archive/refs/tags/v2.3.0.zip) | Installer with backups, command-line tools, sample binaries, Swift app source and optional MCP server. |
-| [Hopper 6 menu scripts](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.3.0/Hopper-Toolkit-2.3.0-Scripts.zip) | Ten standalone Python files named for their [Scripts menu commands](#install-the-hopper-scripts). |
-| [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.3.0/Relocation.o) | A small universal Mach-O object for comparing arm64 and arm64e relocations. |
+| [Mac app for Apple Silicon](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.4.0/Hopper-Investigations-2.4.0-arm64.zip) | Native workspace and six bundled StateUniversal reports. Requires macOS 14+ and Python 3.10+. |
+| [Full toolkit and examples](https://github.com/HendrikReh/hopper_reverse_toolkit/archive/refs/tags/v2.4.0.zip) | Installer with backups, command-line tools, sample binaries, Swift app source and optional MCP server. |
+| [Hopper 6 menu scripts](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.4.0/Hopper-Toolkit-2.4.0-Scripts.zip) | Ten standalone Python files named for their [Scripts menu commands](#install-the-hopper-scripts). |
+| [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.4.0/Relocation.o) | A small universal Mach-O object for comparing arm64 and arm64e relocations. |
 
-[SHA-256 checksums](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.3.0/SHA256SUMS.txt) cover the Mac app ZIP, menu scripts ZIP and object file.
+[SHA-256 checksums](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.4.0/SHA256SUMS.txt) cover the Mac app ZIP, menu scripts ZIP and object file.
 
 ### Review an investigation on macOS
 
@@ -60,7 +60,7 @@ To resume in a new conversation, [connect Codex or Claude Code](docs/hopper_mcp.
 
 ### Inspect a Mach-O object
 
-Choose **File → Import Object Files…** and open [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.3.0/Relocation.o). Search for `_add` under **Evidence**. The `BRANCH26` relocation names an undefined symbol whose final address depends on linking. Citations use offsets within the selected slice. [Inspect the symbol table and relocations](docs/hopper_investigations.md#import-object-files) or [read the C source](examples/Relocation.c).
+Choose **File → Import Object Files…** and open [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.4.0/Relocation.o). Search for `_add` under **Evidence**. The `BRANCH26` relocation names an undefined symbol whose final address depends on linking. Citations use offsets within the selected slice. [Inspect the symbol table and relocations](docs/hopper_investigations.md#import-object-files) or [read the C source](examples/Relocation.c).
 
 ## Table of contents
 
@@ -212,28 +212,28 @@ The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments
 
 | File | Version | Purpose |
 |---|---:|---|
-| `macOS/` and `tools/build_app.py` | 2.3.0 | Build the native Hopper Investigations app and run its Swift checks |
-| `investigations.py` | 2.3.0 | Connect the app to the local workspace and review tools |
-| `hopper_object.py` | 2.3.0 | Read sections, symbols and relocations in Apple Silicon object slices |
-| `hopper_toolkit.py` | 2.3.0 | Choose an explainer for the selected instruction |
-| `hopper_explain_memory.py` | 2.3.0 | Inspect integer loads, stores and candidate field layouts |
-| `hopper_mcp.py` | 2.3.0 | Manage local workspaces and serve twelve read-only MCP tools |
-| `hopper_review.py` | 2.3.0 | Review saved evidence offline |
-| `hopper_explain_function.py` | 2.3.0 | Explain a function, its calls and possible return values |
-| `hopper_explain_branch.py` | 2.3.0 | Explain a branch or conditional selection |
-| `hopper_explain_value.py` | 2.3.0 | Trace a register before or after an instruction and recover possible text |
-| `hopper_explain_call.py` | 2.3.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
-| `hopper_export_metadata.py` | 2.3.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
-| `hopper_export_callgraph.py` | 2.3.0 | Export a procedure call graph with call-site and call-type metadata |
-| `hopper_export_rust_analysis.py` | 2.3.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
-| `hopper_apply_annotations.py` | 2.3.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
-| `enrich_hopper_exports.py` | 2.3.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
+| `macOS/` and `tools/build_app.py` | 2.4.0 | Build the native Hopper Investigations app and run its Swift checks |
+| `investigations.py` | 2.4.0 | Connect the app to the local workspace and review tools |
+| `hopper_object.py` | 2.4.0 | Read sections, symbols and relocations in Apple Silicon object slices |
+| `hopper_toolkit.py` | 2.4.0 | Choose an explainer for the selected instruction |
+| `hopper_explain_memory.py` | 2.4.0 | Inspect integer loads, stores and candidate field layouts |
+| `hopper_mcp.py` | 2.4.0 | Manage local workspaces and serve twelve read-only MCP tools |
+| `hopper_review.py` | 2.4.0 | Review saved evidence offline |
+| `hopper_explain_function.py` | 2.4.0 | Explain a function, its calls and possible return values |
+| `hopper_explain_branch.py` | 2.4.0 | Explain a branch or conditional selection |
+| `hopper_explain_value.py` | 2.4.0 | Trace a register before or after an instruction and recover possible text |
+| `hopper_explain_call.py` | 2.4.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_export_metadata.py` | 2.4.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
+| `hopper_export_callgraph.py` | 2.4.0 | Export a procedure call graph with call-site and call-type metadata |
+| `hopper_export_rust_analysis.py` | 2.4.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
+| `hopper_apply_annotations.py` | 2.4.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
+| `enrich_hopper_exports.py` | 2.4.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
 | `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
-| `export_graphml.py` | 2.3.0 | Convert `*.callgraph.json` into GraphML |
-| `generate_mermaid.py` | 2.3.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
-| `json_to_mermaid_architecture.py` | 2.3.0 | Synthesize a higher-level Mermaid architecture diagram |
-| `generate_c4_architecture.py` | 2.3.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
-| `prompt_pack/` | 2.3.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
+| `export_graphml.py` | 2.4.0 | Convert `*.callgraph.json` into GraphML |
+| `generate_mermaid.py` | 2.4.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
+| `json_to_mermaid_architecture.py` | 2.4.0 | Synthesize a higher-level Mermaid architecture diagram |
+| `generate_c4_architecture.py` | 2.4.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
+| `prompt_pack/` | 2.4.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
 | `CHANGELOG.md` | n/a | Bundle history |
 | `README.md` | n/a | This document |
 

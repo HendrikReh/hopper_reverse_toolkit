@@ -2,13 +2,13 @@
 
 Can `x0 = 2` and `x1 = 9` occur together? In `StateUniversal`, the same comparison controls two conditional selects. The two candidate return pairs are **(2, 3)** and **(7, 9)**. Reading each register independently would suggest two extra combinations.
 
-Use this walkthrough to reproduce the result with Hopper Toolkit 2.3 and inspect the evidence from Codex or Claude Code. The [Model Context Protocol](https://modelcontextprotocol.io/specification/latest/basic/transports) companion runs as a local stdio subprocess. Hopper’s native MCP server can remain configured separately. All twelve companion tools start with `hrt_`.
+Use this walkthrough to reproduce the result with Hopper Toolkit 2.4 and inspect the evidence from Codex or Claude Code. The [Model Context Protocol](https://modelcontextprotocol.io/specification/latest/basic/transports) companion runs as a local stdio subprocess. Hopper’s native MCP server can remain configured separately. All twelve companion tools start with `hrt_`.
 
 The optional [Hopper Investigations app](hopper_investigations.md) opens these workspaces, prepares saved-only client commands and can share a different saved selection. You can continue using an existing v2.1 workspace.
 
 ## 1. Set up a workspace
 
-Use macOS, Hopper 6, Apple Command Line Tools and Python 3.10 or later. Run the commands in the same Terminal session from the v2.3 checkout. Keep the checkout and Python environment where the client can reach them.
+Use macOS, Hopper 6, Apple Command Line Tools and Python 3.10 or later. Run the commands in the same Terminal session from the v2.4 checkout. Keep the checkout and Python environment where the client can reach them.
 
 ```sh
 ROOT="$PWD"
