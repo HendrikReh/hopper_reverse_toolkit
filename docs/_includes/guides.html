@@ -5,26 +5,22 @@
       {% assign filename = guide[0] | append: ".md" %}
       {% assign url = guide[0] | append: ".html" %}
       <a href="{{ url | relative_url }}"{% if page.name == filename %} aria-current="page"{% endif %}>
-        <span>{{ guide[1] }}
-          {% unless group[0] == "Developer guides" or include.compact %}
-            {% if guide[0] == "hopper_toolkit" %}
-              <small>8 Hopper screenshots · {{ site.release }}</small>
-            {% elsif guide[0] == "hopper_investigations" %}
-              <small>Mac app · .o files · {{ site.release }}</small>
-            {% elsif guide[0] == "hopper_mcp" %}
-              <small>Codex and Claude Code · {{ site.release }}</small>
-            {% elsif guide[0] == "preview-universal" %}
-              <small>48 Hopper screenshots · {{ site.release }}</small>
-            {% elsif guide[0] == "dispatch-universal" %}
-              <small>16 Hopper screenshots · {{ site.release }}</small>
-            {% elsif guide[0] == "state-universal" %}
-              <small>13 Hopper screenshots · {{ site.release }}</small>
-            {% else %}
-              <code>{{ guide[0] }}.py</code>
-            {% endif %}
-          {% endunless %}
-        </span>
-        {% unless include.compact %}<svg aria-hidden="true"><use href="#arrow"/></svg>{% endunless %}
+        {{ guide[1] }}
+        {% unless group[0] == "Developer guides" or include.compact %}
+          {% if guide[0] == "hopper_investigations" %}
+            <small>Mac app and .o files</small>
+          {% elsif guide[0] == "hopper_mcp" %}
+            <small>Codex and Claude Code</small>
+          {% elsif guide[0] == "preview-universal" %}
+            <small>48 Hopper screenshots</small>
+          {% elsif guide[0] == "dispatch-universal" %}
+            <small>16 Hopper screenshots</small>
+          {% elsif guide[0] == "state-universal" %}
+            <small>13 Hopper screenshots</small>
+          {% else %}
+            <code>{{ guide[0] }}.py</code>
+          {% endif %}
+        {% endunless %}
       </a>
     {% endfor %}
   </section>

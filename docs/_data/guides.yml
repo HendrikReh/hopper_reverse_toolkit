@@ -1,21 +1,24 @@
-Inside Hopper:
-  hopper_toolkit: Hopper Toolkit
+Walkthroughs:
   preview-universal: PreviewUniversal walkthrough
   dispatch-universal: DispatchUniversal walkthrough
   state-universal: StateUniversal walkthrough
+Explain in Hopper:
+  hopper_toolkit: Hopper Toolkit
   hopper_explain_function: Explain This Function
   hopper_explain_branch: Explain This Branch
   hopper_explain_call: Explain This Call
   hopper_explain_value: Explain This Value
   hopper_explain_memory: Explain This Memory
+Export and annotate:
   hopper_export_metadata: Export metadata
   hopper_export_callgraph: Export the call graph
   hopper_export_rust_analysis: Analyze Rust symbols
   hopper_apply_annotations: Apply annotations
-Review and automate:
+Review and share:
   hopper_investigations: Hopper Investigations for macOS
   hopper_mcp: Ask About This with MCP
   hopper_review: Review saved investigations
+Graphs and diagrams:
   enrich_hopper_exports: Enrich exports
   generate_mermaid: Generate Mermaid diagrams
   json_to_mermaid_architecture: Map the architecture

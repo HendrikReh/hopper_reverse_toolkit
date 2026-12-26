@@ -1,0 +1,36 @@
+- id: findings
+  tab: Findings
+  image: light.png
+  alt: Two possible return pairs, one row per path, with the condition and evidence steps.
+  text: Every possible result gets one row with its condition, values and evidence.
+  guide: hopper_investigations.html
+- id: evidence
+  tab: Evidence
+  image: evidence.png
+  alt: The Evidence tab lists the 33 instructions behind a decision.
+  text: Step through the instructions behind a finding and copy a citation with its address and original bytes.
+  guide: hopper_investigations.html
+- id: compare
+  tab: Compare
+  image: compare.png
+  alt: The Compare tab reports no differences between the arm64e and arm64 decision.
+  text: Put the arm64 and arm64e reports side by side. Here both slices give the same pairs at different addresses.
+  guide: hopper_investigations.html
+- id: ask
+  tab: Ask About This
+  image: ask.png
+  alt: A dialog offers a prompt to paste into a connected assistant.
+  text: Hand the shared selection to Codex or Claude Code through a local, read-only MCP server. Your notes stay separate.
+  guide: hopper_mcp.html
+- id: object
+  tab: Object files
+  image: object.png
+  alt: The app lists sections, symbols and relocations of an object file.
+  text: Open a Mach-O object before linking and search its sections, symbols and relocations.
+  guide: hopper_investigations.html#import-object-files
+- id: dark
+  tab: Dark mode
+  image: dark.png
+  alt: Hopper Investigations in its dark appearance, showing a call report.
+  text: Switch between light and dark with one toolbar button.
+  guide: hopper_investigations.html

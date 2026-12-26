@@ -1,15 +1,34 @@
 ---
 layout: default
 ---
+{% assign previous = nil %}{% assign next = nil %}{% assign found = false %}{% assign section = nil %}
+{% for group in site.data.guides %}{% for guide in group[1] %}
+  {% assign filename = guide[0] | append: ".md" %}
+  {% if page.name == filename %}
+    {% assign found = true %}{% assign section = group[0] %}
+  {% elsif found == false %}
+    {% assign previous = guide %}
+  {% elsif next == nil %}
+    {% assign next = guide %}
+  {% endif %}
+{% endfor %}{% endfor %}
 <div class="wrap reference">
-  <nav aria-label="Reference guides">
-    <h2><a href="{{ '/' | relative_url }}#documentation">Documentation</a></h2>
-    {% include guides.html compact=true %}
-  </nav>
+  <details class="guides" open>
+    <summary>All guides</summary>
+    <nav aria-label="Reference guides">{% include guides.html compact=true %}</nav>
+  </details>
+  <script>if (matchMedia("(max-width: 900px)").matches) document.querySelector(".guides").open = false;</script>
   <article>
-    <a class="back" href="{{ '/' | relative_url }}#documentation"><svg aria-hidden="true"><use href="#arrow"/></svg> All guides</a>
+    <p class="section"><a href="{{ '/' | relative_url }}#documentation">Documentation</a>{% if section %} / {{ section }}{% endif %}</p>
     <h1>{{ page.title | escape | replace: "_", "_<wbr>" }}</h1>
     {{ content }}
+    {% if found %}
+    <nav class="pager" aria-label="More guides">
+      {% if previous %}{% assign url = previous[0] | append: ".html" %}<a href="{{ url | relative_url }}"><small>Previous</small>{{ previous[1] }}</a>{% endif %}
+      {% if next %}{% assign url = next[0] | append: ".html" %}<a class="next" href="{{ url | relative_url }}"><small>Next</small>{{ next[1] }}</a>{% endif %}
+    </nav>
+    {% endif %}
     <a class="source" href="https://github.com/{{ site.repository }}/blob/{{ site.release }}/docs/{{ page.name }}">View Markdown on GitHub <svg class="small" aria-hidden="true"><use href="#external"/></svg></a>
   </article>
+  <nav class="toc" aria-label="On this page" hidden></nav>
 </div>

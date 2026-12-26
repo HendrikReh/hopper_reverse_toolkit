@@ -1,134 +1,207 @@
 ---
 layout: default
 ---
-<div class="front">
-  <section class="frame intro-grid" aria-labelledby="headline">
+{% assign repo = "https://github.com/" | append: site.repository %}
+{% assign files = repo | append: "/releases/download/" | append: site.release %}
+{% assign version = site.release | remove_first: "v" %}
+<section class="hero" aria-labelledby="headline">
+  {% include ground.html %}
+  <div class="wrap">
     <div class="pitch">
-      <a class="tag" href="https://github.com/{{ site.repository }}/releases/tag/{{ site.release }}">{{ site.release }}<span>Hopper scripts + Mac app</span></a>
-      <h1 id="headline">See how your<br> <span>code connects<svg viewBox="0 0 310 20" preserveAspectRatio="none" aria-hidden="true">
-        <path fill="currentColor" d="M1 14Q122-5 271 4q26 2 38 7l-6 2 4 3C212 4 81 10 8 19l-7-2 5-2Z"/>
-        <path fill="none" stroke="currentColor" stroke-width="2" d="M25 19Q147 2 277 11"/>
-      </svg></span>.</h1>
+      <h1 id="headline">See how your code connects</h1>
       <p>Trace a call in Hopper. Open the evidence in Hopper Investigations for macOS, compare Apple Silicon slices and pick up where you left off.</p>
       <div class="buttons">
-        <a class="cta main-action" href="#quick-start">Get started <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
-        <a class="cta" href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> Toolkit ZIP</a>
+        <a class="cta main-action" href="#quick-start">Get started <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="cta" href="{{ files }}/Hopper-Investigations-{{ version }}-arm64.zip"><svg aria-hidden="true"><use href="#download"/></svg> Mac app</a>
       </div>
-      <div class="hint"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM1 20h22M8 17l-1 3m9-3 1 3"/></svg> Hopper 6 · Python 3.10+ · macOS</div>
-      <a class="walkthrough-link" href="#investigations">Hopper Investigations for macOS <svg aria-hidden="true"><use href="#arrow"/></svg></a>
-      <a class="walkthrough-link" href="{{ '/preview-universal.html' | relative_url }}">
-        PreviewUniversal walkthrough <svg aria-hidden="true"><use href="#arrow"/></svg>
-      </a>
-      <a class="walkthrough-link" href="{{ '/hopper_mcp.html' | relative_url }}">Ask About This with MCP <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <p class="needs"><a href="{{ repo }}/releases/tag/{{ site.release }}">{{ site.release }}</a> for Hopper 6, Python 3.10+ and macOS</p>
     </div>
-    <div class="art"><img src="assets/cover/hopper-origami-transparent-for-light.svg" width="1024" height="704" fetchpriority="high" alt=""></div>
-  </section>
-  <section class="walk" id="how-it-works" aria-labelledby="walk-title">
-    <div class="frame">
-      <h2 id="walk-title">How it works</h2>
-      <ol>
-        <li>
-          <img src="assets/cover/file.svg" width="100" height="84" alt="">
-          <h3>Inspect in Hopper</h3>
-          <p>Choose Scripts → Hopper Toolkit to explain the instruction under the cursor. Save a JSON report.</p>
-        </li>
-        <li>
-          <img src="assets/cover/graph.svg" width="100" height="84" alt="">
-          <h3>Check the evidence</h3>
-          <p>Compare results across builds, check the original bytes and export an evidence graph for review.</p>
-        </li>
-        <li>
-          <img src="assets/cover/comment.svg" width="100" height="84" alt="">
-          <h3>Bring notes back</h3>
-          <p>Check each suggested name and comment before applying annotations to your Hopper document.</p>
-        </li>
-      </ol>
+    <div class="art">
+      <svg class="hop" viewBox="0 0 1024 900" aria-hidden="true">
+        <path pathLength="100" d="M36 842C250 60 760 10 984 800"/>
+        <circle cx="36" cy="842" r="7"/><circle cx="984" cy="800" r="7"/>
+      </svg>
+      <img src="assets/cover/hopper-origami-transparent-for-light.svg" width="1024" height="704" fetchpriority="high" alt="A grasshopper folded from green paper, in mid-leap">
+      <span class="from" aria-hidden="true">0x1000014c0 bl</span>
+      <span class="to" aria-hidden="true">0x100001478</span>
     </div>
-  </section>
-  <section class="frame investigations" id="investigations" aria-labelledby="app-heading">
-    <div>
-      <h2 id="app-heading">Hopper Investigations</h2>
-      <p>Can a function return 2 and 9 together? Open the six StateUniversal reports in the Mac app. Follow the flags that select both values, check the bytes and keep your notes separate.</p>
-      <p>Share a report with <a href="hopper_mcp.html">Ask About This</a> or <a href="hopper_investigations.html#import-object-files">inspect a Mach-O object file</a> before linking.</p>
-      <div class="buttons">
-        <a class="cta main-action" href="hopper_investigations.html">App walkthrough <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a>
-        <a class="cta" href="https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/Hopper-Investigations-{{ site.release | remove_first: 'v' }}-arm64.zip">Mac app ZIP</a>
+  </div>
+</section>
+
+<section class="wrap decision" id="decision" aria-labelledby="decision-title">
+  <div class="intro">
+    <h2 id="decision-title">Can this function return 2 and 9 together?</h2>
+    <p>Look at each register alone and four pairs seem possible. But one comparison sets the flags for both selections, so only two pairs have a path. The toolkit shows you which, and cites the instructions behind each one.</p>
+  </div>
+  <div class="figure">
+    <div class="listing">
+      <div class="switch" role="group" aria-label="Value of x0 at the comparison" hidden>
+        <button type="button" data-path="low" aria-pressed="false">x0 is 31 or less</button>
+        <button type="button" data-path="high" aria-pressed="true">x0 is above 31</button>
       </div>
-      <p class="requirements">Apple Silicon · macOS 14+ · Python 3.10+<br>Signed with Developer ID and notarized by Apple. <a href="https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/SHA256SUMS.txt">Checksums</a></p>
+      <div class="code">
+        <svg viewBox="0 0 40 280" width="40" height="280" aria-hidden="true">
+          <path d="M40 100H22Q14 100 14 108V132Q14 140 22 140H34"/><path d="M40 100H14Q6 100 6 108V252Q6 260 14 260H34"/>
+          <path class="tip" d="M32 135l8 5-8 5zM32 255l8 5-8 5z"/>
+        </svg>
+        <table>
+          <caption>StateUniversal, arm64e</caption>
+          <tbody>
+            <tr data-on="low"><td>0x1000014c4</td><td class="bytes">48008052</td><td>mov</td><td>w8, #2</td></tr>
+            <tr data-on="high"><td>0x1000014c8</td><td class="bytes">e9008052</td><td>mov</td><td>w9, #7</td></tr>
+            <tr data-on="low high"><td>0x1000014cc</td><td class="bytes">1f7c00f1</td><td>cmp</td><td>x0, #31</td></tr>
+            <tr data-on="low high"><td>0x1000014d0</td><td class="bytes">20c1889a</td><td>csel</td><td>x0, x9, x8, gt</td></tr>
+            <tr data-on="low"><td>0x1000014d4</td><td class="bytes">68008052</td><td>mov</td><td>w8, #3</td></tr>
+            <tr data-on="high"><td>0x1000014d8</td><td class="bytes">29018052</td><td>mov</td><td>w9, #9</td></tr>
+            <tr data-on="low high"><td>0x1000014dc</td><td class="bytes">21c1889a</td><td>csel</td><td>x1, x9, x8, gt</td></tr>
+          </tbody>
+        </table>
+      </div>
     </div>
-    <a class="workspace-preview" href="hopper_investigations.html">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="assets/investigations/dark.png">
-        <img src="assets/investigations/light.png" alt="Open the StateUniversal walkthrough in Hopper Investigations" width="1220" height="828" loading="lazy">
-      </picture>
-    </a>
-  </section>
-</div>
-<section class="wrap start" id="quick-start">
-  <div>
-    <h2>Quick start</h2>
+    <div class="pairs">
+      <table>
+        <caption>Return values in x0 and x1</caption>
+        <thead><tr><td></td><th scope="col">x1 = 3</th><th scope="col">x1 = 9</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">x0 = 2</th><td data-pair="low"><b>2, 3</b><span>31 or less</span></td><td class="never"><b>2, 9</b><span>No path</span></td></tr>
+          <tr><th scope="row">x0 = 7</th><td class="never"><b>7, 3</b><span>No path</span></td><td data-pair="high"><b>7, 9</b><span>Above 31</span></td></tr>
+        </tbody>
+      </table>
+      <p>Static evidence, not observed at runtime. <a href="state-universal.html#compare-decisions">Reproduce it in Hopper</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="walk" id="how-it-works" aria-labelledby="walk-title">
+  <div class="wrap">
+    <h2 id="walk-title">From one instruction to a reviewed note</h2>
     <ol>
-      <li><h3>Install the ten scripts</h3>
-        <p><a href="https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip">Toolkit, examples and source</a> · <a href="https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/Hopper-Toolkit-{{ site.release | remove_first: 'v' }}-Scripts.zip">Menu scripts only</a></p>
-        <p>For the installer, unzip the full toolkit and run <code>python3 tools/install_hopper.py</code> from its folder in Terminal. For an existing installation, <a href="preview-universal.html#install-the-scripts-menu">check and back up your scripts</a>. In Hopper, choose <strong>Scripts → Reload Script Folder Content</strong>.</p>
+      <li>
+        <div><h3>Inspect in Hopper</h3>
+        <p>Choose <strong>Scripts → Hopper Toolkit</strong> to explain the instruction under the cursor. Save a JSON report.</p></div>
+        <img src="assets/state-universal/toolkit-entry.png" width="860" height="176" loading="lazy" alt="Hopper Toolkit explains the decision at 0x1000014cc and lists both candidate results.">
       </li>
-      <li><h3>Start with a decision</h3>
-        <a href="hopper_toolkit.html">Hopper Toolkit {{ site.release }} guide <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a>
-        <p>Open <code>examples/StateUniversal</code> as AArch64e. When analysis finishes, select <code>0x1000014cc</code> and choose <a href="hopper_toolkit.html">Scripts → Hopper Toolkit</a>. See how one comparison selects both return registers. At <code>0x100001314</code>, <a href="hopper_explain_memory.html">inspect the two fields</a> loaded together.</p>
+      <li>
+        <div><h3>Check the evidence</h3>
+        <p>Compare results across builds, check the original bytes and export an evidence graph for review.</p></div>
+        <img class="crop" src="assets/investigations/evidence.png" width="1220" height="828" loading="lazy" alt="Hopper Investigations lists the evidence steps with addresses and bytes.">
       </li>
-      <li><h3>Follow a call in Hopper</h3>
-        <p>Open <code>examples/PreviewUniversal</code> as AArch64e. After analysis finishes, select the <code>bl</code> at <code>0x100001090</code> and choose <a href="hopper_explain_call.html#follow-a-dispatch">Scripts → Explain This Call</a>. Choose <strong>Follow Dispatch…</strong>, select a renderer and choose <strong>Explain Destination…</strong>. Use <strong>Return to origin</strong> to get back to the call.</p>
-      </li>
-      <li><h3>Trace the page number</h3>
-        <p>At the same call, choose <a href="hopper_explain_value.html">Scripts → Explain This Value</a> and enter <code>x2</code>. Follow the value <code>3</code> back to the caller. At <code>0x100000eb8</code> use <a href="hopper_explain_branch.html">Explain This Branch</a> to follow the renderer decision. Use <a href="hopper_explain_function.html">Explain This Function</a> at the call to compare the possible returns of 193 and 1537.</p>
-      </li>
-      <li><h3>Inspect a Swift protocol</h3>
-        <p>Open <a href="dispatch-universal.html#inspect-native-swift-dispatch">DispatchUniversal</a> as AArch64e. At <code>0x100001504</code>, follow the two implementations of <code>Rendering</code> and check their witness table slots.</p>
-      </li>
-      <li><h3>Compare possible results</h3>
-        <p>Open <a href="state-universal.html">StateUniversal</a> as AArch64e. At <code>0x1000011f8</code> choose <a href="hopper_explain_call.html#explain-a-result">Explain This Call → Explain Result…</a>. See how the price becomes 15 or 57, then choose <strong>Compare Paths…</strong> to check which other results go with each price.</p>
-      </li>
-      <li><h3>Generate a diagram</h3>
-        <p>Run <a href="hopper_export_metadata.html">Export Metadata</a> and <a href="hopper_export_callgraph.html">Export Call Graph</a> from the Scripts menu. In Terminal, open the toolkit folder and run the commands for your format, replacing <code>/path/to/App</code> with your binary’s path.</p>
-      </li>
-      <li><h3>Review the results</h3>
-        <p>Use <a href="hopper_review.html">the review tool</a> to search saved reports, compare two slices or build a verified offline collection. You can also <a href="hopper_apply_annotations.html">apply reviewed proposals</a> to the original Hopper document.</p>
+      <li>
+        <div><h3>Bring notes back</h3>
+        <p>Check each suggested name and comment before applying annotations to your Hopper document.</p></div>
+        <img src="assets/preview-universal/inline-comment.png" width="966" height="235" loading="lazy" alt="The reviewed comment “Sends renderPage:” appears beside the call in Hopper.">
       </li>
     </ol>
   </div>
-  <div class="examples">
-    <div class="terminal">
-      <div class="terminal-bar">
-        <svg aria-hidden="true"><use href="#terminal"/></svg> Terminal
-        <button class="copy" type="button" hidden><svg aria-hidden="true"><use href="#copy"/></svg><span aria-live="polite">Copy</span></button>
+</section>
+
+<section class="investigations" id="investigations" aria-labelledby="app-heading">
+  <div class="wrap">
+    <div class="intro">
+      <h2 id="app-heading">Hopper Investigations for macOS</h2>
+      <p>A native app that keeps reports, evidence and notes together across sessions. Start with the six bundled StateUniversal reports. They work without Hopper.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="App views" hidden>
+      {% for view in site.data.app %}
+      <button type="button" role="tab" id="tab-{{ view.id }}" aria-controls="view-{{ view.id }}">{{ view.tab }}</button>
+      {% endfor %}
+    </div>
+    {% for view in site.data.app %}
+    <figure id="view-{{ view.id }}">
+      <img src="assets/investigations/{{ view.image }}" alt="{{ view.alt }}" width="1220" height="828" loading="lazy">
+      <figcaption>{{ view.text }} <a href="{{ view.guide }}">Read the guide</a></figcaption>
+    </figure>
+    {% endfor %}
+    <div class="get">
+      <a class="cta main-action" href="{{ files }}/Hopper-Investigations-{{ version }}-arm64.zip"><svg aria-hidden="true"><use href="#download"/></svg> Mac app ZIP</a>
+      <a class="cta" href="hopper_investigations.html">App walkthrough <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <p>Apple Silicon, macOS 14+ and Python 3.10+. Signed with Developer ID and notarized by Apple. <a href="{{ files }}/SHA256SUMS.txt">Checksums</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap start" id="quick-start" aria-labelledby="start-title">
+  <h2 id="start-title">Quick start</h2>
+  <div class="downloads">
+    <a class="lead" href="{{ repo }}/archive/refs/tags/{{ site.release }}.zip"><svg aria-hidden="true"><use href="#download"/></svg><b>Full toolkit</b><span>Installer with backups, command-line tools, sample binaries, app source and the optional MCP server.</span></a>
+    <a href="{{ files }}/Hopper-Investigations-{{ version }}-arm64.zip"><svg aria-hidden="true"><use href="#download"/></svg><b>Mac app</b><span>Hopper Investigations with six example reports.</span></a>
+    <a href="{{ files }}/Hopper-Toolkit-{{ version }}-Scripts.zip"><svg aria-hidden="true"><use href="#download"/></svg><b>Menu scripts</b><span>Ten standalone Python files for the Hopper 6 Scripts menu.</span></a>
+    <a href="{{ files }}/Relocation.o"><svg aria-hidden="true"><use href="#download"/></svg><b>Relocation.o</b><span>A small object file for comparing arm64 and arm64e relocations.</span></a>
+  </div>
+  <div class="install">
+    <div>
+      <h3>Install the ten scripts</h3>
+      <p>Unzip the full toolkit and run the installer from its folder in Terminal. It backs up any script it replaces. <a href="preview-universal.html#install-the-scripts-menu">Read the install guide</a> to copy the files yourself or check an existing installation.</p>
+      <p>Then choose <strong>Scripts → Reload Script Folder Content</strong> in Hopper.</p>
+    </div>
+    <pre data-copy><code><span>python3</span> tools/install_hopper.py --upgrade
+<span>python3</span> tools/install_hopper.py --check</code></pre>
+  </div>
+</section>
+
+<section class="samples" id="samples" aria-labelledby="samples-title">
+  <div class="wrap">
+    <div class="intro">
+      <h2 id="samples-title">Three sample binaries to explore</h2>
+      <p>The toolkit includes each sample with its source. Open it in Hopper as <strong>AArch64e</strong>, wait for background analysis to finish, go to an address and run the command from the <strong>Scripts</strong> menu.</p>
+    </div>
+    {% for sample in site.data.samples %}
+    <article class="sample">
+      <header>
+        <h3>{{ sample.name }}</h3>
+        <p>{{ sample.question }}</p>
+        <a class="more" href="{{ sample.guide }}.html">Walkthrough with {{ sample.shots }} screenshots <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a>
+      </header>
+      <div>
+        <img src="{{ sample.image }}" width="{{ sample.width }}" height="{{ sample.height }}" loading="lazy" alt="{{ sample.alt }}">
+        <dl>
+          {% for stop in sample.stops %}
+          <div><dt><code data-address>{{ stop.address }}</code></dt><dd><a href="{{ stop.guide }}">{{ stop.command }}</a><p>{{ stop.check }}</p></dd></div>
+          {% endfor %}
+        </dl>
       </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="wrap diagrams" id="diagrams" aria-labelledby="diagrams-title">
+  <div>
+    <h2 id="diagrams-title">Map a whole binary</h2>
+    <p>Run <a href="hopper_export_metadata.html">Export Metadata</a> and <a href="hopper_export_callgraph.html">Export Call Graph</a> from the Scripts menu. In Terminal, open the toolkit folder and run the commands for your format, replacing <code>/path/to/App</code> with your binary’s path.</p>
+    <p>Use <a href="hopper_review.html">the review tool</a> to search saved reports, compare two slices or build a verified offline collection. You can also <a href="hopper_apply_annotations.html">apply reviewed proposals</a> to the original Hopper document.</p>
+    <p>The <a href="{{ repo }}/tree/{{ site.release }}/prompt_pack">prompt pack</a> has six templates for analyzing the exports with a language model.</p>
+  </div>
+  <div class="terminal">
+    <div class="terminal-bar">
       <div class="formats" role="group" aria-label="Output format" hidden>
         <button type="button" aria-pressed="true" aria-controls="mermaid">Mermaid</button>
         <button type="button" aria-pressed="false" aria-controls="c4">C4</button>
         <button type="button" aria-pressed="false" aria-controls="graphml">GraphML</button>
       </div>
-      {% for format in site.data.examples %}
-      <div class="example" id="{{ format[0] }}">
-        <pre><code><span>binary=</span><em>"/path/to/App"</em>
+    </div>
+    {% for format in site.data.examples %}
+    <div class="example" id="{{ format[0] }}">
+      <pre data-copy><code><span>binary=</span><em>"/path/to/App"</em>
 
 {% unless format[0] == "graphml" %}<span>python3</span> enrich_hopper_exports.py \
   <em>"$binary.hopper_export.json"</em> \
   <em>"$binary.callgraph.json"</em>
 
 {% endunless %}<span>python3</span> {{ format[1].command }}</code></pre>
-        <p>{{ format[1].output }} <a href="{{ format[1].guide }}.html">Script reference <svg class="small" aria-hidden="true"><use href="#arrow"/></svg></a></p>
-      </div>
-      {% endfor %}
+      <p>{{ format[1].output }} <a href="{{ format[1].guide }}.html">Script reference</a></p>
     </div>
+    {% endfor %}
   </div>
 </section>
-<section class="docs" id="documentation">
+
+<section class="docs" id="documentation" aria-labelledby="docs-title">
   <div class="wrap">
     <div class="docs-bar">
-      <h2>Documentation</h2>
+      <h2 id="docs-title">Documentation</h2>
       <label class="filter" hidden>
         <svg aria-hidden="true"><use href="#search"/></svg>
-        <input type="search" autocomplete="off" placeholder="Find a script or guide" aria-label="Find a script or guide">
+        <input id="guide-search" type="search" autocomplete="off" placeholder="Find a script or guide" aria-label="Find a script or guide">
       </label>
     </div>
     <div class="catalog">
