@@ -1,0 +1,59 @@
+- name: PreviewUniversal
+  question: How can the same call site reach two different page renderers?
+  guide: preview-universal
+  shots: 48
+  image: assets/preview-universal/function-arm64e.png
+  width: 678
+  height: 176
+  alt: Explain This Function lists two candidate renderers with the results 193 and 1537.
+  stops:
+    - address: "0x100001090"
+      command: Explain This Call
+      guide: hopper_explain_call.html#follow-a-dispatch
+      check: Choose <strong>Follow Dispatch…</strong>, select a renderer and choose <strong>Explain Destination…</strong>. <strong>Return to origin</strong> takes you back to the call.
+    - address: "0x100001090"
+      command: Explain This Value
+      guide: hopper_explain_value.html
+      check: Enter <code>x2</code> and follow the page number <code>3</code> back to the caller.
+    - address: "0x100001090"
+      command: Explain This Function
+      guide: hopper_explain_function.html
+      check: Compare the possible returns of 193 and 1537.
+    - address: "0x100000eb8"
+      command: Explain This Branch
+      guide: hopper_explain_branch.html
+      check: Follow the decision that picks the renderer.
+- name: DispatchUniversal
+  question: Why does a function with one direct call produce two different results?
+  guide: dispatch-universal
+  shots: 16
+  image: assets/dispatch-universal/protocol-detail.png
+  width: 956
+  height: 192
+  alt: The toolkit shows the witness table slot that points to the Thumbnail implementation.
+  stops:
+    - address: "0x100001504"
+      command: Explain This Call
+      guide: dispatch-universal.html#inspect-native-swift-dispatch
+      check: Follow the two implementations of the Swift protocol <code>Rendering</code> and check their witness table slots.
+- name: StateUniversal
+  question: How can three calls in different Swift functions share one decision?
+  guide: state-universal
+  shots: 13
+  image: assets/state-universal/pricing-result.png
+  width: 926
+  height: 144
+  alt: Explain Result shows how the Standard and Express implementations produce 15 or 57.
+  stops:
+    - address: "0x1000014cc"
+      command: Hopper Toolkit
+      guide: hopper_toolkit.html
+      check: See how one comparison selects both return registers.
+    - address: "0x100001314"
+      command: Explain This Memory
+      guide: hopper_explain_memory.html
+      check: Inspect the two fields loaded together.
+    - address: "0x1000011f8"
+      command: Explain This Call → Explain Result…
+      guide: hopper_explain_call.html#explain-a-result
+      check: See how the price becomes 15 or 57, then choose <strong>Compare Paths…</strong> to check which other results go with each price.
