@@ -3,7 +3,7 @@ import Foundation
 /// The words behind every help icon. The popovers and the guide window share this text.
 enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
     case start, reports, results, confidence, limits
-    case evidence, compare, notes, verification, ask, identity, shortcuts
+    case evidence, crash, compare, notes, verification, ask, identity, shortcuts
 
     struct Item: Sendable {
         let term, text: String
@@ -24,6 +24,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .confidence: "Confidence of a finding"
         case .limits: "Limits of the analysis"
         case .evidence: "Evidence steps"
+        case .crash: "Crash reports"
         case .compare: "Compare"
         case .notes: "Notes"
         case .verification: "Verification"
@@ -41,6 +42,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .confidence: "gauge.with.dots.needle.50percent"
         case .limits: "exclamationmark.triangle"
         case .evidence: "list.number"
+        case .crash: "burst"
         case .compare: "rectangle.split.2x1"
         case .notes: "note.text"
         case .verification: "checkmark.seal"
@@ -59,6 +61,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .confidence: "Every finding says how well the evidence supports it."
         case .limits: "What could make the findings of this report wrong or incomplete."
         case .evidence: "The instructions or records that the findings rest on, numbered so you can cite them."
+        case .crash: "Shows where a program was when it crashed and which of its instructions led there."
         case .compare: "Shows where two reports of the same kind agree and where they differ."
         case .notes: "Your own conclusions about this report. They stay in the workspace folder."
         case .verification: "Checks the saved evidence against the original binary."
@@ -143,6 +146,35 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
                     "Copy Citation",
                     "Copies the report ID, slice, step, address and bytes so someone else can check the claim."),
             ]
+        case .crash:
+            [
+                Item(
+                    "Where to look first",
+                    "The frame closest to the crash or the exception in the program you chose. A place to start, not a proven cause."
+                ),
+                Item(
+                    "Recorded by macOS",
+                    "Backtraces, registers and messages come from the crash report. The binary cannot confirm them."),
+                Item("Confirmed", "The instruction for this frame is in the program you chose. Click its number to inspect it."),
+                Item(
+                    "Can’t be checked",
+                    "The frame is in another file or a system library, so there are no bytes to cite."),
+                Item(
+                    "Stopped on purpose",
+                    "After an exception or a failed check, macOS ends the process. The crash address then shows the stop, not the problem."
+                ),
+                Item(
+                    "Call before the return address",
+                    "Every frame but the top one stores where to continue. The call just before it is the one that was running. If there is no call, the frame may be wrong."
+                ),
+                Item(
+                    "Different build",
+                    "The build ID in the crash report does not match the program you chose, so no addresses are shown."),
+                Item(
+                    "Before you share it",
+                    "Messages, symbol names and register values can contain data from the app. Device and user identifiers are left out."
+                ),
+            ]
         case .compare:
             [
                 Item("When to use it", "Compare the same code in two slices, in two builds or at two addresses."),
@@ -166,7 +198,10 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .verification:
             [
                 Item("Not verified", "The saved report is intact, but it was not compared with the binary since you opened it."),
-                Item("Verified", "The slice, the bytes and the findings were reproduced."),
+                Item(
+                    "Verified",
+                    "The slice, the bytes and the findings were reproduced. What macOS recorded in a crash report is not part of this."
+                ),
                 Item("Findings changed", "This is the right slice, but its saved evidence could not be reproduced."),
                 Item("Can’t confirm", "The file is a different build, lacks the slice or changed after the check."),
                 Item(
@@ -235,6 +270,7 @@ extension Report {
         switch kind {
         case "decision", "branch": "arrow.triangle.branch"
         case "object": "shippingbox"
+        case "crash": "burst"
         case "memory": "memorychip"
         case "call": "arrow.turn.down.right"
         case "authentication": "signature"
@@ -250,6 +286,7 @@ extension Report {
         case "decision": "Which values does this comparison choose between?"
         case "branch": "What decides where this branch goes?"
         case "object": "Which sections, symbols and relocations does this object file contain?"
+        case "crash": "Where was this program when it crashed, and what led there?"
         case "memory": "Which field or address does this load or store use?"
         case "call": "What does this call do and what can it return?"
         case "authentication": "How is this pointer signed or authenticated?"

@@ -7,6 +7,7 @@
 - Click a condition to inspect the instruction that produces it. A summary above the findings counts results, unresolved values and limits and takes you to them.
 - Recognize decisions, calls, memory accesses and other reports by their icon in the sidebar, the header and **Compare**.
 - Start from a new welcome screen that explains the three steps and suggests the example on a first visit.
+- [Explain a crash report](docs/hopper_investigations.md#explain-a-crash-report) in Hopper Investigations. Choose an `.ips` file or paste the text, select the program and see which of its frames to look at first. The backtrace shows which frames the binary confirms and links them to their instructions. Version 2.4.0 cannot open an investigation that contains a crash report.
 - [Explain an Apple crash report](docs/hopper_crash.md) from the command line. Match its frames to the same build, cite the instructions behind the crash and keep what macOS recorded apart from what the binary confirms.
 
 ## v2.4.0

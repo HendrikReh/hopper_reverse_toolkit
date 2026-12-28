@@ -198,6 +198,76 @@ def snapshot(ws):
     }
 
 
+def crash_view(report):
+    """Lay out a crash for reading. Every frame says whether the binary confirms it."""
+    recorded = report["recorded"]
+    loaded = report["image"] if report["build"] == "same" else None
+    first, lead = crashes.leading_frame(recorded, loaded)
+    backtrace = recorded["exception_backtrace"]
+    thrown = crashes.throwing_frames(backtrace)
+    names = crashes.Names(recorded["frames"])
+    interrupted = crashes.interrupted_frame(recorded["frames"])
+    facts = {}
+    for row in report["confirmed"]:
+        fact = {"address": row["address"], "role": row["role"]}
+        facts.update({(w["backtrace"], w["frame"]): fact for w in row["frames"]})
+    for row in report["unchecked"]:
+        facts.update({(w["backtrace"], w["frame"]): {"reason": row["reason"]} for w in row["frames"]})
+
+    def describe_frame(name, frame):
+        return {
+            "index": frame["index"],
+            "image": frame["image"],
+            "label": names(frame),
+            "file": frame.get("file"),
+            "system": frame["system"],
+            "lead": lead is not None and (name, frame["index"]) == (first, lead["index"]),
+            "threw": bool(thrown) and name == "exception" and frame["index"] == thrown[0]["index"],
+            "interrupted": frame is interrupted,
+            **facts[name, frame["index"]],
+        }
+
+    groups = [("thread", recorded["frames"])]
+    if backtrace:
+        groups.insert(0 if thrown else 1, ("exception", backtrace["frames"]))
+    top = recorded["frames"][0] if recorded["frames"] else None
+    main_image = next((i for i in recorded["images"] if i["main"]), None)
+    release = " ".join(
+        [recorded["app_version"] or ""]
+        + ([f"({recorded['app_build']})"] if recorded["app_build"] else [])
+    ).strip()
+    system = " ".join(
+        [recorded["os"] or ""] + ([f"({recorded['os_build']})"] if recorded["os_build"] else [])
+    ).strip()
+    return {
+        "matched": loaded is not None,
+        "ran": main_image and {k: main_image[k] for k in ("name", "arch", "uuid")},
+        "process": recorded["process"],
+        "release": release or None,
+        "system": system or None,
+        "exception": recorded["exception"]["type"],
+        "signal": recorded["exception"]["signal"],
+        "subtype": recorded["exception"]["subtype"],
+        "thread": recorded["thread"]["index"],
+        "queue": recorded["thread"]["queue"] or recorded["thread"]["name"],
+        "stopped": top["symbol"] if top and crashes.stopped_on_purpose(top) else None,
+        "messages": recorded["messages"],
+        "backtraces": [
+            {"name": name, "frames": [describe_frame(name, f) for f in frames]}
+            for name, frames in groups
+            if frames
+        ],
+        "registers": [
+            {
+                "name": r["name"],
+                "value": r["value"],
+                "note": r.get("symbol") or r.get("selector") or r.get("meaning"),
+            }
+            for r in recorded["registers"]
+        ],
+    }
+
+
 def verify(record, binary):
     report = primary_report(record)
     arch = report["image"]["architecture"]
@@ -227,6 +297,22 @@ def execute(req):
     folder = Path(req["workspace"])
     if op == "create":
         return snapshot(mcp.initialize(folder, [Path(p) for p in req["binaries"]]))
+    if op == "crash":
+        # Files or pasted text. Read every report before creating a workspace or saving the first.
+        binary = Path(req["binary"])
+        sources = [req["text"].encode()] if req.get("text") else map(crashes.read, req["paths"])
+        reports = [crashes.explain(raw, binary) for raw in sources]
+        ws = mcp.initialize(folder, [binary]) if req.get("create") is True else Workspace(folder)
+        for item in reports:
+            if item["image"]["sha256"] not in ws.images:
+                raise ValueError(
+                    "Image mismatch. This program is not registered in the open investigation. "
+                    "Save the report in a new investigation."
+                )
+            ws.check(item)
+        for item in reports:
+            ws.share(item)
+        return snapshot(ws)
     ws = Workspace(folder)
     if op == "open":
         return snapshot(ws)
@@ -236,15 +322,6 @@ def execute(req):
             ws.check(record)
         for record in records:
             ws.share(record)
-        return snapshot(ws)
-    if op == "crash":
-        # Files or pasted text. Check every report before saving the first.
-        sources = [req["text"].encode()] if req.get("text") else map(crashes.read, req["paths"])
-        reports = [crashes.explain(raw, Path(req["binary"])) for raw in sources]
-        for item in reports:
-            ws.check(item)
-        for item in reports:
-            ws.share(item)
         return snapshot(ws)
     if op == "export":
         ws.index()
@@ -270,7 +347,7 @@ def execute(req):
                 limitations.append("Open Evidence to filter the complete inventory.")
         extra = {}
         if report.get("kind") == "crash":
-            extra = {k: report[k] for k in ("build", "confirmed", "recorded", "unchecked")}
+            extra = {"crash": crash_view(report)}
         return {
             "id": rid,
             "version": report["version"],

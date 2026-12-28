@@ -90,9 +90,97 @@ struct InvestigationChecks {
         precondition([0, 1, 25, 26].map(Detail.pathName) == ["A", "B", "Z", "27"])
     }
 
+    static func checkFolding() {
+        func frame(_ index: Int, system: Bool = true, threw: Bool = false, lead: Bool = false) -> Crash.Frame {
+            Crash.Frame(
+                index: index, image: system ? "AppKit" : "Shop", label: "f\(index)", file: nil, system: system,
+                lead: lead, threw: threw, interrupted: false, address: nil, role: nil, reason: nil)
+        }
+        let frames =
+            [frame(0), frame(1), frame(2, threw: true)] + (3...8).map { frame($0) }
+            + [frame(9, system: false, lead: true), frame(10), frame(11)]
+        let trace = Crash.Backtrace(name: "exception", frames: frames)
+        // Two frames stay. The thrower, the frame that this program called and its own frames never fold.
+        precondition(trace.rows().map(\.id) == [0, 1, 2, -4, 8, 9, 10, 11])
+        precondition(trace.rows(open: [3]).map(\.id) == Array(0...11))
+        precondition(trace.rows().filter { if case .fold(let run) = $0 { run.count == 5 } else { false } }.count == 1)
+        let deep = Crash.Backtrace(name: "thread", frames: (0..<500).map { frame($0, system: false, lead: $0 == 0) })
+        precondition(deep.rows().map(\.id) == Array(0..<30) + [-31] + Array(490..<500))
+        precondition(deep.rows(open: [30]).count == 500)
+        // The frame to look at first stays visible, however deep it is.
+        let late = Crash.Backtrace(name: "thread", frames: (0..<500).map { frame($0, system: false, lead: $0 == 200) })
+        precondition(late.rows()[200].id == 200 && late.rows().count == 212)
+    }
+
+    /// Import a crash the way the sheet does, first with choices that do not fit.
+    @MainActor
+    static func checkCrash(_ engine: Engine, _ model: Model, _ folder: URL, _ report: URL, _ program: URL) async throws {
+        let root = folder.appendingPathComponent("Crash Review")
+        let home = model.folder!
+        model.explainCrash()
+        let form = model.crash!
+        precondition(!form.separate && !form.ready && form.sourceName == nil)
+        form.paste("  ")
+        precondition(form.problem?.contains("clipboard") == true && form.source == nil)
+        form.paste("not a crash report")
+        precondition(form.problem == nil && form.sourceName?.hasPrefix("Pasted text") == true)
+        form.program = program
+        form.separate = true
+        model.importCrash(form, in: root)
+        await idle(model)
+        precondition(form.problem?.contains("crash report") == true && model.crash != nil && model.failure == nil)
+        precondition(model.folder == home && !FileManager.default.fileExists(atPath: root.path))
+        form.source = .file(report)
+        form.separate = false
+        model.importCrash(form, in: home)
+        await idle(model)
+        precondition(form.problem?.contains("new investigation") == true && model.crash != nil)
+        form.separate = true
+        precondition(form.problem == nil)
+        model.importCrash(form, in: root)
+        await idle(model)
+        precondition(model.crash == nil && model.folder == root && model.reports.count == 1)
+        let saved = model.report!
+        let detail = model.detail!
+        let crash = detail.crash!
+        precondition(saved.isCrash && saved.headline.contains("EXC_BAD_ACCESS") && saved.location == saved.site)
+        precondition(saved.prompt.contains("what macOS recorded"))
+        precondition(crash.matched && crash.stopped == nil && crash.backtraces.map(\.title) == ["Crashed thread"])
+        let lead = crash.lead!
+        precondition(lead.label == "read_node + 0" && lead.meaning == "The instruction at the recorded PC")
+        precondition(detail.step(for: lead)?.ref == 1 && detail.step(for: crash.frames[2]) == nil)
+        precondition(crash.frames[2].reason?.contains("shared cache") == true)
+        precondition(crash.uses(of: lead.address!) == ["Crashed thread frame 0"] && !lead.doubtful)
+        // The report places main after its first instruction, which is never a call.
+        precondition(crash.frames[1].doubtful && detail.step(for: crash.frames[1]) != nil)
+        precondition(!detail.observations(.recorded).isEmpty && !detail.observations(.confirmed).isEmpty)
+        // Pasted text gives the same report. Another build keeps the facts and drops every address.
+        let text = try String(contentsOf: report, encoding: .utf8)
+        let again: Snapshot = try await engine.run(Request("crash", root, binary: program, text: text))
+        precondition(again.reports.map(\.id) == [saved.id])
+        let uuid = crash.ran!.uuid!
+        let other = text.replacingOccurrences(of: uuid, with: UUID().uuidString)
+        let both: Snapshot = try await engine.run(Request("crash", root, binary: program, text: other))
+        let stranger = both.reports.first { $0.id == both.selected }!
+        precondition(both.reports.count == 2 && stranger.site.isEmpty && stranger.location == "No address")
+        let unmatched: Detail = try await engine.run(Request("detail", root, stranger.id))
+        precondition(unmatched.crash?.matched == false && unmatched.steps.isEmpty)
+        precondition(unmatched.crash!.frames.allSatisfy { $0.address == nil && $0.reason != nil })
+        let checked: Status = try await engine.run(Request("verify", root, saved.id, binary: program))
+        precondition(checked.status == "verified" && checked.message?.contains("were not checked") == true)
+        let long = String(repeating: "x", count: 1 << 20)
+        do {
+            let _: Snapshot = try await engine.run(Request("crash", root, binary: program, text: long))
+            fatalError("Oversized text accepted")
+        } catch let error as EngineError {
+            precondition(error.localizedDescription.contains("Save it as a file"))
+        }
+    }
+
     @MainActor
     static func main() async throws {
         checkGuidance()
+        checkFolding()
         let engine = Engine(resources: URL(fileURLWithPath: CommandLine.arguments[1]))
         await checkAbout(engine)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -204,8 +292,12 @@ struct InvestigationChecks {
         precondition(imported.citation(inventory.steps[0]).contains("slice file offset"))
         let result: Status = try await engine.run(Request("verify", objectFolder, imported.id, binary: object))
         precondition(result.status == "verified")
+        model.handoff = false
+        try await checkCrash(
+            engine, model, folder, URL(fileURLWithPath: CommandLine.arguments[3]),
+            URL(fileURLWithPath: CommandLine.arguments[4]))
         print(
-            "Native checks passed for \(report.site), \(detail.steps.count) steps, two slices and a private note."
+            "Native checks passed for \(report.site), \(detail.steps.count) steps, two slices, a private note and a crash."
         )
     }
 }

@@ -52,7 +52,9 @@ struct Report: Decodable, Identifiable, Sendable {
     }
 
     var isObject: Bool { kind == "object" }
-    var location: String { isObject ? "File +\(site)" : site }
+    var isCrash: Bool { kind == "crash" }
+    /// A crash report has no address when none of its frames are in the selected binary.
+    var location: String { site.isEmpty ? "No address" : isObject ? "File +\(site)" : site }
     var offset: UInt64 { UInt64(site.dropFirst(2), radix: 16) ?? 0 }
     var label: String { "\(kind.capitalized) · \(location) · \(arch)" }
     /// The possible values, unless the headline already says the same.
@@ -68,7 +70,9 @@ struct Report: Decodable, Identifiable, Sendable {
         let instruction =
             isObject
             ? "Cite slice file offsets. Treat unresolved relocations as unlinked references."
-            : "Preserve joint outcomes."
+            : isCrash
+                ? "Keep what macOS recorded apart from what the binary confirms. Do not present a cause as proven."
+                : "Preserve joint outcomes."
         return """
             Use hrt_get_context to resume this investigation. Check for report \(id) \
             (\(arch), \(location)). Use hrt_inspect with that report_id and detail "evidence". \
@@ -110,10 +114,11 @@ struct Finding: Decodable, Sendable {
 }
 
 enum Confidence: String, CaseIterable {
-    case confirmed, candidate, inferred, unknown
+    case recorded, confirmed, candidate, inferred, unknown
 
     var title: String {
         switch self {
+        case .recorded: "Recorded by macOS"
         case .confirmed: "Confirmed"
         case .candidate: "Candidates"
         case .inferred: "Inferred"
@@ -123,10 +128,128 @@ enum Confidence: String, CaseIterable {
 
     var meaning: String {
         switch self {
+        case .recorded: "Written in the crash report. The binary cannot confirm it."
         case .confirmed: "Read directly from the saved bytes or records."
         case .candidate: "Possible from static evidence. Not observed at runtime."
         case .inferred: "Follows from the surrounding instructions."
         case .unknown: "The analysis could not establish a value or target."
+        }
+    }
+}
+
+/// What a crash report says, arranged for reading. macOS recorded all of it.
+struct Crash: Decodable, Sendable {
+    struct Frame: Decodable, Identifiable, Sendable {
+        let index: Int
+        let image, label: String
+        let file: String?
+        let system, lead, threw, interrupted: Bool
+        /// Set when the selected binary confirms an instruction for this frame.
+        let address, role: String?
+        /// Why there is no instruction to cite.
+        let reason: String?
+
+        var id: Int { index }
+        /// The bytes are real, but they do not fit a call. The frame itself is in doubt.
+        var doubtful: Bool { role == "not a call" }
+        var meaning: String? {
+            switch role {
+            case "pc": "The instruction at the recorded PC"
+            case "call": "The call before the return address"
+            case "not a call": "Not a call, although it comes before the return address. This frame may be wrong"
+            default: nil
+            }
+        }
+    }
+
+    struct Backtrace: Decodable, Identifiable, Sendable {
+        let name: String
+        let frames: [Frame]
+
+        var id: String { name }
+        var title: String { name == "exception" ? "Exception" : "Crashed thread" }
+
+        /// Long runs of system frames hide the few that matter, so they fold into one row.
+        func rows(open: Set<Int> = []) -> [Row] {
+            var rows: [Row] = []
+            var run: [Frame] = []
+            func close() {
+                if run.count > 2, !open.contains(run[0].index) {
+                    rows.append(.fold(run))
+                } else {
+                    rows += run.map(Row.frame)
+                }
+                run = []
+            }
+            for (place, frame) in frames.enumerated() {
+                // Keep the system function that this program called.
+                let called = place + 1 < frames.count && !frames[place + 1].system
+                if frame.system && !frame.lead && !frame.threw && place > 0 && !called {
+                    run.append(frame)
+                } else {
+                    close()
+                    rows.append(.frame(frame))
+                }
+            }
+            close()
+            // Endless recursion fills a backtrace. Keep both ends and every frame that is worth reading.
+            let start = max(30, 1 + (rows.lastIndex { $0.frames.contains { $0.lead || $0.threw } } ?? 0))
+            let end = rows.count - 10
+            guard end - start > 10 else { return rows }
+            let middle = rows[start..<end].flatMap(\.frames)
+            if !open.contains(middle[0].index) { rows.replaceSubrange(start..<end, with: [.fold(middle)]) }
+            return rows
+        }
+    }
+
+    enum Row: Identifiable, Sendable {
+        case frame(Frame)
+        case fold([Frame])
+
+        var id: Int {
+            switch self {
+            case .frame(let frame): frame.index
+            case .fold(let frames): -1 - frames[0].index
+            }
+        }
+        var frames: [Frame] {
+            switch self {
+            case .frame(let frame): [frame]
+            case .fold(let frames): frames
+            }
+        }
+    }
+
+    struct Register: Decodable, Identifiable, Sendable {
+        let name, value: String
+        let note: String?
+        var id: String { name }
+    }
+
+    struct Message: Decodable, Sendable { let image, text: String }
+
+    struct Build: Decodable, Sendable {
+        let name: String
+        let arch, uuid: String?
+    }
+
+    let matched: Bool
+    let ran: Build?
+    let process, exception: String
+    let release, system, signal, subtype, queue, stopped: String?
+    let thread: Int
+    let messages: [Message]
+    let backtraces: [Backtrace]
+    let registers: [Register]
+
+    var frames: [Frame] { backtraces.flatMap(\.frames) }
+    var lead: Frame? { frames.first(where: \.lead) }
+    var threw: Frame? { frames.first(where: \.threw) }
+
+    /// The frames that cite one address, such as "Exception frame 3".
+    func uses(of address: String) -> [String] {
+        backtraces.flatMap { trace in
+            trace.frames.filter { $0.address == address }.map { "\(trace.title) frame \($0.index)" }
         }
     }
 }
@@ -137,6 +260,7 @@ struct Detail: Decodable, Sendable {
     let steps: [Step]
     let findings: [Finding]
     let limitations: [String]
+    let crash: Crash?
 
     /// Findings with register values, one per path. They stay in saved order.
     var paths: [Finding] { findings.filter { $0.outputs?.isEmpty == false } }
@@ -166,6 +290,11 @@ struct Detail: Decodable, Sendable {
 
     /// The step that a condition refers to, when the report includes it.
     func step(for item: Guard) -> Step? { steps.first { $0.address == item.source } }
+
+    /// The step that cites the instruction of a frame.
+    func step(for frame: Crash.Frame) -> Step? {
+        frame.address.flatMap { address in steps.first { $0.address == address } }
+    }
 }
 
 struct Difference: Decodable, Sendable {
@@ -191,14 +320,16 @@ struct Comparison: Decodable, Sendable {
         return "\(count) observation\(count == 1 ? "" : "s") differ\(count == 1 ? "s" : "")"
     }
 
-    var relation: String {
+    func relation(crash: Bool = false) -> String {
         if sameSlice {
+            if crash { return "Two crash reports for the same slice." }
             return relocated ? "Two addresses in the same slice." : "The same address in the same slice."
         }
         let slices =
             Set(architectures).count > 1
             ? "Different slices, \(architectures.joined(separator: " and "))"
             : "Two builds of \(architectures.first ?? "one architecture")"
+        if crash { return slices + "." }
         return slices + (relocated ? ", at different addresses." : ", at the same address.")
     }
 }
@@ -210,14 +341,14 @@ struct Status: Decodable, Sendable {
 
 struct Request: Encodable, Sendable {
     let operation, workspace: String
-    let report, other, binary, note, previous: String?
-    let save: Bool
+    let report, other, binary, note, previous, text: String?
+    let save, create: Bool
     let paths, binaries: [String]?
 
     init(
         _ operation: String, _ folder: URL, _ report: String? = nil, other: String? = nil,
         save: Bool = false, binary: URL? = nil, note: String? = nil, previous: String? = nil,
-        paths: [URL]? = nil, binaries: [URL]? = nil
+        paths: [URL]? = nil, binaries: [URL]? = nil, text: String? = nil, create: Bool = false
     ) {
         self.operation = operation
         self.workspace = folder.path
@@ -229,6 +360,8 @@ struct Request: Encodable, Sendable {
         self.previous = previous
         self.paths = paths?.map(\.path)
         self.binaries = binaries?.map(\.path)
+        self.text = text
+        self.create = create
     }
 }
 
@@ -315,7 +448,12 @@ actor Engine {
                 error: "Install Python 3.10 or later using Homebrew or python.org, then reopen the app.")
         }
         let input = try JSONEncoder().encode(request)
-        guard input.count <= 1 << 20 else { throw EngineError(error: "Select fewer files at once.") }
+        guard input.count <= 1 << 20 else {
+            throw EngineError(
+                error: request.text == nil
+                    ? "Select fewer files at once."
+                    : "The pasted report is too long. Save it as a file and choose that instead.")
+        }
         let process = Process()
         let stdin = Pipe()
         let stdout = Pipe()

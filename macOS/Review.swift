@@ -97,6 +97,7 @@ extension Status {
         switch status {
         case "verified": "Verified"
         case "changed": "Findings changed"
+        case "different build": "Different build"
         default: "Can’t confirm"
         }
     }
@@ -109,6 +110,21 @@ private struct VerificationButton: View {
     @EnvironmentObject var model: Model
 
     var body: some View {
+        if model.detail?.crash?.matched == false {
+            // Verifying needs bytes, and a different build has none to offer.
+            Button(action: model.explainCrash) {
+                ViewThatFits(in: .horizontal) {
+                    Label("Different build", systemImage: "exclamationmark.triangle.fill")
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }.foregroundStyle(.orange)
+            }.controlSize(.small).accessibilityLabel("Different build, explain with another program")
+                .help("There is nothing to verify.\nClick to explain the crash with the build that crashed.")
+        } else {
+            verify
+        }
+    }
+
+    private var verify: some View {
         Button(action: model.verify) {
             // A narrow window drops the call to action first, then the words. The inspector repeats both.
             if let check = model.verification {
@@ -132,8 +148,21 @@ private struct VerificationButton: View {
 }
 
 extension Confidence {
+    /// Crash findings also draw on what macOS recorded, not only on the code.
+    func meaning(in report: Report) -> String {
+        guard report.isCrash else { return meaning }
+        return switch self {
+        case .recorded: meaning
+        case .confirmed: "The instruction and its bytes are in this binary."
+        case .candidate: "One possible reading of the crash."
+        case .inferred: "Follows from recorded facts, confirmed instructions or both."
+        case .unknown: "The crash report does not say."
+        }
+    }
+
     var icon: String {
         switch self {
+        case .recorded: "doc.plaintext"
         case .confirmed: "checkmark.circle.fill"
         case .candidate: "circle.dotted"
         case .inferred: "arrow.triangle.turn.up.right.circle"
@@ -161,13 +190,18 @@ private struct Findings: View {
                     overview { part in
                         withAnimation(still ? nil : .default) { reader.scrollTo(part, anchor: .top) }
                     }
+                    if let crash = detail.crash {
+                        CrashSummary(crash: crash, detail: detail)
+                        Backtraces(crash: crash, detail: detail).id(report.id)
+                    }
                     if !detail.paths.isEmpty {
                         Paths(report: report, detail: detail).id("paths")
                     }
                     ForEach(levels, id: \.self) { level in observations(level).id(level.rawValue) }
+                    if let crash = detail.crash, !crash.registers.isEmpty { Registers(crash: crash) }
                     if report.isObject { cited }
                     if !detail.limitations.isEmpty { limits.id("limits") }
-                    if !report.isObject { cited }
+                    if !report.isObject && !detail.steps.isEmpty { cited }
                 }.frame(maxWidth: 820, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
             }
@@ -178,40 +212,49 @@ private struct Findings: View {
     @ViewBuilder private func overview(_ show: @escaping (String) -> Void) -> some View {
         let paths = detail.paths.count
         let limits = detail.limitations.count
-        if (paths > 0 ? 1 : 0) + levels.count + (limits > 0 ? 1 : 0) > 1 {
+        // A crash report has more kinds of findings than fit in a narrow window as words.
+        let pills = { (short: Bool) in
             HStack(spacing: 8) {
                 if paths > 0 {
-                    pill("\(paths) possible result\(paths == 1 ? "" : "s")", "arrow.triangle.branch", .secondary,
+                    pill(paths, "possible result\(paths == 1 ? "" : "s")", short, "arrow.triangle.branch", .secondary,
                         HelpTopic.results.summary) { show("paths") }
                 }
                 ForEach(levels, id: \.self) { level in
-                    pill("\(detail.observations(level).count) \(level.title.lowercased())", level.icon, level.color,
-                        level.meaning) { show(level.rawValue) }
+                    pill(detail.observations(level).count, level == .recorded ? "recorded" : level.title.lowercased(),
+                        short, level.icon, level.color, level.meaning(in: report)) { show(level.rawValue) }
                 }
                 if limits > 0 {
-                    pill("\(limits) limit\(limits == 1 ? "" : "s")", "exclamationmark.triangle", .orange,
+                    pill(limits, "limit\(limits == 1 ? "" : "s")", short, "exclamationmark.triangle", .orange,
                         HelpTopic.limits.summary) { show("limits") }
                 }
-            }.lineLimit(1)
+            }.lineLimit(1).fixedSize()
+        }
+        if (paths > 0 ? 1 : 0) + levels.count + (limits > 0 ? 1 : 0) > 1 {
+            ViewThatFits(in: .horizontal) {
+                pills(false)
+                pills(true)
+            }
         }
     }
 
     private func pill(
-        _ text: String, _ icon: String, _ color: Color, _ tip: String, action: @escaping () -> Void
+        _ count: Int, _ name: String, _ short: Bool, _ icon: String, _ color: Color, _ tip: String,
+        action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon).foregroundStyle(color)
-                Text(text)
+                Text(short ? "\(count)" : "\(count) \(name)")
             }.font(.callout).padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Color.card, in: Capsule())
                 .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12)) }.contentShape(Capsule())
-        }.buttonStyle(.plain).help("\(tip)\nClick to go there.")
+        }.buttonStyle(.plain).help("\(count) \(name). \(tip)\nClick to go there.")
+            .accessibilityLabel("\(count) \(name)")
     }
 
     private func observations(_ level: Confidence) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            heading(level.title, level.meaning, icon: level.icon, color: level.color, help: .confidence)
+            heading(level.title, level.meaning(in: report), icon: level.icon, color: level.color, help: .confidence)
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(detail.observations(level).enumerated()), id: \.offset) { index, finding in
                     if index > 0 { Divider() }
@@ -268,7 +311,7 @@ private struct Findings: View {
     }
 }
 
-private struct CitedRow<Content: View>: View {
+struct CitedRow<Content: View>: View {
     @StateObject private var hover = Flag()
     let selected: Bool
     let action: () -> Void
@@ -286,7 +329,7 @@ private struct CitedRow<Content: View>: View {
     }
 }
 
-@ViewBuilder private func heading(
+@ViewBuilder func heading(
     _ title: String, _ detail: String? = nil, icon: String? = nil, color: Color = .secondary,
     help topic: HelpTopic? = nil
 ) -> some View {
@@ -435,7 +478,7 @@ private struct Paths: View {
     }
 }
 
-private struct Citations: View {
+struct Citations: View {
     @EnvironmentObject var model: Model
     let refs: [Int]
 
@@ -522,8 +565,11 @@ private struct Evidence: View {
                 ).monospacedDigit().foregroundStyle(.secondary)
                 HelpButton(.evidence)
             }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 6)
-            if !report.isObject {
-                Text("The selected instruction and its effects come first, then the instructions behind them.")
+            if !report.isObject && !detail.steps.isEmpty {
+                Text(
+                    report.isCrash
+                        ? "The instruction to look at first, then those of the other frames in this binary."
+                        : "The selected instruction and its effects come first, then the instructions behind them.")
                     .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 4)
             }
             ScrollViewReader { reader in
@@ -537,7 +583,14 @@ private struct Evidence: View {
                 .listStyle(.inset).scrollContentBackground(.hidden)
                 .onAppear { reader.scrollTo(model.ref, anchor: .center) }
                 .overlay {
-                    if rows.isEmpty {
+                    if detail.steps.isEmpty {
+                        ContentUnavailableView(
+                            "No instructions to cite", systemImage: "circle.dashed",
+                            description: Text(
+                                detail.crash?.matched == false
+                                    ? "The crash comes from a different build than this binary."
+                                    : "No frame of this crash is in the selected binary."))
+                    } else if rows.isEmpty {
                         ContentUnavailableView {
                             Label("No matching \(report.unit)", systemImage: "line.3.horizontal.decrease")
                         } actions: {
@@ -633,7 +686,7 @@ private struct CompareView: View {
                 .foregroundStyle(delta.changed ? Color.orange : Color.green).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(delta.verdict).font(.title3.weight(.semibold))
-                Text(delta.relation).foregroundStyle(.secondary)
+                Text(delta.relation(crash: report.isCrash)).foregroundStyle(.secondary)
             }
             Spacer()
             Button("Save Comparison") { model.compare(save: true) }

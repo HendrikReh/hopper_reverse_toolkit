@@ -26,6 +26,9 @@ struct RootView: View {
         .sheet(isPresented: $model.handoff) {
             if let folder = model.folder, let report = model.report { Handoff(folder: folder, report: report) }
         }
+        .sheet(isPresented: Binding(get: { model.crash != nil }, set: { if !$0 { model.crash = nil } })) {
+            if let form = model.crash { CrashSheet(form: form).interactiveDismissDisabled(model.busy) }
+        }
     }
 
     // Keep controls enabled while a report loads. Disabling them flickers and drops keyboard focus.
@@ -102,9 +105,11 @@ private struct WorkspaceToolbar: ToolbarContent {
                 Button("Object Files in New Investigation…", systemImage: "shippingbox") {
                     model.create(objectsOnly: true)
                 }.help("Inspect sections, symbols and relocations of Mach-O .o files")
+                Button("Crash Report…", systemImage: "burst", action: model.explainCrash)
+                    .help("Match an Apple crash report to the program that crashed")
             } label: {
                 Label("Import", systemImage: "square.and.arrow.down")
-            }.help("Add saved toolkit reports or inspect object files")
+            }.help("Add saved toolkit reports, inspect object files or explain a crash report")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             ThemeButton()
@@ -290,6 +295,10 @@ private struct Welcome: View {
             Choice(
                 title: "Open Investigation…", detail: "Choose a workspace folder or its manifest.json",
                 icon: "folder", tip: "Continue with an existing investigation (⌘O)", action: model.chooseWorkspace)
+            Choice(
+                title: "Explain a Crash Report…", detail: "Find where a program crashed and what led there",
+                icon: "burst", tip: "Match an Apple crash report (.ips) to the program that crashed.\nHopper is not required.",
+                action: model.explainCrash)
             if model.recent != nil { example(prominent: false) }
         }.frame(width: 420)
     }
@@ -448,7 +457,7 @@ private struct ReportRow: View {
         .help([report.label, report.headline, report.result].compactMap { $0 }.joined(separator: "\n"))
         .accessibilityElement(children: .combine)
         .contextMenu {
-            Button("Copy Address") { model.copy(report.site, as: "Address") }
+            if !report.site.isEmpty { Button("Copy Address") { model.copy(report.site, as: "Address") } }
             Button("Copy Report ID") { model.copy(report.id, as: "Report ID") }
         }
     }
@@ -492,6 +501,12 @@ private struct Handoff: View {
                 "The app sends nothing. A connected assistant can read every saved report in this workspace, but not your notes.",
                 systemImage: "lock"
             ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if report.isCrash {
+                Label(
+                    "Messages, symbol names and register values in this crash report can contain data from the app. Read it before you share it.",
+                    systemImage: "exclamationmark.triangle.fill"
+                ).symbolRenderingMode(.multicolor).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             DisclosureGroup("Not connected yet? Set up Codex or Claude Code", isExpanded: $options.setup) {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("Client", selection: $options.claude) {
