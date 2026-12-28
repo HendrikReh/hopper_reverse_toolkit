@@ -16,6 +16,12 @@
   alt: The Evidence tab lists the 33 instructions behind a decision.
   text: Step through the instructions behind a finding and copy a citation with its address and original bytes.
   guide: hopper_investigations.html
+- id: crash
+  tab: Crash reports
+  image: crash.png
+  alt: A crash report leads with the function to look at first, its call instruction and the exception message.
+  text: Open a crash report with the program it came from to see which of your functions to look at first.
+  guide: hopper_investigations.html#explain-a-crash-report
 - id: compare
   tab: Compare
   image: compare.png
