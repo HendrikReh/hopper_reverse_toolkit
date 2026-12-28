@@ -1,9 +1,15 @@
 - id: findings
   tab: Findings
   image: light.png
-  alt: Two possible return pairs, one row per path, with the condition and evidence steps.
-  text: Every possible result gets one row with its condition, values and evidence.
+  alt: The StateUniversal decision branches into paths A and B, each with its values, condition and evidence steps.
+  text: Every possible result gets its own path with a letter, a condition, values and evidence.
   guide: hopper_investigations.html
+- id: help
+  tab: Built-in help
+  image: help.png
+  alt: A help card beside the possible results explains paths, conditions, hints and evidence steps.
+  text: Hover over a question mark for a short answer or click it for the terms on screen. The guide window collects every topic.
+  guide: hopper_investigations.html#get-help-while-you-read
 - id: evidence
   tab: Evidence
   image: evidence.png
