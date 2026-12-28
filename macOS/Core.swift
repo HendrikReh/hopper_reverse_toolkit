@@ -55,6 +55,8 @@ struct Report: Decodable, Identifiable, Sendable {
     var location: String { isObject ? "File +\(site)" : site }
     var offset: UInt64 { UInt64(site.dropFirst(2), radix: 16) ?? 0 }
     var label: String { "\(kind.capitalized) · \(location) · \(arch)" }
+    /// The possible values, unless the headline already says the same.
+    var result: String? { preview.isEmpty || preview == headline ? nil : preview }
 
     func citation(_ step: Step) -> String {
         let address = isObject ? "slice file offset \(step.address)" : step.address
@@ -96,6 +98,7 @@ struct Guard: Decodable, Sendable {
     }
 
     var text: String { "\(source) bit \(bit) = \(value)" }
+    var explanation: String { "On this path, bit \(bit) of the value produced at \(source) is \(value)." }
 }
 
 struct Finding: Decodable, Sendable {
@@ -145,12 +148,24 @@ struct Detail: Decodable, Sendable {
 
     var cited: Set<Int> { Set(findings.flatMap(\.refs)) }
 
-    /// Names the paths a step supports, numbered like the rows in Findings.
-    func paths(citing ref: Int) -> String? {
-        let numbers = paths.enumerated().filter { $0.element.refs.contains(ref) }.map { "\($0.offset + 1)" }
-        guard !numbers.isEmpty else { return nil }
-        return (numbers.count == 1 ? "Path " : "Paths ") + numbers.joined(separator: ", ")
+    /// Paths have letters because evidence steps already have numbers.
+    static func pathName(_ index: Int) -> String {
+        index < 26 ? String(UnicodeScalar(UInt8(65 + index))) : "\(index + 1)"
     }
+
+    /// The rows in Findings that a step supports.
+    func pathIndexes(citing ref: Int) -> [Int] {
+        paths.indices.filter { paths[$0].refs.contains(ref) }
+    }
+
+    func paths(citing ref: Int) -> String? {
+        let names = pathIndexes(citing: ref).map(Self.pathName)
+        guard !names.isEmpty else { return nil }
+        return (names.count == 1 ? "Path " : "Paths ") + names.joined(separator: ", ")
+    }
+
+    /// The step that a condition refers to, when the report includes it.
+    func step(for item: Guard) -> Step? { steps.first { $0.address == item.source } }
 }
 
 struct Difference: Decodable, Sendable {
