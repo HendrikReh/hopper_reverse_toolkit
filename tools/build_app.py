@@ -169,20 +169,14 @@ def build(stage):
     icons.mkdir()
     run("xcrun", "swift", "tools/AppIcon.swift", "docs/assets/favicon.svg", icons)
     run("iconutil", "-c", "icns", icons, "-o", resources / "AppIcon.icns")
+    sources = sorted((ROOT / "macOS").glob("*.swift"))
     checks = stage / "checks"
-    run(
-        *SWIFTC,
-        "macOS/Core.swift",
-        "macOS/Guidance.swift",
-        "macOS/Model.swift",
-        "tests/InvestigationChecks.swift",
-        "-o",
-        checks,
-    )
+    # The checks have their own entry point in place of the app's.
+    views = [s for s in sources if s.name != "Investigations.swift"]
+    run(*SWIFTC, *views, "tests/InvestigationChecks.swift", "-o", checks)
     sample = stage / "Relocation.o"
     run("xcrun", "clang", "-arch", "arm64", "-O1", "-c", "examples/Relocation.c", "-o", sample)
     run(checks, resources, sample, *crash_sample(stage))
-    sources = sorted((ROOT / "macOS").glob("*.swift"))
     run(*SWIFTC, "-O", *sources, "-o", contents / "MacOS" / PRODUCT)
     run("codesign", "--force", "--sign", "-", app)
     run("codesign", "--verify", "--strict", app)

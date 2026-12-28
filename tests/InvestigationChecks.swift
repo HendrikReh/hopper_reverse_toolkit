@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 // Run against a private copy of the bundled example, never an analyst's workspace.
 @main
@@ -177,6 +177,26 @@ struct InvestigationChecks {
         }
     }
 
+    /// The report must stay beside the sidebar and below the toolbar while the helper works.
+    @MainActor
+    static func checkLayout(_ model: Model) async {
+        let window = RootView.makeWindow(model)
+        func tabs(_ view: NSView) -> NSSegmentedControl? {
+            view as? NSSegmentedControl ?? view.subviews.lazy.compactMap(tabs).first
+        }
+        func place(busy: Bool) async -> NSRect? {
+            model.busy = busy
+            try? await Task.sleep(for: .milliseconds(200))
+            window.layoutIfNeeded()
+            return window.contentView.flatMap(tabs).map { $0.convert($0.bounds, to: nil) }
+        }
+        let idle = await place(busy: false)
+        let busy = await place(busy: true)
+        model.busy = false
+        precondition(idle.map { $0.minX > 230 } == true, "No report beside the sidebar: \(String(describing: idle))")
+        precondition(busy == idle, "The report moved while busy: \(String(describing: busy))")
+    }
+
     @MainActor
     static func main() async throws {
         checkGuidance()
@@ -279,6 +299,7 @@ struct InvestigationChecks {
         let other: Detail = try await engine.run(Request("detail", folder, options[0].id))
         precondition(other.note == "Do not replace an unsaved draft")
         await checkNavigation(model, slices[1].reports)
+        await checkLayout(model)
         model.share()
         await idle(model)
         precondition(model.handoff)
