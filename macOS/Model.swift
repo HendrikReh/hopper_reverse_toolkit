@@ -32,7 +32,7 @@ enum LeaveChoice { case save, discard, cancel }
 
 /// What the helper is doing, for the progress label and the title of a failure.
 enum Activity {
-    case open, report, compare, save, share, export, verify
+    case open, report, compare, save, share, export, verify, crash
 
     var progress: String {
         switch self {
@@ -43,6 +43,7 @@ enum Activity {
         case .share: "Sharing selection…"
         case .export: "Exporting HTML review…"
         case .verify: "Verifying against the binary…"
+        case .crash: "Explaining the crash report…"
         }
     }
 
@@ -55,7 +56,48 @@ enum Activity {
         case .share: "Couldn’t share the selection"
         case .export: "Couldn’t export the HTML review"
         case .verify: "Couldn’t verify the report"
+        case .crash: "Couldn’t explain the crash report"
         }
+    }
+}
+
+/// The choices in the crash report sheet. They survive a failure, so one can be changed and tried again.
+@MainActor
+final class CrashForm: ObservableObject {
+    enum Source {
+        case file(URL)
+        case text(String)
+    }
+
+    @Published var source: Source? { didSet { problem = nil } }
+    @Published var program: URL? { didSet { problem = nil } }
+    /// Save in a new investigation instead of the open one.
+    @Published var separate: Bool { didSet { problem = nil } }
+    @Published var problem: String?
+
+    init(separate: Bool) { self.separate = separate }
+
+    var ready: Bool { source != nil && program != nil }
+
+    var sourceName: String? {
+        switch source {
+        case .file(let url): url.lastPathComponent
+        case .text(let text): "Pasted text, \(text.utf8.count.formatted(.byteCount(style: .file)))"
+        case nil: nil
+        }
+    }
+
+    /// The Mach-O inside an app. Anything else is taken as it is.
+    var executable: URL? {
+        program.map { $0.pathExtension == "app" ? Bundle(url: $0)?.executableURL ?? $0 : $0 }
+    }
+
+    func paste(_ text: String?) {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            problem = "The clipboard has no text. Copy the complete crash report first."
+            return
+        }
+        source = .text(text)
     }
 }
 
@@ -129,6 +171,8 @@ final class Model: ObservableObject {
     @Published var failure: String?
     var failureTitle = Model.checkChoice
     @Published var handoff = false
+    /// Set while the crash report sheet is open.
+    @Published var crash: CrashForm?
     @Published var pending: URL?
     @Published var verification: Status?
     @Published var notice: String?
@@ -321,7 +365,7 @@ final class Model: ObservableObject {
         if pending == nil, let folder, selection != Stamp(folder.appendingPathComponent("selection.json")) {
             pending = folder
         }
-        if let pending, !dirty, !handoff {
+        if let pending, !dirty, !handoff, crash == nil {
             open(pending, notice: folder == pending ? "Showing the new shared selection" : nil)
         }
     }
@@ -345,17 +389,51 @@ final class Model: ObservableObject {
             let stamp = Stamp(file)
             if folder == root { selection = stamp }
             let data: Snapshot = try await engine.run(Request(op, root, paths: importing, binaries: binaries))
-            let id = data.selected ?? data.slices(matching: "").first?.reports.first?.id
-            let view: Detail? = if let id { try await engine.run(Request("detail", root, id)) } else { nil }
-            folder = root
-            snapshot = data
-            selection = op == "open" ? stamp : Stamp(file)
-            query = ""
-            browsing = nil
-            tab = .findings
-            show(view)
-            preferences.set(root, forKey: "lastWorkspace")
+            try await adopt(data, in: root, stamp: op == "open" ? stamp : Stamp(file))
             if let notice { notify(notice) }
+        }
+    }
+
+    private func adopt(_ data: Snapshot, in root: URL, stamp: Stamp?) async throws {
+        let id = data.selected ?? data.slices(matching: "").first?.reports.first?.id
+        let view: Detail? = if let id { try await engine.run(Request("detail", root, id)) } else { nil }
+        folder = root
+        snapshot = data
+        selection = stamp
+        query = ""
+        browsing = nil
+        tab = .findings
+        show(view)
+        preferences.set(root, forKey: "lastWorkspace")
+    }
+
+    func explainCrash() {
+        guard !busy, crash == nil else { return }
+        crash = CrashForm(separate: folder == nil)
+    }
+
+    /// Save the crash in `root`. The sheet closes only after that worked.
+    func importCrash(_ form: CrashForm, in root: URL) {
+        guard let source = form.source, let program = form.executable else { return }
+        let create = form.separate
+        leave { [self] ready in
+            guard ready else { return }
+            form.problem = nil
+            perform(.crash) { [self] in
+                do {
+                    let request =
+                        switch source {
+                        case .file(let url): Request("crash", root, binary: program, paths: [url], create: create)
+                        case .text(let text): Request("crash", root, binary: program, text: text, create: create)
+                        }
+                    let data: Snapshot = try await engine.run(request)
+                    try await adopt(data, in: root, stamp: Stamp(root.appendingPathComponent("selection.json")))
+                    crash = nil
+                    notify("Crash report explained")
+                } catch {
+                    form.problem = error.localizedDescription
+                }
+            }
         }
     }
 
@@ -442,6 +520,44 @@ final class Model: ObservableObject {
         }
     }
 
+    func chooseCrashReport(_ form: CrashForm) {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [UTType(filenameExtension: "ips"), .plainText].compactMap { $0 }
+        picker.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/DiagnosticReports")
+        picker.message = "Choose a crash report. macOS saves them as .ips files."
+        picker.prompt = "Choose"
+        if picker.runModal() == .OK, let url = picker.url { form.source = .file(url) }
+    }
+
+    func chooseProgram(_ form: CrashForm) {
+        let picker = NSOpenPanel()
+        picker.directoryURL = URL(fileURLWithPath: "/Applications")
+        picker.message = "Choose the app or executable that crashed. It must be the same build."
+        picker.prompt = "Choose"
+        if picker.runModal() == .OK, let url = picker.url { form.program = url }
+    }
+
+    func submitCrash(_ form: CrashForm) {
+        guard form.ready else { return }
+        if !form.separate, let folder { return importCrash(form, in: folder) }
+        let name = form.program?.deletingPathExtension().lastPathComponent ?? "Crash"
+        if let url = chooseNewFolder(named: "\(name) Crash") { importCrash(form, in: url) }
+    }
+
+    private func chooseNewFolder(named name: String) -> URL? {
+        let save = NSSavePanel()
+        save.message = "Choose a name for a new investigation folder."
+        save.nameFieldStringValue = name
+        save.prompt = "Create"
+        guard save.runModal() == .OK, let url = save.url else { return nil }
+        guard !FileManager.default.fileExists(atPath: url.path) else {
+            if let crash { crash.problem = "Choose a new folder name." } else { reject("Choose a new folder name.") }
+            return nil
+        }
+        return url
+    }
+
     func chooseWorkspace() {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
@@ -473,14 +589,7 @@ final class Model: ObservableObject {
             guard picker.runModal() == .OK else { return }
             binaries = picker.urls
         }
-        let save = NSSavePanel()
-        save.message = "Choose a name for a new investigation folder."
-        save.nameFieldStringValue = sample ? "StateUniversal" : "Investigation"
-        save.prompt = "Create"
-        guard save.runModal() == .OK, let url = save.url else { return }
-        guard !FileManager.default.fileExists(atPath: url.path) else {
-            return reject("Choose a new folder name.")
-        }
+        guard let url = chooseNewFolder(named: sample ? "StateUniversal" : "Investigation") else { return }
         open(url, binaries: binaries, sample: sample)
     }
 

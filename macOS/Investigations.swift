@@ -75,6 +75,7 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         file.addItem(.separator())
         add("Import Reports…", #selector(addReports), "i", to: file)
         add("Import Object Files…", #selector(objects), to: file)
+        add("Explain Crash Report…", #selector(explainCrash), to: file)
         file.addItem(.separator())
         add("Reload Shared Selection", #selector(reload), "r", to: file)
         add("Save Note", #selector(save), "s", to: file)
@@ -186,6 +187,7 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
     @objc func example() { model.create(sample: true) }
     @objc func objects() { model.create(objectsOnly: true) }
     @objc func addReports() { model.addReports() }
+    @objc func explainCrash() { model.explainCrash() }
     @objc func reload() { if let folder = model.folder { model.open(folder) } }
     @objc func save() { model.saveNote() }
     @objc func export() { model.exportHTML() }

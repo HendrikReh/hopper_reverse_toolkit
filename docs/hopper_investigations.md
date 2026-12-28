@@ -4,7 +4,7 @@ Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the t
 
 [![The StateUniversal decision in Hopper Investigations branches into paths A and B, each with its values, condition and evidence steps](assets/investigations/light.png)](assets/investigations/light.png)
 
-This guide describes the current source. The [2.4.0 download](#install-the-mac-app) has the same tabs and commands, without the help icons, the guide window and the path letters.
+This guide describes the current source. The [2.4.0 download](#install-the-mac-app) has the same tabs, without the help icons, the guide window, the path letters and the [crash report view](#explain-a-crash-report). It cannot open an investigation that contains a crash report.
 
 ## Install the Mac app
 
@@ -78,7 +78,7 @@ Search the sidebar (⌘F) for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID
 
 [![The help for Possible results explains paths, conditions, hints and evidence steps next to the table](assets/investigations/help.png)](assets/investigations/help.png)
 
-[![The guide window lists twelve topics from Getting started to Keyboard shortcuts](assets/investigations/guide.png)](assets/investigations/guide.png)
+[![The guide window lists thirteen topics from Getting started to Keyboard shortcuts](assets/investigations/guide.png)](assets/investigations/guide.png)
 
 VoiceOver reads the same explanations. **Online Documentation** in the Help menu opens this guide in your browser.
 
@@ -150,6 +150,40 @@ Choose **Ask About This…** in the app to set the current report as the workspa
 > Use hrt_get_context, then hrt_inspect with evidence detail. Can x0 equal 2 when x1 equals 9? Preserve the joint outcomes and cite the report ID, step numbers and addresses. Use hrt_search to find the subtotal call and the two stores.
 
 Saved-only mode gives the connected client access to **all saved reports in this workspace**. Keep separate cases in separate folders. The app never starts a chat or sends a prompt. Your client controls what it sends to an assistant. Live analysis and verification require an explicitly configured `--binary`.
+
+## Explain a crash report
+
+Find where a program was when it crashed and which of its instructions led there. You need the crash report and the same build of the program. The app reads both and never runs the program.
+
+1. Choose **Explain a Crash Report…** on the welcome screen, **File → Explain Crash Report…** or **Import → Crash Report…** in the toolbar.
+2. Select the `.ips` file. **Choose File…** starts in `~/Library/Logs/DiagnosticReports`, where macOS keeps them. You can also copy the complete report from the crash dialog or Console and click **Paste**.
+3. Select the app or the Mach-O file that crashed.
+4. Save the result in the open investigation if it contains this program, or in a new one.
+
+[![A crash report leads with the function to look at first, its call instruction, the exception message and a note that the crash address only shows where the process was stopped](assets/investigations/crash.png)](assets/investigations/crash.png)
+
+**Where to look first** names the frame of your program that is closest to the crash, with its instruction and bytes. After an uncaught exception, that is the call that led to the throw. The crash address then only shows where macOS ended the process, and the app says so. This is a place to start. A backtrace does not prove the cause.
+
+[![The exception backtrace marks the frame that threw, the frame to look at first and the frames confirmed in the binary, and folds five system frames into one row](assets/investigations/backtrace.png)](assets/investigations/backtrace.png)
+
+The icon beside each frame says how much is known about it.
+
+| Icon | Meaning |
+|---|---|
+| Green check mark | The instruction is in this binary. Click the row to inspect it. |
+| Dashed circle | macOS recorded the frame. It is in another file, so there are no bytes to cite. Hover to see why. |
+| Orange question mark | The instruction before the return address is not a call. The frame may be wrong. |
+
+Switch between **Exception** and **Crashed thread** when the report has both. Long runs of system frames and the middle of very long backtraces fold into one row. Click it to open them. **Recorded by macOS** lists what the binary cannot confirm, such as exception codes and messages. Open **Registers of the crashed thread** for the recorded values.
+
+**Different build** means that the build ID in the crash report does not match the program you selected. The recorded facts stay readable, without addresses. Choose **Use Another Build…** and select the program that crashed.
+
+**Verify Binary…** checks the cited instructions again. It cannot check what macOS recorded.
+
+> [!IMPORTANT]
+> The saved report leaves out dates, full paths and identifiers for you and your Mac. Exception messages, symbol names and register values stay and can contain data from the app. Read the report before you export it or share it with an assistant.
+
+See [Explain an Apple crash report](hopper_crash.md) for the command line, the rules behind each frame and the limits.
 
 ## Import object files
 

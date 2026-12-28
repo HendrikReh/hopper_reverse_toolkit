@@ -39,6 +39,14 @@ struct Inspector: View {
                         .foregroundStyle(.secondary)
                 }.accessibilityElement(children: .combine)
             }
+            if let uses = detail.crash?.uses(of: step.address), !uses.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let meaning = detail.crash?.frames.first(where: { $0.address == step.address })?.meaning {
+                        Text(meaning)
+                    }
+                    Text(uses.joined(separator: ", ")).foregroundStyle(.secondary)
+                }.font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             field(report.isObject ? "Slice file offset" : "Address", step.address)
             field(report.isObject ? "Record bytes" : "Instruction bytes", step.bytes)
             Button {
@@ -60,16 +68,27 @@ struct Inspector: View {
     private var verification: some View {
         VStack(alignment: .leading, spacing: 8) {
             title("Verification", .verification)
-            if let check = model.verification {
+            if detail.crash?.matched == false {
+                Text("This crash comes from a different build, so there is nothing to verify.").font(.callout)
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if let check = model.verification {
                 Label(check.title, systemImage: check.icon).foregroundStyle(check.color)
                 Text(check.message ?? "").font(.callout).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("The saved report is intact, but it has not been checked against the original binary.")
+                Text(
+                    report.isCrash
+                        ? "The saved report is intact. Verify checks the cited instructions again, not what macOS recorded."
+                        : "The saved report is intact, but it has not been checked against the original binary.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Button(model.verification == nil ? "Verify Binary…" : "Verify Again…", action: model.verify)
-                .help("Choose the original file and compare it with this report (⇧⌘B)")
+            if detail.crash?.matched == false {
+                Button("Use Another Build…", action: model.explainCrash)
+                    .help("Explain the crash report again with the program that crashed")
+            } else {
+                Button(model.verification == nil ? "Verify Binary…" : "Verify Again…", action: model.verify)
+                    .help("Choose the original file and compare it with this report (⇧⌘B)")
+            }
         }.card(tint: model.verification?.color, padding: 14)
     }
 

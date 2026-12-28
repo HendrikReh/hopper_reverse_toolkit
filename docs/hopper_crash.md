@@ -15,6 +15,8 @@ macOS keeps crash reports in `~/Library/Logs/DiagnosticReports`. Select the Mach
 pbpaste | python3 hopper_crash.py - Shop.app/Contents/MacOS/Shop
 ```
 
+Prefer a window? [Hopper Investigations](hopper_investigations.md#explain-a-crash-report) shows the same explanation with a backtrace you can click. It also accepts the app folder.
+
 ## Read an explanation
 
 This program asked an array for a sixth element. AppKit caught the exception and then stopped the process, so the crashing instruction itself says nothing about the array.

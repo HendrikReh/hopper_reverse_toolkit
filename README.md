@@ -37,7 +37,7 @@
 3. Select the arm64e decision at `0x1000014cc`. In **Evidence**, inspect steps **#1–#3**. In **Compare**, choose the arm64 decision at `0x10000138c`. Both reports show the same candidate pairs at different addresses.
 4. Use **Verify Binary…** with the original `examples/StateUniversal` to check the slice identity, bytes and findings. Keep analyst observations in **Notes**. **Export HTML** creates a self-contained review without those notes.
 
-New to these reports? Hover over a question mark in the app for a short answer, click it for every term, or press ⌘? for the [built-in guide](docs/hopper_investigations.md#get-help-while-you-read). The help and the reworked views are [part of the current source](CHANGELOG.md#unreleased). Version 2.4.0 has the same tabs and commands without them.
+New to these reports? Hover over a question mark in the app for a short answer, click it for every term, or press ⌘? for the [built-in guide](docs/hopper_investigations.md#get-help-while-you-read). The help and the reworked views are [part of the current source](CHANGELOG.md#unreleased). Version 2.4.0 has the same tabs without them.
 
 [Explore the app walkthrough](docs/hopper_investigations.md) for search, citations, stale reports and the light and dark appearance switch.
 
@@ -63,6 +63,10 @@ To resume in a new conversation, [connect Codex or Claude Code](docs/hopper_mcp.
 ### Inspect a Mach-O object
 
 Choose **File → Import Object Files…** and open [Relocation.o](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.4.0/Relocation.o). Search for `_add` under **Evidence**. The `BRANCH26` relocation names an undefined symbol whose final address depends on linking. Citations use offsets within the selected slice. [Inspect the symbol table and relocations](docs/hopper_investigations.md#import-object-files) or [read the C source](examples/Relocation.c).
+
+### Explain a crash report
+
+Choose **File → Explain Crash Report…**, select an `.ips` file or paste the report text, then select the program that crashed. The app shows which of its frames to look at first, with the instruction and bytes behind it, and keeps what macOS recorded apart from what the binary confirms. [Read a crash report in the app](docs/hopper_investigations.md#explain-a-crash-report) or [use the command line](docs/hopper_crash.md). This is part of the current source and not of version 2.4.0.
 
 ## Table of contents
 
@@ -216,6 +220,7 @@ The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments
 |---|---:|---|
 | `macOS/` and `tools/build_app.py` | 2.4.0 | Build the native Hopper Investigations app and run its Swift checks |
 | `investigations.py` | 2.4.0 | Connect the app to the local workspace and review tools |
+| `hopper_crash.py` | Unreleased | Match an Apple crash report to the same build and cite the instructions behind it |
 | `hopper_object.py` | 2.4.0 | Read sections, symbols and relocations in Apple Silicon object slices |
 | `hopper_toolkit.py` | 2.4.0 | Choose an explainer for the selected instruction |
 | `hopper_explain_memory.py` | 2.4.0 | Inspect integer loads, stores and candidate field layouts |
@@ -247,7 +252,8 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 | Document | Covers |
 |---|---|
-| [Hopper Investigations](docs/hopper_investigations.md) | Mac app, persistent workspaces, object import and evidence citations |
+| [Hopper Investigations](docs/hopper_investigations.md) | Mac app, persistent workspaces, object import, crash reports and evidence citations |
+| [Explain an Apple crash report](docs/hopper_crash.md) | Command line, evidence rules, privacy and limits for `.ips` files |
 | [Hopper Toolkit](docs/hopper_toolkit.md) | Automatic selection, investigation handoff and verified batches |
 | [Ask About This with MCP](docs/hopper_mcp.md) | Local server, client setup, saved-only mode and twelve read-only tools |
 | [Review saved investigations](docs/hopper_review.md) | Offline search, verification, comparisons and HTML export |

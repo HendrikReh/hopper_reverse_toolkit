@@ -1,6 +1,7 @@
 """Build, check and package the Apple Silicon macOS app with Command Line Tools."""
 
 import argparse
+import json
 import plistlib
 import shutil
 import subprocess
@@ -78,6 +79,57 @@ def example(dest):
                 workspace.share(h.inspect_site(ctx, 0x100000000 + offset)[1])
 
 
+def crash_sample(stage):
+    """A small program and a report of its null pointer read. The program is never run."""
+    binary = stage / "Shop"
+    run("xcrun", "clang", "-arch", "arm64", "-O1", "tests/fixtures/Crash.c", "-o", binary)
+    names = subprocess.run(
+        ["xcrun", "nm", binary], check=True, capture_output=True, text=True
+    ).stdout.split("\n")
+    symbols = {n.split()[2]: int(n.split()[0], 16) for n in names if " T " in n}
+    image, _ = h.select_image(binary, "arm64")
+    base = int(image["preferred_base"], 16)
+
+    def frame(index, offset, symbol, location):
+        return {"imageIndex": index, "imageOffset": offset, "symbol": symbol, "symbolLocation": location}
+
+    registers = [{"value": 0}] * 29
+    body = {
+        "procName": "Shop",
+        "osVersion": {"train": "macOS 27.3", "build": "26C62"},
+        "exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV", "rawCodes": [1, 24]},
+        "faultingThread": 0,
+        "threads": [
+            {
+                "triggered": True,
+                "queue": "com.apple.main-thread",
+                "threadState": {"flavor": "ARM_THREAD_STATE64", "x": registers},
+                "frames": [
+                    frame(0, symbols["_read_node"] - base, "read_node", 0),
+                    frame(0, symbols["_main"] - base + 4, "main", 4),  # Follows no call.
+                    frame(1, 6652, "start", 6652),
+                ],
+            }
+        ],
+        "usedImages": [
+            {"name": "Shop", "arch": "arm64", "uuid": image["uuid"], "base": 1 << 32, "size": 1 << 20},
+            {
+                "name": "dyld",
+                "arch": "arm64e",
+                "uuid": "01010101-0101-0101-0101-010101010101",
+                "path": "/usr/lib/dyld",
+                "base": 6 << 30,
+                "size": 1 << 20,
+            },
+        ],
+        "sharedCache": {"base": 6 << 30, "size": 1 << 30},
+    }
+    report = stage / "Shop.ips"
+    header = {"bug_type": "309", "app_version": "1.2", "build_version": "45"}
+    report.write_text(json.dumps(header) + "\n" + json.dumps(body))
+    return report, binary
+
+
 def build(stage):
     app = stage / f"{NAME}.app"
     contents = app / "Contents"
@@ -129,7 +181,7 @@ def build(stage):
     )
     sample = stage / "Relocation.o"
     run("xcrun", "clang", "-arch", "arm64", "-O1", "-c", "examples/Relocation.c", "-o", sample)
-    run(checks, resources, sample)
+    run(checks, resources, sample, *crash_sample(stage))
     sources = sorted((ROOT / "macOS").glob("*.swift"))
     run(*SWIFTC, "-O", *sources, "-o", contents / "MacOS" / PRODUCT)
     run("codesign", "--force", "--sign", "-", app)

@@ -460,8 +460,7 @@ class RoundTrip(Case):
         # Every step has bytes. Facts recorded by macOS travel separately.
         for step in detail["steps"]:
             self.assertRegex(step["bytes"], r"^0x[0-9a-f]{8}$")
-        self.assertEqual(detail["recorded"]["exception"]["type"], "EXC_BREAKPOINT")
-        self.assertTrue(detail["unchecked"])
+        self.assertEqual(detail["crash"]["exception"], "EXC_BREAKPOINT")
         checked = self.call("verify", report=rid, binary=str(self.binary))
         self.assertEqual(checked["status"], "verified")
         self.assertIn("were not checked", checked["message"])
@@ -516,9 +515,77 @@ class RoundTrip(Case):
     def test_unregistered_binary(self):
         other = self.folder / "Other"
         other.write_bytes(program([RET]))
-        with self.assertRaisesRegex(ValueError, "Image mismatch"):
+        with self.assertRaisesRegex(ValueError, "Image mismatch.*new investigation"):
             self.call("crash", paths=[self.file], binary=other)
         self.assertEqual(self.call("open")["reports"], [])
+
+    def test_new_investigation(self):
+        root = self.folder / "New"
+        request = {"operation": "crash", "workspace": str(root), "binary": self.binary, "create": True}
+        bad = self.folder / "bad.ips"
+        bad.write_text("not a crash report")
+        # An unreadable report must not leave an empty investigation behind.
+        with self.assertRaises(ValueError):
+            app.execute({**request, "paths": [bad]})
+        self.assertFalse(root.exists())
+        shown = app.execute({**request, "paths": [self.file]})
+        self.assertEqual((shown["imageCount"], len(shown["reports"])), (1, 1))
+        # An existing folder is never reused.
+        with self.assertRaises(OSError):
+            app.execute({**request, "paths": [self.file]})
+
+    def view(self, report, **kwargs):
+        self.file.write_bytes(data(report))
+        rid = self.call("crash", paths=[self.file], binary=self.binary)["selected"]
+        return self.call("detail", report=rid)["crash"]
+
+    def test_app_view_of_an_exception(self):
+        text = "*** Terminating app due to uncaught exception 'NSRangeException'"
+        shown = self.view(exception(asi={"CoreFoundation": [text]}))
+        self.assertTrue(shown["matched"])
+        self.assertEqual(shown["stopped"], "+[NSApplication _crashOnException:]")
+        self.assertEqual(shown["messages"], [{"image": "CoreFoundation", "text": text}])
+        self.assertEqual((shown["release"], shown["system"]), ("1.2 (45)", "macOS 27.3 (26C62)"))
+        self.assertEqual([b["name"] for b in shown["backtraces"]], ["exception", "thread"])
+        frames = shown["backtraces"][0]["frames"]
+        self.assertEqual([f["index"] for f in frames if f["threw"]], [2])
+        self.assertEqual([f["index"] for f in frames if f["lead"]], [3])
+        # Every frame is either confirmed with an address or says why it is not.
+        for backtrace in shown["backtraces"]:
+            for row in backtrace["frames"]:
+                self.assertNotEqual("address" in row, "reason" in row)
+        self.assertEqual((frames[3]["address"], frames[3]["role"]), (hex(SITE + 4 * MAIN), "call"))
+        self.assertIn("the function before", frames[2]["label"])
+        self.assertFalse(any(f["lead"] or f["threw"] for f in shown["backtraces"][1]["frames"]))
+        self.assertNotIn(SECRET, json.dumps(shown))
+
+    def test_app_view_of_a_bad_access(self):
+        fault = "KERN_INVALID_ADDRESS at 0x0000000000000018"
+        trap = {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV", "subtype": fault, "rawCodes": [1, 24]}
+        shown = self.view(bad_access(exception=trap))
+        self.assertIsNone(shown["stopped"])
+        self.assertEqual((shown["signal"], shown["subtype"]), ("SIGSEGV", fault))
+        self.assertEqual([b["name"] for b in shown["backtraces"]], ["thread"])
+        first = shown["backtraces"][0]["frames"][0]
+        self.assertEqual((first["lead"], first["threw"], first["role"]), (True, False, "pc"))
+        self.assertEqual(shown["registers"][0], {"name": "x0", "value": "0x0", "note": None})
+
+    def test_app_view_of_a_signal_handler(self):
+        frames = [
+            frame("libsystem_kernel.dylib", 8, "__pthread_kill", 8),
+            frame("Shop", at(6), "on_signal", 12),
+            frame("libsystem_kernel.dylib", 56, "_sigtramp", 56),
+            frame("Shop", at(LOAD), "read_node"),
+        ]
+        shown = self.view(crash_report(frames))["backtraces"][0]["frames"]
+        self.assertEqual([f["index"] for f in shown if f["lead"]], [3])
+        self.assertEqual([f["index"] for f in shown if f["interrupted"]], [3])
+
+    def test_app_view_of_a_different_build(self):
+        shown = self.view(Builds.other_build(self))
+        self.assertFalse(shown["matched"])
+        self.assertEqual(shown["ran"]["uuid"], "02020202-0202-0202-0202-020202020202")
+        self.assertFalse(any("address" in f for b in shown["backtraces"] for f in b["frames"]))
 
     def test_compare(self):
         first = self.call("crash", paths=[self.file], binary=self.binary)["selected"]
