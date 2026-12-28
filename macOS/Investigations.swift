@@ -17,22 +17,11 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         withExtendedLifetime(delegate) { app.run() }
     }
 
-    static func makeWindow(_ model: Model) -> NSWindow {
-        let controller = NSHostingController(rootView: RootView().environmentObject(model))
-        controller.sceneBridgingOptions = [.toolbars, .title]
-        let window = NSWindow(contentViewController: controller)
-        window.styleMask.insert(.fullSizeContentView)
-        window.toolbarStyle = .unified
-        window.title = "Hopper Investigations"
-        window.setContentSize(NSSize(width: 1220, height: 768))
-        return window
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
         model.openGuide = { [weak self] topic in self?.showGuide(topic) }
         NSApp.appearance = model.theme.appearance.flatMap(NSAppearance.init(named:))
-        window = Self.makeWindow(model)
+        window = RootView.makeWindow(model)
         window.center()
         window.delegate = self
         window.isReleasedWhenClosed = false

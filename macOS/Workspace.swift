@@ -5,6 +5,17 @@ struct RootView: View {
     @EnvironmentObject var model: Model
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
+    static func makeWindow(_ model: Model) -> NSWindow {
+        let controller = NSHostingController(rootView: RootView().environmentObject(model))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask.insert(.fullSizeContentView)
+        window.toolbarStyle = .unified
+        window.title = "Hopper Investigations"
+        window.setContentSize(NSSize(width: 1220, height: 768))
+        return window
+    }
+
     var body: some View {
         Group {
             if let folder = model.folder { workspace(folder) } else { Welcome() }
@@ -32,6 +43,8 @@ struct RootView: View {
     }
 
     // Keep controls enabled while a report loads. Disabling them flickers and drops keyboard focus.
+    // Block clicks on the content, not on the whole column. Otherwise macOS drops the column's safe area
+    // while busy, and the report slides under the sidebar and the toolbar.
     private func workspace(_ folder: URL) -> some View {
         NavigationSplitView(columnVisibility: $model.sidebar) {
             Sidebar().toolbar(removing: .sidebarToggle)
@@ -39,16 +52,15 @@ struct RootView: View {
         } detail: {
             Group {
                 if let report = model.report, let detail = model.detail {
-                    Review(report: report, detail: detail)
+                    Review(report: report, detail: detail).allowsHitTesting(!model.busy)
                         .inspector(isPresented: $model.inspector) {
-                            Inspector(report: report, detail: detail)
+                            Inspector(report: report, detail: detail).allowsHitTesting(!model.busy)
                                 .inspectorColumnWidth(min: 230, ideal: 260, max: 360)
                         }
                 } else {
-                    EmptyWorkspace()
+                    EmptyWorkspace().allowsHitTesting(!model.busy)
                 }
             }
-            .allowsHitTesting(!model.busy)
         }
         .navigationTitle(folder.lastPathComponent)
         .navigationSubtitle(model.counts)
