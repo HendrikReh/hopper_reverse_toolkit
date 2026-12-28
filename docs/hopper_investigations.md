@@ -2,7 +2,9 @@
 
 Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the two recorded paths? Open the six bundled reports, follow the evidence and carry the same question into a new assistant conversation.
 
-[![The StateUniversal decision in Hopper Investigations with one row per path, its condition and its evidence steps](assets/investigations/light.png)](assets/investigations/light.png)
+[![The StateUniversal decision in Hopper Investigations branches into paths A and B, each with its values, condition and evidence steps](assets/investigations/light.png)](assets/investigations/light.png)
+
+This guide describes the current source. The [2.4.0 download](#install-the-mac-app) has the same tabs and commands, without the help icons, the guide window and the path letters.
 
 ## Install the Mac app
 
@@ -44,24 +46,41 @@ submitting to Apple.
 
 ## Start with the example
 
-1. Choose **Create StateUniversal Example…**. Enter a new folder name in a writable location. The app copies the reports into that folder. Each copy is independent.
-2. Under **arm64e** in the sidebar, select `0x1000014cc`. Reports are grouped by slice in address order, and each row shows the selected instruction and its possible values. **Shared** marks the report that Hopper and connected assistants start from. Browsing another report leaves that selection intact.
-3. Read **Possible results** row by row. Each row is one path with its values, condition and evidence. In this example the condition is signed greater than 31. Both conditional selects consume the same flags.
+1. Choose **Create StateUniversal Example…**. On a first visit the welcome screen suggests it. Enter a new folder name in a writable location. The app copies the reports into that folder. Each copy is independent.
 
-| Subtotal from the call at `0x1000014c0` | Greater than 31 | x0 | x1 |
-|---:|:---:|---:|---:|
-| 27 | False | 2 | 3 |
-| 43 | True | 7 | 9 |
+[![The welcome screen explains how to select, read and check, and suggests the StateUniversal example](assets/investigations/welcome.png)](assets/investigations/welcome.png)
+
+2. Under **arm64e** in the sidebar, select `0x1000014cc`. Reports are grouped by slice in address order, and each row shows the selected instruction and its possible values. An icon tells decisions, calls and memory accesses apart. **Shared** marks the report that Hopper and connected assistants start from. Browsing another report leaves that selection intact.
+3. Read **Possible results** row by row. The lines lead from the selected instruction to one row per path, with its values, condition and evidence. In this example the condition is signed greater than 31. Both conditional selects consume the same flags.
+
+| Path | Subtotal from the call at `0x1000014c0` | Greater than 31 | x0 | x1 |
+|:---:|---:|:---:|---:|---:|
+| A | 27 | False | 2 | 3 |
+| B | 43 | True | 7 | 9 |
 
 The two rows are static candidates. Neither supports `(2, 9)`. Stored values can change through aliases and calls whose effects are unknown. See the [StateUniversal walkthrough](state-universal.md) for the corresponding source.
 
-4. Click **#2** in a row to inspect the first `csel` at `0x1000014d0` beside the findings. Click **#1** for the comparison and **#3** for the second select at `0x1000014dc`. Choose **Show in Evidence** to see the step in the full trace. There, filter by instruction, address or bytes, or select **Cited only** to keep the steps that support a finding.
+Under **When**, `0x100000c10 bit 0 = 1` means that bit 0 of the value produced at that address is 1. Click it to inspect the instruction. The buttons above the findings count the results, unresolved values and limits of a report and scroll to them.
+
+4. Click **#2** in a row to inspect the first `csel` at `0x1000014d0` beside the findings. Click **#1** for the comparison and **#3** for the second select at `0x1000014dc`. Choose **Show in Evidence** to see the step in the full trace. There, filter by instruction, address or bytes, or select **Cited only** to keep the steps that support a finding. The letters beside a step name the paths that cite it.
 5. Choose **Copy Citation** (⇧⌘C) to copy the full report ID, architecture, report site, step number, address, instruction and bytes. The local MCP server uses the same step numbers.
 6. Select step **#4** at `0x1000014c0`. In the inspector, open the related call report to see the candidate subtotals 27 and 43. The sidebar also contains the caller at `0x100000f28` and the stores at `0x100000f30` and `0x100000f38`.
 
 [![Evidence step two selected at 0x1000014d0 with its instruction bytes and Copy Citation control](assets/investigations/evidence.png)](assets/investigations/evidence.png)
 
 Search the sidebar (⌘F) for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID prefix. Search includes supporting addresses, so an address may match several reports. **Match in evidence** marks a report found only through its supporting steps. Use **File → Reload Shared Selection** (⌘R) to return to the shared report. On the next launch, use **Resume** or **Open Investigation…** and select the folder or its `manifest.json`.
+
+### Get help while you read
+
+- **Hover** over a question mark for a one-sentence answer. Buttons, tabs, column headings and conditions have tooltips too.
+- **Click** the question mark to see the terms used in that part of the window, such as *candidate*, *opaque call* or *slice*.
+- Choose **Help → Hopper Investigations Guide** (⌘?) or the question mark in the toolbar to read every topic in one window. Keep it open beside a report.
+
+[![The help for Possible results explains paths, conditions, hints and evidence steps next to the table](assets/investigations/help.png)](assets/investigations/help.png)
+
+[![The guide window lists twelve topics from Getting started to Keyboard shortcuts](assets/investigations/guide.png)](assets/investigations/guide.png)
+
+VoiceOver reads the same explanations. **Online Documentation** in the Help menu opens this guide in your browser.
 
 ### Keyboard shortcuts
 
@@ -74,6 +93,7 @@ Search the sidebar (⌘F) for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID
 | ⇧⌘B | Verify the report against a binary |
 | ⇧⌘A | Ask About This… |
 | ⌃⌘S and ⌥⌘I | Show or hide the sidebar and the inspector |
+| ⌘? | Open the guide |
 
 ## Bring in a selection from Hopper
 
@@ -97,7 +117,7 @@ Return to the arm64e decision and select **Compare**. Choose the arm64 decision 
 
 [![Comparison of the same reported outcomes at two different slice addresses](assets/investigations/compare.png)](assets/investigations/compare.png)
 
-**Not verified** in the report header means the app has checked the stored report against its ID and manifest, but not against the original binary. Click it or choose **Verify Binary…** (⇧⌘B) and select `examples/StateUniversal` to check slice identity, bytes and reproduced findings. A different build or missing slice is stale. An edited report fails its content check. Verification never replaces the stored evidence. Recheck after reopening or switching reports.
+**Not verified · Verify…** in the report header means the app has checked the stored report against its ID and manifest, but not against the original binary. Click it or choose **Verify Binary…** (⇧⌘B) and select `examples/StateUniversal` to check slice identity, bytes and reproduced findings. A different build or missing slice is stale. An edited report fails its content check. Verification never replaces the stored evidence. Recheck after reopening or switching reports.
 
 ## Keep notes and export a review
 

@@ -6,6 +6,8 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
     private let model = Model()
     private var window: NSWindow!
     private var aboutWindow: NSWindow?
+    private let help = Guide()
+    private var guideWindow: NSWindow?
 
     static func main() {
         let delegate = Investigations()
@@ -28,6 +30,7 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
+        model.openGuide = { [weak self] topic in self?.showGuide(topic) }
         NSApp.appearance = model.theme.appearance.flatMap(NSAppearance.init(named:))
         window = Self.makeWindow(model)
         window.center()
@@ -117,13 +120,23 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
             withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windows
+
+        let help = submenu("Help")
+        add("Hopper Investigations Guide", #selector(openGuide), "?", to: help)
+        for topic in [HelpTopic.start, .results, .shortcuts] {
+            add(topic.title.capitalized, #selector(openTopic), to: help)
+            help.items.last?.representedObject = topic.rawValue
+        }
+        help.addItem(.separator())
+        add("Online Documentation", #selector(openDocumentation), to: help)
+        NSApp.helpMenu = help
         return menu
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let report = model.report != nil
         switch item.action {
-        case #selector(about): return true
+        case #selector(about), #selector(openGuide), #selector(openTopic), #selector(openDocumentation): return true
         case #selector(setTheme):
             item.state = item.representedObject as? String == model.theme.rawValue ? .on : .off
             return true
@@ -154,6 +167,19 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
             aboutWindow?.center()
         }
         aboutWindow?.makeKeyAndOrderFront(nil)
+    }
+    @objc func openGuide() { showGuide(help.topic) }
+    @objc func openTopic(_ item: NSMenuItem) {
+        if let topic = (item.representedObject as? String).flatMap(HelpTopic.init(rawValue:)) { showGuide(topic) }
+    }
+    @objc func openDocumentation() { NSWorkspace.shared.open(Guide.documentation) }
+    private func showGuide(_ topic: HelpTopic) {
+        help.topic = topic
+        if guideWindow == nil {
+            guideWindow = help.makeWindow()
+            guideWindow?.center()
+        }
+        guideWindow?.makeKeyAndOrderFront(nil)
     }
     @objc func newCase() { model.create() }
     @objc func openCase() { model.chooseWorkspace() }

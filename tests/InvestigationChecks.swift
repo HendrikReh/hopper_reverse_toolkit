@@ -73,8 +73,26 @@ struct InvestigationChecks {
         precondition(missing == nil)
     }
 
+    /// Every help icon needs a tooltip that stands alone and terms that fit in a popover.
+    static func checkGuidance() {
+        precondition(Set(HelpTopic.allCases.map(\.title)).count == HelpTopic.allCases.count)
+        for topic in HelpTopic.allCases {
+            precondition(topic.summary.hasSuffix(".") && topic.summary.count <= 100, topic.title)
+            precondition((3...12).contains(topic.items.count), topic.title)
+            precondition(Set(topic.items.map(\.term)).count == topic.items.count, topic.title)
+            for item in topic.items {
+                precondition(!item.term.isEmpty && (4...260).contains(item.text.count), item.term)
+                precondition(!item.text.contains("…."), item.term)
+            }
+        }
+        precondition(HelpTopic.confidence.items.map(\.term) == Confidence.allCases.map(\.title))
+        for (index, tab) in Section.allCases.enumerated() { precondition(tab.tip.hasSuffix("(⌘\(index + 1))")) }
+        precondition([0, 1, 25, 26].map(Detail.pathName) == ["A", "B", "Z", "27"])
+    }
+
     @MainActor
     static func main() async throws {
+        checkGuidance()
         let engine = Engine(resources: URL(fileURLWithPath: CommandLine.arguments[1]))
         await checkAbout(engine)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -93,8 +111,13 @@ struct InvestigationChecks {
         precondition(detail.paths.map { $0.guards?.first?.value } == [0, 1])
         precondition(detail.paths[0].guards?.first?.text == "0x100000c10 bit 0 = 0")
         precondition(detail.paths[0].guards?.first?.label == "--rush")
-        precondition(detail.paths(citing: 1) == "Paths 1, 2" && detail.paths(citing: 31) == "Path 1")
+        precondition(detail.paths(citing: 1) == "Paths A, B" && detail.paths(citing: 31) == "Path A")
         precondition(detail.paths(citing: 4) == nil && detail.cited == [1, 2, 3, 31, 33])
+        precondition(detail.pathIndexes(citing: 33) == [1] && detail.pathIndexes(citing: 4).isEmpty)
+        let condition = detail.paths[1].guards![0]
+        precondition(detail.step(for: condition)?.instruction == "bl 0x100001050")
+        precondition(condition.explanation == "On this path, bit 0 of the value produced at 0x100000c10 is 1.")
+        precondition(report.result == report.preview)
         precondition(report.preview == "(x0, x1) = (2, 3) or (7, 9)")
         precondition(!report.matchesOnlyEvidence("14cc") && report.matchesOnlyEvidence("movk"))
         let slices = snapshot.slices(matching: "")
