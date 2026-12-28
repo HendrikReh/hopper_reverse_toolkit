@@ -165,7 +165,7 @@ code, pre { font-family: var(--mono); }
 .investigations p, .investigations figcaption { color: #d3e6c9; }
 .investigations :is(p, figcaption) a { color: var(--lime); }
 .tabs { display: flex; gap: 6px; overflow-x: auto; margin-top: 44px; scrollbar-width: none; }
-.tabs button { flex: none; min-height: 46px; padding: 0 18px; border-radius: 9px; font-weight: 600; color: #cfe3c5; }
+.tabs button { flex: none; min-height: 46px; padding: 0 clamp(10px, 1vw, 18px); border-radius: 9px; font-weight: 600; color: #cfe3c5; }
 .tabs button:hover { background: #ffffff17; color: white; }
 .tabs button[aria-selected=true] { background: var(--lime); color: #0a2b17; }
 .tabs button:focus-visible { outline-offset: -4px; outline-color: white; }
