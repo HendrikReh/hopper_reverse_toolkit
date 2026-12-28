@@ -24,6 +24,7 @@ ENGINE = (
     "investigations.py",
     "_review_page.py",
     "_workspace.py",
+    "hopper_crash.py",
     "hopper_mcp.py",
     "hopper_object.py",
     "hopper_review.py",

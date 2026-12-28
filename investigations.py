@@ -5,13 +5,13 @@ own engine directory (or this source checkout), never a workspace.
 """
 
 import json
-import re
 import sys
 from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import hopper_crash as crashes
 import hopper_mcp as mcp
 import hopper_object as objects
 import hopper_review as review
@@ -62,6 +62,8 @@ def preview(report, proof):
     """Summarize saved results for the list. Values on one path stay together."""
     if report.get("kind") == "object":
         return ""
+    if report.get("kind") == "crash":
+        return report["findings"][0]["text"][:300]
     findings, _ = mcp.summarize(report, proof)
     paths = [f["outputs"] for f in findings if f.get("outputs")]
     names = sorted({name for path in paths for name in path})
@@ -94,7 +96,15 @@ def describe(row):
     if "callee" in row:
         inner = describe(row["callee"])
         return {**inner, "title": "In the called function: " + inner["title"]}
-    for key, name in (("sections", "Section"), ("symbols", "Symbol"), ("relocations", "Relocation")):
+    for key, name in (
+        ("sections", "Section"),
+        ("symbols", "Symbol"),
+        ("relocations", "Relocation"),
+        ("exception", "Exception"),
+        ("frames", "Frame"),
+        ("messages", "Message"),
+        ("instructions", "Instruction"),
+    ):
         if key in row:
             rest = dict(row[key])
             title = rest.pop("name", None) or rest.pop("symbol", None) or rest.pop("type", None)
@@ -156,7 +166,7 @@ def snapshot(ws):
     selected = ws.selected()
     for rid, record in ws.records():
         report = primary_report(record)
-        if not re.fullmatch(r"0x[0-9a-f]{1,16}", review.site(report)):
+        if not review.valid_site(report):
             raise ValueError("Invalid report address")
         info = review.describe_record(rid, report)
         proof = mcp.steps(record)
@@ -195,6 +205,8 @@ def verify(record, binary):
         if report.get("kind") == "object":
             objects.verify(binary, report)
             return {"status": "verified", "message": "Object slice and inventory reproduced."}
+        if report.get("kind") == "crash":
+            return crashes.check(binary, report)
         with review.AnalysisContext(binary, arch) as ctx:
             if image_identity(ctx.image) != image_identity(report["image"]):
                 return {
@@ -225,6 +237,15 @@ def execute(req):
         for record in records:
             ws.share(record)
         return snapshot(ws)
+    if op == "crash":
+        # Files or pasted text. Check every report before saving the first.
+        sources = [req["text"].encode()] if req.get("text") else map(crashes.read, req["paths"])
+        reports = [crashes.explain(raw, Path(req["binary"])) for raw in sources]
+        for item in reports:
+            ws.check(item)
+        for item in reports:
+            ws.share(item)
+        return snapshot(ws)
     if op == "export":
         ws.index()
         return {"status": "exported"}
@@ -247,6 +268,9 @@ def execute(req):
             limitations = list(review.limits(report))
             if len(proof) > 6:
                 limitations.append("Open Evidence to filter the complete inventory.")
+        extra = {}
+        if report.get("kind") == "crash":
+            extra = {k: report[k] for k in ("build", "confirmed", "recorded", "unchecked")}
         return {
             "id": rid,
             "version": report["version"],
@@ -258,6 +282,7 @@ def execute(req):
             "findings": findings,
             "limitations": limitations,
             "note": read_note(ws.file(rid + ".md", "notes")),
+            **extra,
         }
     if op == "compare":
         other = checked_id(req["other"])

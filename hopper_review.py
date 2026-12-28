@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
+import hopper_crash as crashes
 import hopper_object as objects
 from _review_page import card, render_page
 from _workspace import evidence, primary_report
@@ -38,6 +39,7 @@ TOOLS = {
 
 TOOLS["hopper_toolkit.py"] = "authentication"
 TOOLS["hopper_object.py"] = "object"
+TOOLS["hopper_crash.py"] = "crash"
 
 
 def read(path, *, preserve=False):
@@ -54,7 +56,7 @@ def read(path, *, preserve=False):
     if (
         not isinstance(image, dict)
         or not image.get("architecture")
-        or not re.fullmatch(r"0x[0-9a-f]{1,16}", site(report))
+        or not valid_site(report)
     ):
         raise ValueError("Missing address or image")
     return data if preserve else report
@@ -64,8 +66,20 @@ def site(report):
     return str(report.get("call_site") or report.get("site") or "")
 
 
+def valid_site(report):
+    """Only a crash report may lack an address, when no frame is in the selected binary."""
+    address = site(report)
+    if not address:
+        return report.get("kind") == "crash" and not report["confirmed"]
+    return re.fullmatch(r"0x[0-9a-f]{1,16}", address) is not None
+
+
 def facts(report):
     """Emit one path at a time. Never combine unrelated alternatives."""
+    if report.get("kind") == "crash":
+        for row in report["findings"]:
+            yield row["text"], row
+        return
     if report.get("kind") == "object":
         yield report["summary"], {"status": "confirmed"}
         for row in report["relocations"] + report["symbols"] + report["sections"]:
@@ -194,7 +208,7 @@ def records(inputs, *, preserve=False):
 
 def addresses(report):
     """Index structured instruction references, never substrings of display text."""
-    found = {site(report)}
+    found = {site(report)} - {""}
     pending = [report]
     while pending:
         item = pending.pop()
@@ -237,7 +251,11 @@ def describe_record(path, report):
         or report.get("summary")
         or report.get("mnemonic")
         or kind,
-        "observations": [label for label, _ in facts(report)],
+        "observations": [
+            # Keep what macOS recorded apart from what the binary confirms.
+            f"{row['status']}: {label}" if report.get("kind") == "crash" else label
+            for label, row in facts(report)
+        ],
         "references": addresses(report),
         "unresolved": limits(report),
     }
@@ -376,6 +394,9 @@ def semantic_rows(report, ambiguities=None, same_slice=False):
             for row in report[key]:
                 ignored = {"address", "offset", "reloff", "instruction"}
                 yield {key: {k: v for k, v in row.items() if k not in ignored}}
+        return
+    if report.get("kind") == "crash":
+        yield from crashes.semantic_rows(report)
         return
     if ambiguities is None:
         ambiguities = []
@@ -563,8 +584,11 @@ def verify(binary, inputs):
             if arch not in ("arm64", "arm64e"):
                 raise ValueError("Expected arm64 or arm64e")
             try:
+                status = "verified"
                 if report.get("kind") == "object":
                     objects.verify(binary, report)
+                elif report.get("kind") == "crash":
+                    status = crashes.verify(binary, report)["status"]
                 else:
                     if arch not in contexts:
                         contexts[arch] = stack.enter_context(AnalysisContext(binary, arch))
@@ -572,7 +596,7 @@ def verify(binary, inputs):
             except (TypeError, KeyError, AttributeError, ValueError) as error:
                 raise ValueError(f"{path}: {error}") from error
             result.append(
-                {"file": str(path), "site": site(report), "arch": arch, "status": "verified"}
+                {"file": str(path), "site": site(report), "arch": arch, "status": status}
             )
     return result
 

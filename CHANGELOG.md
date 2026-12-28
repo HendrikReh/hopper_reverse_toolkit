@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- [Explain an Apple crash report](docs/hopper_crash.md) from the command line. Match its frames to the same build, cite the instructions behind the crash and keep what macOS recorded apart from what the binary confirms.
+
 ## v2.4.0
 
 [Released 2026-12-23](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.4.0)
