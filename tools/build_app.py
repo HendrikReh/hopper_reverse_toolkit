@@ -121,6 +121,7 @@ def build(stage):
     run(
         *SWIFTC,
         "macOS/Core.swift",
+        "macOS/Guidance.swift",
         "macOS/Model.swift",
         "tests/InvestigationChecks.swift",
         "-o",

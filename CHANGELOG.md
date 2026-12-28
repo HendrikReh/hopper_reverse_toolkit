@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Get help where you need it](docs/hopper_investigations.md#get-help-while-you-read) in Hopper Investigations. Hover over a question mark for a short answer or click it for every term. **Help → Hopper Investigations Guide** (⌘?) collects all topics, and buttons, tabs and column headings have tooltips.
+- See possible results as branches of one instruction. Paths have letters, so **path A** cannot be mistaken for **step #1**. The same letters mark the steps in **Evidence** and the inspector.
+- Click a condition to inspect the instruction that produces it. A summary above the findings counts results, unresolved values and limits and takes you to them.
+- Recognize decisions, calls, memory accesses and other reports by their icon in the sidebar, the header and **Compare**.
+- Start from a new welcome screen that explains the three steps and suggests the example on a first visit.
 - [Explain an Apple crash report](docs/hopper_crash.md) from the command line. Match its frames to the same build, cite the instructions behind the crash and keep what macOS recorded apart from what the binary confirms.
 
 ## v2.4.0

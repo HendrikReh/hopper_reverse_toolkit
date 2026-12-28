@@ -139,6 +139,7 @@ final class Model: ObservableObject {
 
     static let checkChoice = "Check your choice"
     var ask: () -> LeaveChoice = Model.confirmLeaving
+    var openGuide: (HelpTopic) -> Void = { _ in }
 
     var dirty: Bool { draft != saved }
     var recent: URL? {

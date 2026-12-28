@@ -13,11 +13,11 @@
 <a href="docs/hopper_investigations.md">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/investigations/dark.png">
-    <img src="docs/assets/investigations/light.png" alt="Hopper Investigations lists two possible return pairs in StateUniversal, one row per path, with the condition, evidence steps and original bytes." width="100%">
+    <img src="docs/assets/investigations/light.png" alt="Hopper Investigations branches from one comparison in StateUniversal to paths A and B, each with its return pair, condition and evidence steps." width="100%">
   </picture>
 </a>
 
-**Can this function return 2 and 9 together?** In [StateUniversal](docs/state-universal.md#compare-decisions), the comparison at `0x1000014cc` sets the flags read by both conditional selects. The saved paths support **(2, 3)** and **(7, 9)**. Neither path produces **(2, 9)**. Click a numbered step to inspect its bytes and copy a citation.
+**Can this function return 2 and 9 together?** In [StateUniversal](docs/state-universal.md#compare-decisions), the comparison at `0x1000014cc` sets the flags read by both conditional selects. The saved paths support **(2, 3)** and **(7, 9)**. Neither path produces **(2, 9)**. Click a numbered step to inspect its bytes and copy a citation. Click a question mark to see what a term means.
 
 ## Quick start
 
@@ -36,6 +36,8 @@
 2. Choose **Create StateUniversal Example…** and save a new folder. This example works without Hopper or an MCP client.
 3. Select the arm64e decision at `0x1000014cc`. In **Evidence**, inspect steps **#1–#3**. In **Compare**, choose the arm64 decision at `0x10000138c`. Both reports show the same candidate pairs at different addresses.
 4. Use **Verify Binary…** with the original `examples/StateUniversal` to check the slice identity, bytes and findings. Keep analyst observations in **Notes**. **Export HTML** creates a self-contained review without those notes.
+
+New to these reports? Hover over a question mark in the app for a short answer, click it for every term, or press ⌘? for the [built-in guide](docs/hopper_investigations.md#get-help-while-you-read). The help and the reworked views are [part of the current source](CHANGELOG.md#unreleased). Version 2.4.0 has the same tabs and commands without them.
 
 [Explore the app walkthrough](docs/hopper_investigations.md) for search, citations, stale reports and the light and dark appearance switch.
 

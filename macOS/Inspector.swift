@@ -8,12 +8,8 @@ struct Inspector: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let step = model.step {
-                    evidence(step)
-                    Divider()
-                }
+                if let step = model.step { evidence(step) }
                 verification
-                Divider()
                 DisclosureGroup(isExpanded: $model.details) {
                     VStack(alignment: .leading, spacing: 12) {
                         field("Report ID", report.id, short: true)
@@ -25,22 +21,24 @@ struct Inspector: View {
                             .foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
                 } label: {
-                    Text("Report identity").font(.headline)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-        }
+                    title("Report identity", .identity)
+                }.padding(.horizontal, 4)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+        }.background(Color.page)
     }
 
     @ViewBuilder private func evidence(_ step: Step) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Evidence #\(step.ref)").font(.headline)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(step.instruction).font(.title3.monospaced().weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let paths = detail.paths(citing: step.ref) {
-                    Text("Cited by \(paths.lowercased())").font(.callout).foregroundStyle(.secondary)
-                }
-            }.textSelection(.enabled)
+            title("Evidence #\(step.ref)", .evidence)
+            Text(step.instruction).font(.title3.monospaced().weight(.semibold)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if let paths = detail.paths(citing: step.ref) {
+                HStack(spacing: 6) {
+                    PathBadges(indexes: detail.pathIndexes(citing: step.ref)).accessibilityHidden(true)
+                    Text("Cited by \(paths.prefix(1).lowercased() + paths.dropFirst())").font(.callout)
+                        .foregroundStyle(.secondary)
+                }.accessibilityElement(children: .combine)
+            }
             field(report.isObject ? "Slice file offset" : "Address", step.address)
             field(report.isObject ? "Record bytes" : "Instruction bytes", step.bytes)
             Button {
@@ -50,17 +48,18 @@ struct Inspector: View {
             }.help("Copy the report, step, address and bytes (⇧⌘C)")
             if model.tab != .evidence {
                 Button("Show in Evidence") { model.showInEvidence(step.ref) }.buttonStyle(.link)
+                    .help("See this step in the full list")
             }
             ForEach(model.related(to: step)) { target in
                 Button("Open \(target.kind) report at this address") { model.browse(target.id) }
                     .buttonStyle(.link).help(target.headline)
             }
-        }
+        }.card(padding: 14)
     }
 
     private var verification: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Verification").font(.headline)
+            title("Verification", .verification)
             if let check = model.verification {
                 Label(check.title, systemImage: check.icon).foregroundStyle(check.color)
                 Text(check.message ?? "").font(.callout).textSelection(.enabled)
@@ -70,6 +69,14 @@ struct Inspector: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Button(model.verification == nil ? "Verify Binary…" : "Verify Again…", action: model.verify)
+                .help("Choose the original file and compare it with this report (⇧⌘B)")
+        }.card(tint: model.verification?.color, padding: 14)
+    }
+
+    private func title(_ text: String, _ topic: HelpTopic) -> some View {
+        HStack(spacing: 6) {
+            Text(text).font(.headline).accessibilityAddTraits(.isHeader)
+            HelpButton(topic)
         }
     }
 
