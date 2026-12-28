@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.5.0
 
 - [Get help where you need it](docs/hopper_investigations.md#get-help-while-you-read) in Hopper Investigations. Hover over a question mark for a short answer or click it for every term. **Help → Hopper Investigations Guide** (⌘?) collects all topics, and buttons, tabs and column headings have tooltips.
 - See possible results as branches of one instruction. Paths have letters, so **path A** cannot be mistaken for **step #1**. The same letters mark the steps in **Evidence** and the inspector.
