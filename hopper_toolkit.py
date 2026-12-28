@@ -6722,10 +6722,12 @@ class Workspace:
             observations.extend(
                 f"{a['class']} → {a['value']}" for a in flow.get("alternatives", [])
             )
+            observations.extend(f"{f['status']}: {f['text']}" for f in r.get("findings", []))
             row = {
                 "file": rid,
                 "kind": kind,
-                "site": r.get("call_site") or r["site"],
+                # A crash report has no site when none of its frames are in the binary.
+                "site": r.get("call_site") or r["site"] or "no address",
                 "arch": r["image"]["architecture"],
                 "title": r.get("expression")
                 or r.get("selector")

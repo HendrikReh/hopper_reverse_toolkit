@@ -153,7 +153,7 @@ From a client, request `hrt_inspect` with `view="authentication"` and the prefer
 
 Use lowercase hexadecimal preferred virtual addresses for new queries. Saved reports retain Hopper’s document coordinates. Pass `image_id` and `address` to change images. To focus on one call path, supply a direct call site as `caller`.
 
-Start with `detail="summary"`. Each finding includes a status and numbered references. `confirmed` describes direct evidence, `inferred` follows a supported trace, `candidate` depends on assumptions and `unknown` records a gap. Use `evidence` for the first 16 steps or `full` for the underlying report. A reference of 27 starts at offset 26. Responses larger than 512 KiB are rejected. Live report IDs can expire after 16 additional analyses. Save important selections explicitly.
+Start with `detail="summary"`. Each finding includes a status and numbered references. `confirmed` describes direct evidence, `inferred` follows a supported trace, `candidate` depends on assumptions and `unknown` records a gap. `recorded` marks a fact that macOS wrote in a [crash report](hopper_crash.md), which the binary cannot confirm. Use `evidence` for the first 16 steps or `full` for the underlying report. A reference of 27 starts at offset 26. Responses larger than 512 KiB are rejected. Live report IDs can expire after 16 additional analyses. Save important selections explicitly.
 
 ## Resume and troubleshoot
 

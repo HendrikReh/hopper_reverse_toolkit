@@ -7,6 +7,7 @@
 - Click a condition to inspect the instruction that produces it. A summary above the findings counts results, unresolved values and limits and takes you to them.
 - Recognize decisions, calls, memory accesses and other reports by their icon in the sidebar, the header and **Compare**.
 - Start from a new welcome screen that explains the three steps and suggests the example on a first visit.
+- [Explain an Apple crash report](docs/hopper_crash.md) from the command line. Match its frames to the same build, cite the instructions behind the crash and keep what macOS recorded apart from what the binary confirms.
 
 ## v2.4.0
 
