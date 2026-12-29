@@ -3,7 +3,7 @@ description: Trace calls in Hopper, explain Apple crash reports, inspect Apple S
 url: https://hendrikreh.github.io
 baseurl: /hopper_reverse_toolkit
 repository: HendrikReh/hopper_reverse_toolkit
-release: v2.5.0
+release: v2.5.1
 include:
   - _hopper_utils.md
 exclude:
