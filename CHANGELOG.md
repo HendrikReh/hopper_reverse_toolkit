@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.5.1
+
+[Released 2026-12-29](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.5.1)
 
 - Keep the report in place in Hopper Investigations while another one loads. It used to slide under the sidebar and the toolbar for a moment, also when saving a note, verifying, comparing, sharing or exporting.
 
