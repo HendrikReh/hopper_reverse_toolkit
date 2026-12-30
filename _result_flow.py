@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+from typing import Any
 
 from _dispatch import (
     _dispatch_candidate,
@@ -21,6 +22,8 @@ from _swift_layout import _initialized_fields, _receiver_fields
 from hopper_explain_call import (
     MAX_STEPS,
     Registers,
+    AnalysisBudget,
+    truncation,
     TraceLimit,
     branch_edges,
     branch_target,
@@ -422,13 +425,34 @@ def _calculate_result(
     return row
 
 
-def _result_identity(candidate):
+# Shared candidate identity (edit in src/hopper_core/identity.py).
+def _result_identity(candidate: dict[str, Any]) -> dict[str, Any]:
     """Distinguish destinations within one site's dispatch mechanism."""
-    return {key: candidate[key] for key in (
-        "implementation", "entry", "caller", "type", "declaring_type", "method_index",
-        "protocol", "requirement_index", "witness_table", "slot_address", "slot_offset",
-        "context", "capture_values", "signing",
-    ) if key in candidate}
+    return {
+        key: candidate[key]
+        for key in (
+            "implementation",
+            "entry",
+            "caller",
+            "receiver",
+            "type",
+            "declaring_type",
+            "method_index",
+            "protocol",
+            "requirement_index",
+            "witness_table",
+            "slot_address",
+            "slot_offset",
+            "selector",
+            "context",
+            "capture_values",
+            "signing",
+        )
+        if key in candidate
+    }
+
+
+# End shared candidate identity.
 
 
 def _matches_result(row, candidate):
@@ -605,7 +629,8 @@ def analyze_result(ctx, site, report, caller):
         for row in _result_paths(ctx, flow, site, report, selected, limits):
             row.setdefault("call_site", report["call_site"])
             if row not in alternatives:
-                if len(alternatives) >= 16:
+                if len(alternatives) >= AnalysisBudget.alternatives:
+                    result["truncations"] = [truncation("alternatives", AnalysisBudget.alternatives)]
                     raise TraceLimit("Result alternative limit")
                 alternatives.append(row)
     except (ValueError, OSError, subprocess.SubprocessError) as error:

@@ -514,7 +514,7 @@ private struct Handoff: View {
                 .frame(height: 148)
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
             Label(
-                "The app sends nothing. A connected assistant can read every saved report in this workspace, but not your notes.",
+                "New setup grants access to this report only. Existing workspace connections can read other reports. Notes stay private.",
                 systemImage: "lock"
             ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if report.isCrash {
@@ -530,9 +530,9 @@ private struct Handoff: View {
                         Text("Claude Code").tag(true)
                     }.pickerStyle(.segmented).labelsHidden()
                     Text(
-                        "Review these commands, then run them in Terminal. They install the optional MCP SDK and register hopper-rt in saved-only mode. Keep the app in its current location."
+                        "Review these commands, then run them in Terminal. They install the optional MCP SDK and pin hopper-rt to this report ID. Keep the app in its current location."
                     ).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    let commands = model.engine.setup(for: folder, claude: options.claude)
+                    let commands = model.engine.setup(for: folder, reportID: report.id, claude: options.claude)
                     ScrollView { Text(commands).font(.caption.monospaced()).textSelection(.enabled) }.frame(
                         maxHeight: 142)
                     Button("Copy Setup Commands") {

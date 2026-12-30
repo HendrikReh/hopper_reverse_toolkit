@@ -8,12 +8,32 @@ ROOT = Path(__file__).resolve().parents[1]
 def updated_scripts():
     graph = (ROOT / "hopper_export_callgraph.py").read_text(encoding="utf-8")
     metadata = (ROOT / "hopper_export_metadata.py").read_text(encoding="utf-8")
-    apple = (ROOT / "_apple.py").read_text(encoding="utf-8")
+    apple_path = ROOT / "_apple.py"
+    source = apple_path.read_text(encoding="utf-8")
+    limits = (ROOT / "src/hopper_core/limits.py").read_text(encoding="utf-8")
+    start, end = "# Shared domain limits (", "# End shared domain limits."
+    apple = source[:source.index(start)] + limits[limits.index(start):limits.index(end)] + source[source.index(end):]
+    if apple != source:
+        yield apple_path, apple
     swift = (ROOT / "_swift_metadata.py").read_text(encoding="utf-8")
     dispatch = (ROOT / "_dispatch.py").read_text(encoding="utf-8")
     identity = {"image identity": apple}
     tools = {**identity, "Apple tools": apple}
     call = (ROOT / "hopper_explain_call.py").read_text(encoding="utf-8")
+    result_path = ROOT / "_result_flow.py"
+    source = result_path.read_text(encoding="utf-8")
+    contract = (ROOT / "src/hopper_core/identity.py").read_text(encoding="utf-8")
+    start, end = "# Shared candidate identity (", "# End shared candidate identity."
+    result = source[:source.index(start)] + contract[contract.index(start):contract.index(end)] + source[source.index(end):]
+    if result != source:
+        yield result_path, result
+    record_path = ROOT / "_investigation.py"
+    source = record_path.read_text(encoding="utf-8")
+    reader = (ROOT / "src/hopper_core/compat.py").read_text(encoding="utf-8")
+    start, end = "# Shared schema reader (", "# End shared schema reader."
+    record = source[:source.index(start)] + reader[reader.index(start):reader.index(end)] + source[source.index(end):]
+    if record != source:
+        yield record_path, record
     for filename, sections in (
         ("hopper_export_callgraph.py", identity),
         (
@@ -25,10 +45,10 @@ def updated_scripts():
                 "dispatch": dispatch,
                 "expressions": (ROOT / "_expressions.py").read_text(encoding="utf-8"),
                 "Swift layout": (ROOT / "_swift_layout.py").read_text(encoding="utf-8"),
-                "investigation record": (ROOT / "_investigation.py").read_text(encoding="utf-8"),
-                "investigation": (ROOT / "_investigation.py").read_text(encoding="utf-8"),
+                "investigation record": record,
+                "investigation": record,
                 "scenarios": (ROOT / "_scenarios.py").read_text(encoding="utf-8"),
-                "result flow": (ROOT / "_result_flow.py").read_text(encoding="utf-8"),
+                "result flow": result,
             },
         ),
         (
@@ -119,6 +139,9 @@ def updated_scripts():
         + identity_source[identity_source.index(start) : identity_source.index(end)]
         + original[original.index(end) :]
     )
+    policy = (ROOT / "src/hopper_core/disclosure.py").read_text(encoding="utf-8")
+    start, end = "# Shared disclosure (", "# End shared disclosure."
+    workspace = workspace[:workspace.index(start)] + policy[policy.index(start):policy.index(end)] + workspace[workspace.index(end):]
     if workspace != original:
         yield workspace_path, workspace
     engine += page[page.index("_STYLE = ") :] + "\n\n"

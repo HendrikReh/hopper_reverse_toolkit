@@ -48,7 +48,11 @@ class Investigations(unittest.TestCase):
         with patch.object(h, "inspect_site", side_effect=AssertionError):
             data = self.call("detail", report=self.first)
             self.assertEqual(data["steps"], server.evidence(limit=64)["steps"])
-            self.assertEqual(data["findings"], server.inspect()["findings"])
+            default = server.inspect()
+            self.assertIn("strings", default["omitted"])
+            self.assertNotIn("--rush", json.dumps(default["findings"]))
+            permitted = mcp.Session(self.root, [], grants={"strings"})
+            self.assertEqual(data["findings"], permitted.inspect()["findings"])
             self.assertIn("x1 = 9", str(data["findings"]))
             self.assertEqual(len(data["steps"]), 33)
 

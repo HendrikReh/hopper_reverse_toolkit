@@ -17,6 +17,22 @@ The analysis contract records slice identity, architecture, address mapping, sel
 
 Use typed values internally. `ImageIdentity` includes the slice digest, UUID where applicable, CPU and subtype, format, architecture, preferred base and slice size. `Address` carries a coordinate system. Convert a mapped document site to a preferred virtual address by adding the preferred base and subtracting the document base. Validate bounds and mapping. Keep object slice offsets separate from container positions. A matching extracted slice may have a different container offset.
 
+### Schema 1 reader
+
+The [envelope schema](../../schemas/report-v1.schema.json) describes the common JSON shape. The Python reader also checks integer encoding, duplicate keys, bounds, candidate membership and call offsets. Use the archived [decision](../../tests/fixtures/compatibility/decision-2.2.0.json), [dispatch investigation](../../tests/fixtures/compatibility/dispatch.json), [object inventory](../../tests/fixtures/compatibility/object.json) and [crash](../../tests/fixtures/compatibility/crash.json) as examples.
+
+```python
+from pathlib import Path
+from src.hopper_core.codec import read_report
+
+saved = read_report(Path("tests/fixtures/compatibility/decision.json"))
+assert [dict(row.outputs) for row in saved.outcomes] == [
+    {"x0": 2, "x1": 3}, {"x0": 7, "x1": 9}
+]
+```
+
+`original` retains the exact input bytes. `record()` returns an independent copy. The schema 1 digest still uses sorted JSON keys and the original encoding rules. Missing analysis or workspace versions remain unknown. The reader accepts the archived 1.x compatibility rules and 2.x schema 1 records. Unknown schema and workspace versions fail closed. Mapping conversion requires a contiguous file-backed span, and object records only support slice and container offsets.
+
 ### Citation protocol
 
 1. Validate the applicable schema before canonicalization. Require bounded, unambiguous JSON with unique keys, typed numbers and valid coordinates. Preserve ordered sequences, including outcome tuples. Give semantically unordered collections deterministic sort keys and tie-breakers. Freeze encoding and test vectors for each schema.
@@ -28,6 +44,16 @@ Use typed values internally. `ImageIdentity` includes the slice digest, UUID whe
 **Regression fixture.** The bundled call at `0x1000014c0` has report ID beginning `11fe7f5e`. Step 4 referred to `0x1000014cc` in the original and `0x100001484` after key sorting. Both verified. New renderings must agree after permutation. For a legacy citation use preserved historical order or unique corroborating evidence such as address, instruction and bytes. If unresolved, display ambiguity and preserve the original citation. Never silently assign the new step to an old note.
 
 Keep documented historical readers. Migration is explicit, preserves original content and provenance and tests older optional fields. A changed interpretation requires an analysis version change. Incompatible encodings require a schema or protocol change. Additive fields must preserve semantics. Publish a replacement and removal schedule before retiring an interface.
+
+### Reading the Phase 2 contract
+
+`hopper_mcp.cited_steps` keeps the historical step order and adds an evidence ID and typed location. The schema 1 evidence key includes the slice digest, preferred address or object slice offset, observed bytes, source operation and tool. Legacy producers encode the operation as an instruction string. Changing that source description can change the evidence ID. Display labels and reference numbers remain separate. Look up evidence within its original report. The Mac app includes both identifiers in new note citations.
+
+`finding_graph` connects the findings returned by the adapter to their cited steps and named assumptions. Its graph describes the displayed findings, including the summary's existing citation limits. `Dependencies.resolve(id)` traverses supporting nodes and `resolve(id, affected=True)` traverses dependents. Graphs over 65,536 nodes, 131,072 edges or 64 dependency levels are rejected, as are duplicate IDs, cycles and missing endpoints. Analyst acceptance is outside these nodes.
+
+A missing scope or missing completeness declaration never establishes exhaustive coverage. A verification reply carries separate checks for structure, integrity, image identity, reproduction, provenance and authenticity. Missing checks stay unknown. Historical predicates without a definition or lifetime cannot establish equivalence.
+
+Comparison JSON preserves `added`, `removed`, `relocated` and `changed`. Read `observations_changed` separately from `comparability.differences` and `comparability.unknown`. Compare two separately generated reports under matching explicit analysis, provider, options and budget settings for `same_contract` attribution. An engine or configuration mismatch triggers review even when the displayed values match. A legacy pair can still agree on its visible values with `legacy_unknown` attribution.
 
 ## Bounding interpretation
 

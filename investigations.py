@@ -18,7 +18,9 @@ import hopper_review as review
 from _workspace import Workspace, checked_id, image_identity, primary_report
 from hopper_explain_call import atomic_output, write_json
 
-NOTE_LIMIT = 64 << 10
+from src.hopper_core.limits import WorkspaceLimits
+
+NOTE_LIMIT = WorkspaceLimits.note_bytes
 RESPONSE_LIMIT = 32 << 20
 
 
@@ -359,7 +361,8 @@ def execute(req):
     record = ws.load(rid)
     report = primary_report(record)
     if op == "verify":
-        return verify(record, Path(req["binary"]))
+        checked = verify(record, Path(req["binary"]))
+        return {**checked, "checks": mcp.asdict(mcp.verification(checked["status"], integrity=True))}
     if op == "select":
         write_json(ws.file("selection.json"), {"report_id": rid})
         return {"status": "selected"}
@@ -367,7 +370,7 @@ def execute(req):
         save_note(ws, rid, req["note"], req["previous"])
         return {"status": "saved"}
     if op == "detail":
-        proof = mcp.steps(record)
+        proof = mcp.cited_steps(record)
         findings, limitations = mcp.summarize(report, proof)
         if report.get("kind") == "object":
             findings = findings[1:5]
@@ -394,6 +397,7 @@ def execute(req):
             "preferred": report["image"]["preferred_base"],
             "origin": report.get("analysis_state", "unknown"),
             "steps": proof,
+            "coverage": mcp.explain_claims(report, findings),
             "findings": findings,
             "limitations": limitations,
             "note": note,

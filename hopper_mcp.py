@@ -6,6 +6,10 @@ import json
 import re
 import threading
 from collections import OrderedDict
+from dataclasses import asdict
+
+from src.hopper_core.claims import coverage, origin, unknown, verification
+from src.hopper_core.evidence import Kind, citations, finding_graph
 from pathlib import Path
 from typing import Any, Literal
 
@@ -18,6 +22,7 @@ from _workspace import (
     checked_id,
     image_identity,
     primary_report,
+    project,
     report_digest,
 )
 
@@ -36,9 +41,7 @@ def images(paths):
         for arch in ("arm64", "arm64e"):
             try:
                 image, _ = h.select_image(path, arch)
-            except ValueError as exc:
-                if not str(exc).startswith("Expected one matching"):
-                    raise
+            except h.SliceUnavailable:
                 continue
             found = True
             yield path, image
@@ -48,8 +51,7 @@ def images(paths):
 
 def initialize(root, paths, extra_reports=()):
     items = list(images(paths))
-    if len(items) > 32:
-        raise ValueError("Register at most 32 Apple Silicon slices")
+    h.check_limit("images",len(items),h.WorkspaceLimits.images,"Register at most 32 Apple Silicon slices")
     reports = [
         objects.inventory(path, image)
         for path, image in items
@@ -80,11 +82,26 @@ def steps(report):
     ]
 
 
+def cited_steps(record):
+    return citations(primary_report(record), steps(record))
+
+
+def explain_claims(report, findings):
+    for finding in findings:
+        finding["origin"] = origin(finding["status"]).value
+        if finding["status"] == "unknown":
+            finding["unknown"] = asdict(unknown(
+                "missing_input" if not finding["refs"] else "unresolved",
+                (finding["text"],), tuple(finding["refs"]), review.site(report) or None,
+            ))
+    return coverage(report).value
+
+
 def page(items, offset, limit, key):
     if (
         type(offset) != int
         or type(limit) != int
-        or not 1 <= limit <= 64
+        or not 1 <= limit <= h.WorkspaceLimits.page_items
         or not 0 <= offset <= len(items)
     ):
         raise ValueError("Choose a valid offset and a limit between 1 and 64")
@@ -167,7 +184,7 @@ def summarize(report, proof):
                 "text": str(label)[:320],
                 "status": status,
                 "refs": list(dict.fromkeys([by_address[site], *sorted(refs)[:3], *refs[-3:]]))[:7],
-                **{k: row[k] for k in ("outputs", "outcome", "guards") if k in row},
+                **{k: row[k] for k in ("outputs", "outcome", "guards", "assumptions") if k in row},
             }
         )
     if not findings:
@@ -186,8 +203,14 @@ def summarize(report, proof):
 class Session:
     """Bind the allowlist at launch. Never read a binary path from a request or manifest."""
 
-    def __init__(self, root, paths):
+    def __init__(self, root, paths, *, pinned=None, grants=()):
         self.ws = Workspace(root)
+        self.pinned = None if pinned is None else tuple(dict.fromkeys(checked_id(i) for i in pinned))
+        if self.pinned is not None and (not self.pinned or len(self.pinned) > h.WorkspaceLimits.reports or paths):
+            raise ValueError("Pin saved reports without binary access")
+        self.grants = frozenset(grants)
+        if self.grants - {"messages", "registers", "strings"}:
+            raise ValueError("Unsupported disclosure grant")
         self.paths = {}
         self.cache = OrderedDict()
         for path, image in images(paths):
@@ -212,7 +235,12 @@ class Session:
         return image
 
     def load(self, report_id=None):
-        rid = self.ws.selected() if report_id is None else checked_id(report_id)
+        if self.pinned is not None:
+            rid = self.pinned[0] if report_id is None else checked_id(report_id)
+            if rid not in self.pinned:
+                raise ValueError("Report outside pinned scope")
+        else:
+            rid = self.ws.selected() if report_id is None else checked_id(report_id)
         if rid is None:
             raise ValueError("Share a selection first")
         if rid not in self.cache or self.ws.file(rid + ".json", "reports").exists():
@@ -223,6 +251,11 @@ class Session:
         return rid, report
 
     def context(self):
+        if self.pinned is not None:
+            rid, record = self.load()
+            image = primary_report(record)["image"]["sha256"]
+            return {"mode": "selection", "images": [self.check_image(image)],
+                    "report_ids": list(self.pinned), **self.header(rid, record)}
         keys = self.paths or self.ws.images
         result = {
             "images": [self.check_image(k) for k in keys],
@@ -236,7 +269,13 @@ class Session:
 
     def header(self, rid, report):
         report = primary_report(report)
+        if not review.valid_site(report) or (
+            report.get("kind") == "crash" and report.get("build") not in ("same", "different")
+        ):
+            raise ValueError("Invalid report header")
         image = report["image"]
+        h._investigation_address(image["image_base"])
+        h._investigation_address(image["preferred_base"])
         return {
             "report_id": rid,
             "site": review.site(report) or None,
@@ -244,17 +283,38 @@ class Session:
             "arch": image["architecture"],
             "image_base": image["image_base"],
             "preferred_base": image["preferred_base"],
-            "kind": review.describe_record(rid, report)["kind"],
+            "kind": "decision" if report.get("kind") == "decision" else review.TOOLS[report["tool"]],
             **({"address_space": "slice file offsets"} if image["format"] == objects.FORMAT else {}),
             **({"crash_build": report["build"]} if report.get("kind") == "crash" else {}),
             "verification": "computed" if rid in self.cache else "saved",
         }
 
+    def projection(self, record):
+        view, omitted = project(record, "mcp", self.grants)
+        if not omitted:
+            return view, cited_steps(view), omitted
+        # A filtered instruction still identifies the original evidence. Paired
+        # relocations can share an address and bytes, so never guess between them.
+        original = {}
+        unique = {}
+        for step in cited_steps(record):
+            key = step["address"], step["bytes"]
+            original[key, step["instruction"]] = step
+            unique[key] = None if key in unique else step
+        proof = []
+        for step in steps(view):
+            key = step["address"], step["bytes"]
+            instruction = step["instruction"]
+            source = unique.get(key) if instruction == "[withheld]" else original.get((key, instruction))
+            if source is None:
+                raise ValueError("Cannot safely resolve a filtered citation")
+            proof.append({**source, "instruction": instruction})
+        return view, proof, omitted
+
     def present(self, rid, report, detail):
         if detail not in ("summary", "evidence", "full"):
             raise ValueError("Invalid detail level")
-        record = report
-        proof = steps(record)
+        record, proof, omitted = self.projection(report)
         report = primary_report(record)
         findings, limitations = summarize(report, proof)
         result = {
@@ -262,6 +322,8 @@ class Session:
             "findings": findings,
             "limitations": limitations,
             "evidence_count": len(proof),
+            "omitted": list(omitted),
+            "coverage": explain_claims(report, findings),
         }
         for key in (
             "selector",
@@ -282,6 +344,10 @@ class Session:
             result.update(page(proof, 0, 16, "steps"))
         if detail == "full":
             result["report"] = record
+            result["dependencies"] = [
+                asdict(node) for node in finding_graph(proof, findings)
+                if node.kind != Kind.EVIDENCE
+            ]
         return result
 
     def inspect(self, report_id=None, address=None, image_id=None, detail="summary", view="auto"):
@@ -340,17 +406,17 @@ class Session:
                 )
                 report["across_calls"] = across
         rid = report_digest(report)
-        if len(json.dumps(report)) > 8 << 20:
-            raise ValueError("Analysis exceeds budget")
+        h.check_limit("report_bytes",len(json.dumps(report)),h.WorkspaceLimits.report_bytes,"Analysis exceeds budget")
         if not self.ws.file(rid + ".json", "reports").exists():
             self.cache[rid] = report
-        if len(self.cache) > 16:
+        if len(self.cache) > h.WorkspaceLimits.live_reports:
             self.cache.popitem(last=False)
         result = {**self.present(rid, report, detail), "verification": "computed"}
         if follow:
             # The local scan may suggest arguments that a callee overwrites.
             # Only present consumers supported by the deeper trace.
-            proof = steps(report)
+            view, proof, _ = self.projection(report)
+            across = view["across_calls"]
             refs = {(s["address"], s["instruction"]): s["ref"] for s in proof}
             result["across_calls"] = [{**s, "bytes": "0x" + s["bytes"]} for s in across]
             result["findings"] = [
@@ -369,6 +435,8 @@ class Session:
     def verify(self, report_id=None):
         rid, record = self.load(report_id)
         report = primary_report(record)
+        if report_digest(record) != rid:
+            raise ValueError("Report identity changed")
         key = report["image"]["sha256"]
         if key not in self.paths:
             raise ValueError("Verification requires --binary")
@@ -376,17 +444,28 @@ class Session:
             objects.verify(self.paths[key], report)
         elif report.get("kind") == "crash":
             result = crashes.verify(self.paths[key], report)
-            return {**self.header(rid, report), "verification": result["status"], **result}
+            return {**self.header(rid, report), "verification": result["status"], **result,
+                    "checks": asdict(verification(result["status"], integrity=True))}
         else:
             with review.AnalysisContext(self.paths[key], report["image"]["architecture"]) as ctx:
                 review.verify_one(ctx, record, report)
-        return {**self.header(rid, report), "verification": "verified", "status": "verified"}
+        return {**self.header(rid, report), "verification": "verified", "status": "verified",
+                "checks": asdict(verification("verified", integrity=True))}
 
     def evidence(self, report_id=None, offset=0, limit=16, legacy_ref=None,
-                 address=None, original_bytes=None, instruction=None):
+                 address=None, original_bytes=None, instruction=None, evidence_id=None):
         rid, report = self.load(report_id)
-        proof = steps(report)
-        reply = {"report_id": rid, **page(proof, offset, limit, "steps")}
+        _, proof, omitted = self.projection(report)
+        reply = {"report_id": rid, "omitted": list(omitted), **page(proof, offset, limit, "steps")}
+        if evidence_id is not None:
+            checked_id(evidence_id)
+            matches = [row for row in proof if row["evidence_id"] == evidence_id
+                       and (address is None or row["address"] == address)
+                       and (original_bytes is None or row["bytes"] == "0x" + original_bytes.removeprefix("0x"))
+                       and (instruction is None or row["instruction"] == instruction)]
+            if len(matches) != 1:
+                raise ValueError("Evidence ID or supporting data does not match")
+            reply["citation"] = matches[0]
         if legacy_ref is not None:
             # The same report digest can have several historical step orders.
             matches = [
@@ -401,6 +480,8 @@ class Session:
         return reply
 
     def search(self, query="", arch=None, offset=0, limit=16):
+        if self.pinned is not None:
+            raise ValueError("Search unavailable for pinned reports")
         if len(query) > 256:
             raise ValueError("Search text exceeds budget")
         hits = []
@@ -408,6 +489,7 @@ class Session:
             r = primary_report(record)
             if self.paths and r["image"]["sha256"] not in self.paths:
                 continue
+            r = primary_report(project(record, "mcp", self.grants)[0])
             row = review.describe_record(rid, r)
             if arch and row["arch"] != arch:
                 continue
@@ -418,9 +500,12 @@ class Session:
         return page(hits, offset, limit, "matches")
 
     def compare(self, before, after):
-        return review.compare(
-            primary_report(self.load(before)[1]), primary_report(self.load(after)[1])
-        )
+        if self.pinned is not None:
+            raise ValueError("Comparison unavailable for pinned reports")
+        views = [project(self.load(checked_id(key))[1], "mcp", self.grants) for key in (before, after)]
+        delta = review.compare(*(primary_report(view) for view, _ in views))
+        return {**delta, "report_ids": [before, after],
+                "omitted": sorted({name for _, omitted in views for name in omitted})}
 
     def uses(self, address=None, image_id=None, register=None, caller=None):
         return self.analyze(
@@ -445,12 +530,14 @@ def build_server(session):
             def work():
                 with lock:
                     reply = fn(**kwargs)
-                    if len(json.dumps(reply)) > 512 << 10:
-                        raise ValueError("Result too large. Request summary or paged evidence.")
+                    h.check_limit("response_bytes", len(json.dumps(reply)), h.WorkspaceLimits.response_bytes,
+                                  "Result too large. Request summary or paged evidence.")
                     return reply
 
             try:
                 return await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
+            except h.DomainError as exc:
+                raise ToolError(f"{exc.code}. {exc.recovery}") from None
             except (
                 ValueError,
                 OSError,
@@ -558,9 +645,10 @@ def build_server(session):
         report_id: str | None = None, offset: int = 0, limit: int = 16,
         legacy_ref: int | None = None, address: str | None = None,
         original_bytes: str | None = None, instruction: str | None = None,
+        evidence_id: str | None = None,
     ) -> Reply:
         """Page current steps. Check a legacy_ref with address, original_bytes and optional instruction."""
-        return session.evidence(report_id, offset, limit, legacy_ref, address, original_bytes, instruction)
+        return session.evidence(report_id, offset, limit, legacy_ref, address, original_bytes, instruction, evidence_id)
 
     @tool
     def hrt_search(
@@ -649,6 +737,9 @@ def main():
             group.add_argument("--binary", type=Path, action="append", default=[])
             if name != "init":
                 group.add_argument("--saved-only", action="store_true")
+        if name == "serve":
+            group.add_argument("--report", action="append", help="Pin one saved report ID. Repeat to pin a set.")
+            cmd.add_argument("--allow", action="append", choices=("strings","registers","messages"), default=[])
         if name == "add":
             cmd.add_argument("reports", type=Path, nargs="+")
         if name == "compare":
@@ -679,7 +770,8 @@ def main():
             h.write_json(path, delta)
             print(path)
         else:
-            session = Session(args.workspace, args.binary)
+            session = Session(args.workspace, args.binary, pinned=getattr(args, "report", None),
+                              grants=getattr(args, "allow", ()))
             server = build_server(session)
             if args.command == "doctor":
                 from importlib.metadata import version

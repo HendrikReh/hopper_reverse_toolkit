@@ -82,7 +82,7 @@ The importer omits the following structured fields from new reports.
 
 Process, image and source file names, build UUIDs, versions, the source digest, messages, thread and queue names, symbols, selectors, register values and descriptions can remain. The importer shortens recognizable paths in text. Identifying names, path fragments, unrecognized paths and app data may survive. Existing reports are unchanged.
 
-Review the saved JSON and HTML before sharing. A connected assistant can read all saved reports in the investigation, including the underlying recorded facts. Use a separate workspace for sensitive reports.
+Review the saved JSON and HTML before sharing. A workspace-scoped assistant can read the permitted view of every saved report. The default view omits raw register values and crash messages. Check the [connection scope and launch options](hopper_mcp.md#choose-the-sharing-boundary). Use a separate workspace for sensitive reports.
 
 ## Limits
 

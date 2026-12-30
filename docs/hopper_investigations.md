@@ -144,12 +144,12 @@ Choose **Ask About This…** in the app to set the current report as the workspa
 
 [![Ask About This sheet with the report ID, continuation prompt and optional client setup](assets/investigations/ask.png)](assets/investigations/ask.png)
 
-- **Already connected to this workspace** — Start a new conversation and ask the question below. **Copy Prompt** is optional. It pins the report ID if the shared selection changes later.
+- **Already connected** — Check that the selected report ID is in the connection’s scope. **Copy Prompt** names the current report. Copying a prompt never grants access to a new ID.
 - **First connection** — Keep the app in a stable location. Expand **Not connected yet?**, choose Codex or Claude Code and review the commands. **Copy Setup Commands** puts them on the clipboard. Running them in Terminal creates a separate Python environment, installs the optional SDK and registers `hopper-rt`. For Claude Code run them in the project where you want the registration. See the [MCP guide](hopper_mcp.md) for connection checks, removal and explicit binary access.
 
-> Use hrt_get_context, then hrt_inspect with evidence detail. Can x0 equal 2 when x1 equals 9? Preserve the joint outcomes and cite the report ID, step numbers and addresses. Use hrt_search to find the subtotal call and the two stores.
+> Use hrt_get_context, then hrt_inspect with evidence detail. Can x0 equal 2 when x1 equals 9? Preserve the joint outcomes and cite the report ID, step numbers and addresses. Use hrt_get_evidence to check each citation.
 
-Saved-only mode gives the connected client access to **all saved reports in this workspace**. Keep separate cases in separate folders. The app never starts a chat or sends a prompt. Your client controls what it sends to an assistant. Live analysis and verification require an explicitly configured `--binary`.
+New setup commands use `--report` to pin this report. Reconfigure the connection to authorize another report. An existing `--saved-only` connection retains access to **all saved reports in this workspace**. Keep separate cases in separate folders. The app never starts a chat or sends a prompt. Your client controls what it sends to an assistant. Live analysis and verification require an explicitly configured `--binary`.
 
 ## Explain a crash report
 
@@ -181,7 +181,7 @@ Switch between **Exception** and **Crashed thread** when the report has both. Lo
 **Verify Binary…** checks the cited instructions again. It cannot check what macOS recorded.
 
 > [!IMPORTANT]
-> A crash report can retain names, paths, messages, thread and queue labels, symbols and register data. Path shortening is best effort. Review the saved JSON and HTML before sharing. An assistant can read every saved report in the workspace.
+> A crash report can retain names, paths, messages, thread and queue labels, symbols and register data. Path shortening is best effort. Review the saved JSON and HTML before sharing. A client using `--saved-only` can read every saved report in the workspace. The default projection withholds raw register values and crash messages.
 
 See [Explain an Apple crash report](hopper_crash.md) for the command line, the rules behind each frame and the limits.
 

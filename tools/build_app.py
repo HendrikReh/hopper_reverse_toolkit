@@ -161,6 +161,10 @@ def build(stage):
         ],
     }
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    core = engine / "src" / "hopper_core"
+    core.mkdir(parents=True)
+    for module in (ROOT / "src" / "hopper_core").glob("*.py"):
+        shutil.copyfile(module, core / module.name)
     for name in ENGINE:
         shutil.copyfile(ROOT / name, engine / name)
     shutil.copyfile(ROOT / "LICENSE", resources / "LICENSE")

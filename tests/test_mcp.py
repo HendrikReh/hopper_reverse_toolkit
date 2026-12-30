@@ -46,7 +46,9 @@ class Parity(unittest.TestCase):
         cls.addClassCleanup(temp.cleanup)
         cls.root = Path(temp.name) / "case"
         server.initialize(cls.root, IMAGES)
-        cls.session = server.Session(cls.root, IMAGES)
+        # Full parity includes recovered command-line string labels. Exercise
+        # that capability explicitly and test default withholding independently.
+        cls.session = server.Session(cls.root, IMAGES, grants={"strings"})
 
     def test_follow_dispatch_stops_after_overwrite(self):
         session = server.Session(self.root, IMAGES)

@@ -476,6 +476,11 @@ class RoundTrip(Case):
         saved = mcp.Session(self.root, [])
         reply = saved.inspect(detail="evidence")
         self.assertEqual((reply["report_id"], reply["crash_build"]), (rid, "same"))
+        original = mcp.cited_steps(saved.ws.load(rid))
+        for step in reply["steps"]:
+            source = original[step["ref"] - 1]
+            self.assertEqual(step["evidence_id"], source["evidence_id"])
+            self.assertEqual(saved.evidence(evidence_id=step["evidence_id"])["citation"], step)
         self.assertEqual(
             {f["status"] for f in reply["findings"]}, {"recorded", "confirmed", "inferred", "unknown"}
         )

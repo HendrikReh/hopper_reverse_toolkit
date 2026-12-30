@@ -42,7 +42,13 @@ Install the menu scripts from the same checkout. The installer backs up differin
 
 4. Check the Hopper log for the report ID. If macOS has registered Hopper Investigations, the report opens in the app. Open `index.html` in the workspace to review the saved steps offline. Moving the cursor does not publish further selections. Repeat the action whenever you want to change the shared selection.
 
-**Choose the sharing boundary before connecting a client.** A server started with `--binary` can analyze other supported addresses in those registered images. For saved reports alone, replace every `--binary "$IMAGE"` after `serve` with `--saved-only`. Both modes expose the workspace’s saved reports within the selected scope. Use a separate workspace for each project.
+### Choose the sharing boundary
+
+For read-only access to a specific saved report, copy its full 64-character ID and run `"$PY" hopper_mcp.py serve "$CASE" --report "$REPORT_ID"`. Repeat `--report` for additional authorized IDs. This profile fixes the first ID as the default. It disables search, comparison, new analysis and binary verification. Sharing a different selection in Hopper does not change it.
+
+External responses omit unknown fields, private annotations, recognized paths, extracted strings, crash messages and raw register values by default. To permit a specific class at server launch use `--allow strings`, `--allow messages` or `--allow registers`. The client cannot request a new grant. Inspect `omitted` in the response. A filtered full view keeps the original report ID for lookup. Verify the original artifact, never a filtered copy. See the [security model](../SECURITY.md).
+
+For broader access, a server started with `--binary` can analyze other supported addresses in those registered images. For saved reports alone, replace every `--binary "$IMAGE"` after `serve` with `--saved-only`. Both modes expose the workspace’s saved reports within the selected scope. Use a separate workspace for each project.
 
 ## 3. Check the connection
 
@@ -146,14 +152,14 @@ From a client, request `hrt_inspect` with `view="authentication"` and the prefer
 | `hrt_explain_decision` | Keep each guard and its joint outputs together. |
 | `hrt_explain_memory` | Examine a load or store, field offsets and possible aliases. |
 | `hrt_follow_uses` | Follow the result of a call or a specified register through supported consumers. |
-| `hrt_get_evidence` | Read numbered steps by report ID with zero-based `offset` and `limit` from 1 to 64. |
+| `hrt_get_evidence` | Read numbered steps or check a citation by evidence ID. Page by report ID with zero-based `offset` and `limit` from 1 to 64. |
 | `hrt_search` | Search saved reports by text, address or architecture. |
 | `hrt_compare` | Compare two same-kind reports using `before` and `after` IDs. |
 | `hrt_verify` | Reproduce a report against the original slice, including any saved destination. |
 
 Use lowercase hexadecimal preferred virtual addresses for new queries. Saved reports retain Hopper’s document coordinates. Pass `image_id` and `address` to change images. To focus on one call path, supply a direct call site as `caller`.
 
-Start with `detail="summary"`. Each finding includes a status and numbered references. `confirmed` describes direct evidence, `inferred` follows a supported trace, `candidate` depends on assumptions and `unknown` records a gap. `recorded` marks a fact that macOS wrote in a [crash report](hopper_crash.md), which the binary cannot confirm. Use `evidence` for the first 16 steps or `full` for the underlying report. A current reference of 27 starts at offset 26. Older step numbers depended on JSON key order. Pass the original report ID, `legacy_ref`, `address` and `original_bytes` to `hrt_get_evidence`. Include `instruction` if several steps use the same bytes. Only `legacy.status = resolved` identifies a unique current step. Keep ambiguous citations as originally recorded. Responses larger than 512 KiB are rejected. Live report IDs can expire after 16 additional analyses. Save important selections explicitly.
+Start with `detail="summary"`. Each finding includes a status and numbered references. `confirmed` describes direct evidence, `inferred` follows a supported trace, `candidate` depends on assumptions and `unknown` records a gap. `recorded` marks a fact that macOS wrote in a [crash report](hopper_crash.md), which the binary cannot confirm. Use `evidence` for the first 16 steps or `full` for the underlying report. Each step now includes `evidence_id` and a typed location. Supply the report ID, `evidence_id` and any original supporting data to `hrt_get_evidence` to check a citation directly. Offsets count visible rows. An unfiltered reference of 27 starts at offset 26. Older step numbers depended on JSON key order. Pass the original report ID, `legacy_ref`, `address` and `original_bytes` to `hrt_get_evidence`. Include `instruction` if several steps use the same bytes. Only `legacy.status = resolved` identifies a unique current step. Keep ambiguous citations as originally recorded. Responses larger than 512 KiB are rejected. Live report IDs can expire after 16 additional analyses. Save important selections explicitly.
 
 ## Resume and troubleshoot
 

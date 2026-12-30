@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Hopper schema 1 report envelope",
+  "type": "object",
+  "required": [
+    "tool",
+    "schema_version",
+    "version"
+  ],
+  "properties": {
+    "tool": {
+      "type": "string",
+      "pattern": "^hopper_(explain_(branch|call|function|value|memory)|toolkit|object|crash)\\.py$"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "analysis_version": {
+      "type": "string"
+    },
+    "image": {
+      "$ref": "#/$defs/image"
+    },
+    "call_site": {
+      "$ref": "#/$defs/hex"
+    },
+    "site": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/hex"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "image"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "site"
+          ]
+        },
+        {
+          "required": [
+            "call_site"
+          ]
+        }
+      ]
+    },
+    {
+      "required": [
+        "call",
+        "kind",
+        "candidate",
+        "destination"
+      ],
+      "properties": {
+        "kind": {
+          "const": "dispatch_investigation"
+        },
+        "call": {
+          "$ref": "#"
+        },
+        "destination": {
+          "anyOf": [
+            {
+              "$ref": "#"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidate": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "hex": {
+      "type": "string",
+      "pattern": "^0x[0-9a-f]{1,16}$"
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "format",
+        "architecture",
+        "sha256",
+        "uuid",
+        "preferred_base",
+        "image_base",
+        "slice_offset",
+        "slice_size",
+        "cpu_type",
+        "cpu_subtype"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "architecture": {
+          "enum": [
+            "arm64",
+            "arm64e"
+          ]
+        },
+        "format": {
+          "enum": [
+            "Mach-O",
+            "Mach-O object"
+          ]
+        },
+        "preferred_base": {
+          "$ref": "#/$defs/hex"
+        },
+        "image_base": {
+          "$ref": "#/$defs/hex"
+        },
+        "slice_offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "slice_size": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

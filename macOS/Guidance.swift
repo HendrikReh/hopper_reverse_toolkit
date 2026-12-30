@@ -214,9 +214,9 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
                 Item("Prompt", "Names this report, so it still works after the shared selection changes."),
                 Item(
                     "What an assistant can read",
-                    "Every saved report in this workspace, but not your notes. Keep separate cases in separate folders."
+                    "New setup pins this report. Existing saved-only connections can read all reports in the workspace. Notes stay private."
                 ),
-                Item("First time", "Connect Codex or Claude Code once with the setup commands in the sheet."),
+                Item("First time", "Use the setup commands in the sheet. Review the report ID before registering a connection."),
             ]
         case .identity:
             [
