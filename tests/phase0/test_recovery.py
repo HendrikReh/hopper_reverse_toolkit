@@ -62,6 +62,34 @@ class Recovery(unittest.TestCase):
             self.old, "migrate", apply=True, backup=self.backup, destination=self.new
         )
 
+    def test_diagnostics_do_not_change_migration(self):
+        logs = self.old.parent / "events"
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-S",
+                "hrt",
+                "--diagnostics",
+                logs,
+                "workspace",
+                "migrate",
+                self.old,
+                "--apply",
+                "--backup",
+                self.backup,
+                "--destination",
+                self.new,
+            ],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        )
+        self.assertEqual(files(self.old), self.before)
+        self.assertEqual(Workspace(self.new).selected(), self.first)
+        self.assertNotIn("operations", json.loads((self.new / "manifest.json").read_bytes()))
+        self.assertTrue((logs / "events.jsonl").is_file())
+
     def test_roundtrip(self):
         legacy = Workspace(self.old)
         self.assertEqual(legacy.load(self.first), read("decision-2.2.0"))

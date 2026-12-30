@@ -321,6 +321,89 @@ def write_json(path: str | Path, payload: Any) -> None:
             json.dump(payload, stream, indent=2, allow_nan=False)
         stream.write("\n")
 
+# Source src/hopper_core/operations.py
+import os
+import re
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+
+
+class Interrupted(DomainError):
+    code = "cancelled"
+    recovery = "Check the last committed generation before retrying."
+
+
+class DeadlineExceeded(Interrupted):
+    code = "deadline_exceeded"
+
+
+class RequestBudget:
+    def __init__(self, seconds: float, identifier: str | None = None):
+        if identifier is None:
+            identifier = os.urandom(16).hex()
+        if not re.fullmatch("[0-9a-f]{32}", identifier) or not 0 < seconds <= 120:
+            raise ValueError("Invalid request ID or deadline")
+        self.identifier = identifier
+        self.started = time.monotonic()
+        self.counts: dict[str, int] = {}
+        self.deadline = self.started + seconds
+        self.cancelled = False
+        self.committed: str | None = None
+
+    def check(self) -> None:
+        if self.committed is not None:
+            return
+        if self.cancelled:
+            raise Interrupted("Cancelled")
+        if time.monotonic() >= self.deadline:
+            raise DeadlineExceeded("Deadline expired")
+
+
+_request_budget: ContextVar[RequestBudget | None] = ContextVar("hrt_request", default=None)
+
+
+def current_budget() -> RequestBudget | None:
+    return _request_budget.get()
+
+
+_event_counts: ContextVar[dict[str, int] | None] = ContextVar("hrt_event_counts", default=None)
+
+
+@contextmanager
+def counter_scope(counts: dict[str, int]) -> Generator[None, None, None]:
+    """Collect counters without imposing a deadline or registering a publication ID."""
+    token = _event_counts.set(counts)
+    try:
+        yield
+    finally:
+        _event_counts.reset(token)
+
+
+def count_event(name: str) -> None:
+    budget = current_budget()
+    counts = budget.counts if budget is not None else _event_counts.get()
+    if counts is not None:
+        counts[name] = counts.get(name, 0) + 1
+
+
+def checkpoint() -> None:
+    budget = current_budget()
+    if budget is not None:
+        budget.check()
+
+
+@contextmanager
+def operation_scope(budget: RequestBudget) -> Generator[None, None, None]:
+    token = _request_budget.set(budget)
+    try:
+        budget.check()
+        yield
+    finally:
+        _request_budget.reset(token)
+
 # Source src/hopper_core/binary.py
 import struct
 
@@ -1189,6 +1272,7 @@ class Flow:
         pending = [(site, ())]
         paths = []
         while pending:
+            checkpoint()
             pc, suffix = pending.pop()
             self.budget -= 1
             if self.budget < 0 or len(suffix) > MAX_STEPS or len(paths) + len(pending) >= MAX_PATHS:
@@ -7344,18 +7428,250 @@ def project(
 
 
 def diagnostic(event: str, counts: dict[str, Any]) -> dict[str, Any]:
-    if event not in {"open", "import", "compare", "verify", "export", "cancel", "restart"}:
+    if event not in {
+        "open",
+        "import",
+        "compare",
+        "verify",
+        "export",
+        "cancel",
+        "restart",
+        "mcp",
+        "bridge",
+        "cli",
+        "failure",
+        "timeout",
+        "busy",
+    }:
         raise ValueError("Unknown event")
     return {
         "event": event,
         **{
             k: v
             for k, v in counts.items()
-            if k in {"duration_ms", "reports", "generation", "hits", "misses", "restarts"}
+            if k
+            in {
+                "duration_ms",
+                "reports",
+                "generation",
+                "hits",
+                "misses",
+                "restarts",
+                "locks",
+                "lock_waits",
+                "failures",
+                "cancelled",
+                "timeouts",
+                "commits",
+            }
             and type(v) is int
-            and v >= 0
+            and 0 <= v < 1 << 53
         },
     }
+
+# Source src/hopper_core/presentation.py
+from collections.abc import Iterable, Iterator
+from enum import Enum
+from typing import Any
+
+
+class Origin(str, Enum):
+    CONFIRMED = "observed"
+    RECORDED = "recorded"
+    INFERRED = "derived"
+    CANDIDATE = "hypothesis"
+    UNKNOWN = "unknown"
+
+
+class Coverage(str, Enum):
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+    TRUNCATED = "truncated"
+    UNAVAILABLE = "unavailable"
+
+
+def origin(status: str) -> Origin:
+    return Origin.__members__.get(status.upper(), Origin.UNKNOWN)
+
+
+def coverage(report: dict[str, Any]) -> Coverage:
+    flow: dict[str, Any] = report.get("result_flow", {})
+    facts = (
+        report.get("paths")
+        or report.get("findings")
+        or flow.get("alternatives")
+        or flow.get("callee_results")
+    )
+    limits = [
+        *report.get("warnings", []),
+        *flow.get("limitations", []),
+        *report.get("unresolved", []),
+    ]
+    if report.get("truncations") or flow.get("truncations") or flow.get("replay_limit"):
+        return Coverage.TRUNCATED
+    if (
+        report.get("analysis_state") == "incomplete"
+        or limits
+        or report.get("unchecked")
+        or report.get("status") == "unknown"
+    ):
+        return Coverage.PARTIAL if facts or report.get("evidence") else Coverage.UNAVAILABLE
+    if facts and any(row.get("status") == "unknown" for row in facts):
+        return Coverage.PARTIAL
+    # Completeness requires a declared scope. Historical success alone is insufficient.
+    if report.get("scope") and report.get("complete") is True and facts:
+        return Coverage.COMPLETE
+    return (
+        Coverage.PARTIAL
+        if facts or report.get("evidence") or report.get("site") or report.get("call_site")
+        else Coverage.UNAVAILABLE
+    )
+
+
+def unknown_fields(
+    reason: str, affected: tuple[str, ...], refs: tuple[int, ...], last_fact: str | None
+) -> dict[str, Any]:
+    guidance = {
+        "opaque_call": "Obtain a matching callee summary or supported runtime observation.",
+        "budget": "Narrow the selected scope or increase the named limit.",
+        "missing_input": "Supply the original slice and selected caller.",
+    }
+    return {
+        "reason": reason,
+        "last_fact": last_fact,
+        "affected": affected,
+        "supporting_refs": refs,
+        "next_evidence": guidance.get(reason, "Inspect the cited steps and unresolved paths."),
+    }
+
+
+Report = dict[str, Any]
+
+
+def ordered_steps(report: Report, evidence: Iterable[tuple[str, str, str]]) -> list[Report]:
+    rows = list(evidence)
+    site = str(report.get("call_site") or report.get("site") or "")
+    focus = [
+        site,
+        *(s["address"] for s in report.get("effects", [])),
+        *(s["address"] for s in report.get("across_calls", [])),
+    ]
+    priority = {a: i for i, a in reversed(list(enumerate(focus)))}
+    rows.sort(key=lambda row: priority.get(row[0], len(focus)))
+    # Without a site, a crash report has no bytes to cite.
+    if site and not any(addr == site for addr, _, _ in rows):
+        rows.insert(0, (site, report["bytes"], report.get("mnemonic") or "Selected instruction"))
+    return [
+        {"ref": i, "address": a, "bytes": "0x" + b, "instruction": op}
+        for i, (a, b, op) in enumerate(rows, 1)
+    ]
+
+
+def explain_claims(report: Report, findings: list[Report]) -> str:
+    for finding in findings:
+        finding["origin"] = origin(finding["status"]).value
+        if finding["status"] == "unknown":
+            finding["unknown"] = unknown_fields(
+                "missing_input" if not finding["refs"] else "unresolved",
+                (finding["text"],),
+                tuple(finding["refs"]),
+                str(report.get("call_site") or report.get("site") or "") or None,
+            )
+    return coverage(report).value
+
+
+def observations(
+    report: Report, facts: Iterable[tuple[str, Report]]
+) -> Iterator[tuple[str, Report]]:
+    dispatch = report.get("dispatch")
+    if dispatch:
+        yield "Runtime target unknown", {**dispatch, "status": "unknown"}
+        for choice in dispatch["candidates"]:
+            yield (
+                choice.get("type", "Implementation")
+                + " → "
+                + str(choice.get("implementation", "?")),
+                {"status": "candidate", **choice},
+            )
+    yield from facts
+    for reg, row in sorted(report.get("flow", {}).get("inputs", {}).items()):
+        yield f"{reg} = {row.get('value', row.get('reason', '?'))}", row
+
+
+def summary_rows(
+    report: Report,
+    proof: list[Report],
+    facts: Iterable[tuple[str, Report]],
+    warnings: Iterable[str],
+) -> tuple[list[Report], list[str]]:
+    if report.get("kind") == "object":
+        # Paired relocations can describe the same file offset. Cite the
+        # precise record rather than looking it up by address alone.
+        findings: list[Report] = [{"text": report["summary"], "status": "confirmed", "refs": []}]
+        findings.extend(
+            {"text": row["instruction"][:320], "status": "confirmed", "refs": [row["ref"]]}
+            for row in proof[:19]
+        )
+        limits = list(warnings)
+        if len(proof) > 19:
+            limits.append("Summary truncated. Page through the remaining evidence.")
+        return findings, limits
+    if report.get("kind") == "crash":
+        # Facts recorded by macOS have no bytes in the binary, so they cite no step.
+        cited = {(s["address"], s["instruction"]): s["ref"] for s in proof}
+        findings = [
+            {
+                "text": row["text"][:640],
+                "status": row["status"],
+                "refs": [cited[e["address"], e["instruction"]] for e in row["evidence"]],
+            }
+            for row in report["findings"][:20]
+        ]
+        limits = list(warnings)
+        if len(report["findings"]) > 20:
+            limits.append("Summary truncated. Request full detail.")
+        return findings, limits
+    site = str(report.get("call_site") or report.get("site") or "")
+    by_address: dict[str, int] = {}
+    for s in proof:
+        by_address.setdefault(s["address"], s["ref"])
+    findings = []
+    limitations: list[str] = list(warnings)
+    limitations.extend(report.get("dispatch", {}).get("limitations", []))
+    for label, row in observations(report, facts):
+        if len(findings) == 20:
+            limitations.append("Summary truncated. Request full detail.")
+            break
+        status = row.get("status", "candidate")
+        if status not in ("confirmed", "candidate", "inferred", "unknown"):
+            status = "unknown"
+        refs = list(
+            dict.fromkeys(
+                by_address[e["address"]]
+                for e in row.get("evidence", [])
+                if e.get("address") in by_address
+            )
+        )
+        limitations.extend(row.get("assumptions", []))
+        findings.append(
+            {
+                "text": str(label)[:320],
+                "status": status,
+                "refs": list(dict.fromkeys([by_address[site], *sorted(refs)[:3], *refs[-3:]]))[:7],
+                **{k: row[k] for k in ("outputs", "outcome", "guards", "assumptions") if k in row},
+            }
+        )
+    if not findings:
+        findings = [
+            {
+                "text": report.get("expression")
+                or report.get("mnemonic")
+                or "Unresolved selection",
+                "status": "unknown",
+                "refs": [by_address[site]],
+            }
+        ]
+    return findings, list(dict.fromkeys(limitations))[:20]
 
 # Source _review_page.py
 _STYLE = """
@@ -7426,6 +7742,8 @@ def card(row, steps, index):
         f'<article id="report-{index}"><div class="meta"><b>{safe(row["kind"])}</b><code>{safe(row["site"])}</code><small>{safe(row["arch"])} · {safe(Path(row["file"]).name)}</small></div>',
         f"<h2>{safe(row['title'])}</h2>",
     ]
+    if "coverage" in row:
+        parts.append(f"<p>Coverage · {safe(row['coverage'])} · Binary reproduction unchecked</p>")
     if row["observations"]:
         parts.append(
             "<ul>"
@@ -7478,6 +7796,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
+
 @contextmanager
 def local_writer(
     root: Path, identity: os.stat_result, timeout: float = 3.0
@@ -7493,12 +7812,15 @@ def local_writer(
     try:
         if not os.path.samestat(identity, os.fstat(descriptor)):
             raise ValueError("Workspace changed")
+        count_event("locks")
         deadline = time.monotonic() + timeout
         while True:
+            checkpoint()
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError as exc:
+                count_event("lock_waits")
                 if time.monotonic() >= deadline:
                     raise ValueError(
                         "Workspace busy. Retry after the other writer finishes."
@@ -7537,6 +7859,7 @@ def durable_write(path: Path, data: bytes) -> None:
 from contextlib import contextmanager
 from contextvars import ContextVar
 import os
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -7622,6 +7945,78 @@ def primary_report(record):
             raise ValueError("Invalid investigation envelope")
         return record["call"]
     return record
+
+
+def facts(report):
+    """Emit one path at a time. Never combine unrelated alternatives."""
+    if report.get("kind") == "crash":
+        for row in report["findings"]:
+            yield row["text"], row
+        return
+    if report.get("kind") == "object":
+        yield report["summary"], {"status": "confirmed"}
+        for row in report["relocations"] + report["symbols"] + report["sections"]:
+            yield row["instruction"], {"status": "confirmed", "evidence": [row]}
+        return
+    flow = report.get("result_flow", {})
+    for row in flow.get("alternatives", []):
+        yield f"{row['class']} → {row['value']}", row
+    for row in [*flow.get("callee_results", []), *report.get("paths", [])]:
+        yield _format_path(row), row
+    for f in report.get("fields", []):
+        yield f"{f['owner']}.{f['name']} = {f['value']}", f
+    if "representation" in report:
+        yield report["representation"]["description"], report["representation"]
+    if "capture" in report:
+        capture = report["capture"]
+        yield (
+            f"Possible capture +{capture['offset']} read by {capture['body']}. Runtime target unknown.",
+            capture,
+        )
+    if "register" in report and "result" in report:
+        value = report["result"]
+        yield f"{report['register']} = {value.get('value', '?')}", value
+    for step in report.get("across_calls", flow.get("uses", [])):
+        yield step["instruction"], {"evidence": [step], "status": "inferred"}
+    if report.get("summary"):
+        yield report["summary"], report
+    if report.get("origin") and report.get("kind") == "authentication":
+        yield (
+            "Unsigned origin " + report["origin"],
+            {"status": "candidate", "evidence": report["evidence"]},
+        )
+    if report.get("condition") and not report.get("paths"):
+        yield str(report["condition"]), report
+
+
+def limits(report):
+    return list(
+        dict.fromkeys(
+            [
+                *report.get("warnings", []),
+                *report.get("result_flow", {}).get("limitations", []),
+                *([report["result"]["reason"]] if report.get("result", {}).get("reason") else []),
+            ]
+        )
+    )
+
+
+def projected_steps(source, projected):
+    """Retain original reference numbers even when disclosure removes a row."""
+    original, unique = {}, {}
+    for step in source:
+        key = step["address"], step["bytes"]
+        original[key, step["instruction"]] = step
+        unique[key] = None if key in unique else step
+    result = []
+    for step in projected:
+        key = step["address"], step["bytes"]
+        instruction = step["instruction"]
+        saved = unique.get(key) if instruction == "[withheld]" else original.get((key, instruction))
+        if saved is None:
+            raise ValueError("Cannot safely resolve a filtered citation")
+        result.append({**saved, "instruction": instruction})
+    return result
 
 
 class Workspace:
@@ -7882,6 +8277,7 @@ class Workspace:
     def _records(self, state, issues):
         total = 0
         for rid in sorted(state["reports"]):
+            checkpoint()
             token = self._pinned.set(state)
             try:
                 size = self.file(rid + ".json", "reports").stat().st_size
@@ -7918,6 +8314,7 @@ class Workspace:
         ids, incoming = [], {}
         total = 0
         for record in reports:
+            checkpoint()
             raw = cls._encode(record)
             check_limit(
                 "report_bytes", len(raw), WorkspaceLimits.report_bytes, "Report exceeds 8 MiB"
@@ -8000,6 +8397,7 @@ class Workspace:
         manifest = self.file("manifest.json")
         self.file("index.html")
         for rid, record in additions.items():
+            checkpoint()
             self._immutable("reports", rid, record)
             self._immutable("evidence", rid, proofs[rid])
         if additions:
@@ -8030,6 +8428,23 @@ class Workspace:
             or previous.get("generation") != report_digest(starting)
         ):
             raise ValueError("Workspace changed during publication. Reopen and verify.")
+        # Publish only bounded operation receipts, atomically with membership.
+        budget = current_budget()
+        receipts = (previous or {}).get("operations", {})
+        if not isinstance(receipts, dict) or len(receipts) > 32:
+            raise ValueError("Invalid operation history")
+        receipts = {
+            key: checked_id(value)
+            for key, value in receipts.items()
+            if re.fullmatch("[0-9a-f]{32}", key)
+        }
+        if budget is not None:
+            if budget.identifier in receipts:
+                raise ValueError("Request already committed. Check its outcome.")
+            receipts[budget.identifier] = generation
+        if receipts:
+            pointer["operations"] = dict(list(receipts.items())[-32:])
+        checkpoint()
         # Explicit reselection also signals an open app browsing a different report.
         # Replace the pointer, while reusing the immutable generation.
         if previous != pointer or reselect:
@@ -8053,18 +8468,46 @@ class Workspace:
                 self.warning = (
                     "Committed. Could not confirm directory durability. Reopen and verify."
                 )
+        if budget is not None:
+            budget.committed = generation
         try:
             self._write_index(self._render_index(sorted(records.items()), generation))
         except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
             self.warning = "Committed. Refresh failed. Rebuild the workspace index."
 
+    def outcome(self, identifier):
+        if not re.fullmatch("[0-9a-f]{32}", identifier):
+            raise ValueError("Invalid request identifier")
+        with self.pin():
+            receipts = self._manifest().get("operations", {})
+            generation = receipts.get(identifier)
+            if generation is None:
+                return {"status": "unknown"}
+            digest = checked_id(generation)
+            saved = _read_record(self.file(digest + ".json", "generations"))
+            if report_digest(saved) != digest or saved.get("workspace") != self.workspace_id:
+                raise ValueError("Invalid publication receipt")
+            return {"status": "committed", "generation": digest}
+
     def preview_export(self):
         with self.pin():
             return self._render_index(self.records(), self.generation)
 
-    def index(self):
+    def preview(self):
+        with self.pin():
+            html = self.preview_export()
+            return {
+                "html": html,
+                "generation": self.generation,
+                "digest": hashlib.sha256(html.encode()).hexdigest(),
+            }
+
+    def index(self, expected=None):
         with self.writer():
-            self._write_index(self.preview_export())
+            preview = self.preview()
+            if expected is not None and checked_id(expected) != preview["digest"]:
+                raise ValueError("Export changed. Review the current preview before sharing.")
+            self._write_index(preview["html"])
 
     def _write_index(self, page):
         durable_write(self.file("index.html"), page.encode())
@@ -8093,14 +8536,23 @@ class Workspace:
     def index_card(rid, record, number):
         view, omitted = project(record, "html")
         r = primary_report(view)
-        flow = r.get("result_flow", {})
         kind = r.get("kind") or r["tool"].removeprefix("hopper_explain_").removesuffix(".py")
-        observations = [
-            _format_path(p) for p in [*r.get("paths", []), *flow.get("callee_results", [])]
-        ]
-        observations.extend(f"{f['owner']}.{f['name']} = {f['value']}" for f in r.get("fields", []))
-        observations.extend(f"{a['class']} → {a['value']}" for a in flow.get("alternatives", []))
-        observations.extend(f"{f['status']}: {f['text']}" for f in r.get("findings", []))
+        proof = ordered_steps(r, evidence(view))
+        if omitted:
+            proof = projected_steps(ordered_steps(primary_report(record), evidence(record)), proof)
+        findings, warnings = summary_rows(r, proof, facts(r), limits(r))
+        scope = explain_claims(r, findings)
+        observations = []
+        for finding in findings:
+            refs = " ".join("#" + str(ref) for ref in finding["refs"])
+            # Keep the crash review's historical recorded/confirmed status labels.
+            label = (f"{finding['status']}: " if kind == "crash" else f"{finding['origin']} · ")
+            observations.append(f"{label}{finding['text']} {refs}".strip())
+            for assumption in finding.get("assumptions", ()):
+                observations.append(f"Assumption · {assumption}")
+            if "unknown" in finding:
+                detail = finding["unknown"]
+                warnings.append(f"{detail['reason']} · {detail['next_evidence']}")
         row = {
             "file": rid,
             "kind": kind,
@@ -8113,12 +8565,20 @@ class Workspace:
             or r.get("mnemonic")
             or kind,
             "observations": observations,
-            "unresolved": [*r.get("warnings", []), *flow.get("limitations", [])],
+            "coverage": scope,
+            "unresolved": list(warnings),
             "sha256": r["image"]["sha256"],
         }
         if omitted:
             row["unresolved"].append("Withheld " + ", ".join(omitted))
-        return card(row, list(evidence(view)), number)
+        return card(
+            row,
+            [
+                (f"#{step['ref']} · {step['address']}", step["bytes"], step["instruction"])
+                for step in proof
+            ],
+            number,
+        )
 
 # Source adapters/hopper/entries/toolkit.py
 def authentication_instruction(word):

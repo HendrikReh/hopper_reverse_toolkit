@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Hopper Reverse Toolkit checkout launcher."""
+import sys
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["mcp"]:
+        import hopper_mcp
+
+        hopper_mcp.main(sys.argv[2:], prog="hrt mcp")
+    else:
+        from adapters.cli.commands import main
+
+        main()

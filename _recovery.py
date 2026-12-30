@@ -262,6 +262,8 @@ def add_commands(parser):
                 "--dry-run", action="store_true", help="Inspect without writing (default)"
             )
 
+    return commands
+
 
 def run(args):
     source = args.source

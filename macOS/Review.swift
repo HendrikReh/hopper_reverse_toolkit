@@ -187,6 +187,8 @@ private struct Findings: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    Text("Coverage · " + detail.coverage + "    Binary verification · " + (model.verification?.status ?? "unchecked"))
+                        .font(.callout).foregroundStyle(.secondary)
                     overview { part in
                         withAnimation(still ? nil : .default) { reader.scrollTo(part, anchor: .top) }
                     }
@@ -198,6 +200,13 @@ private struct Findings: View {
                         Paths(report: report, detail: detail).id("paths")
                     }
                     ForEach(levels, id: \.self) { level in observations(level).id(level.rawValue) }
+                    let assumptions = Array(Set(detail.findings.flatMap { $0.assumptions ?? [] })).sorted()
+                    if !assumptions.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Assumptions").font(.headline)
+                            ForEach(assumptions, id: \.self) { Text($0).textSelection(.enabled) }
+                        }
+                    }
                     if let crash = detail.crash, !crash.registers.isEmpty { Registers(crash: crash) }
                     if report.isObject { cited }
                     if !detail.limitations.isEmpty { limits.id("limits") }
@@ -264,6 +273,11 @@ private struct Findings: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Citations(refs: finding.refs)
+                    }
+                    if let unknown = finding.unknown {
+                        Text(unknown.reason.replacingOccurrences(of: "_", with: " ") + " · " + unknown.next_evidence)
+                            .font(.callout).foregroundStyle(.secondary)
+                        if let fact = unknown.last_fact { Text("Last fact · " + fact).font(.caption.monospaced()) }
                     }
                 }
             }.card(padding: 14)
@@ -687,6 +701,13 @@ private struct CompareView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(delta.verdict).font(.title3.weight(.semibold))
                 Text(delta.relation(crash: report.isCrash)).foregroundStyle(.secondary)
+                Text("Attribution · " + delta.comparability.attribution.replacingOccurrences(of: "_", with: " "))
+                if !delta.comparability.unknown.isEmpty {
+                    Text("Unknown inputs · " + delta.comparability.unknown.joined(separator: ", ")).font(.caption)
+                }
+                if !delta.comparability.differences.isEmpty {
+                    Text("Different inputs · " + delta.comparability.differences.joined(separator: ", ")).font(.caption)
+                }
             }
             Spacer()
             Button("Save Comparison") { model.compare(save: true) }

@@ -4,7 +4,7 @@ Can `x0 = 2` and `x1 = 9` occur together? In `StateUniversal`, the same comparis
 
 Use this walkthrough to reproduce the result with Hopper Toolkit 2.5 and inspect the evidence from Codex or Claude Code. The [Model Context Protocol](https://modelcontextprotocol.io/specification/latest/basic/transports) companion runs as a local stdio subprocess. Hopper’s native MCP server can remain configured separately. All twelve companion tools start with `hrt_`.
 
-The optional [Hopper Investigations app](hopper_investigations.md) opens these workspaces, prepares saved-only client commands and can share a different saved selection. You can continue using an existing v2.1 workspace.
+The optional [Hopper Investigations app](hopper_investigations.md) opens these workspaces, prepares pinned client commands and can share a different saved selection. Legacy workspaces open read-only until you migrate a copy.
 
 ## 1. Set up a workspace
 
@@ -48,6 +48,15 @@ For read-only access to a specific saved report, copy its full 64-character ID a
 
 External responses omit unknown fields, private annotations, recognized paths, extracted strings, crash messages and raw register values by default. To permit a specific class at server launch use `--allow strings`, `--allow messages` or `--allow registers`. The client cannot request a new grant. Inspect `omitted` in the response. A filtered full view keeps the original report ID for lookup. Verify the original artifact, never a filtered copy. See the [security model](../SECURITY.md).
 
+Use the same scope flags for `serve`, `setup`, `probe` and `doctor`. The command `"$PY" hopper_mcp.py setup "$CASE" --report "$REPORT_ID"` prints a local JSON command and argument list. Review it before registering the client. The setup output contains local paths. New connections should start with the selection profile. Replace `$REPORT_ID` with an ID you reviewed.
+
+| Profile | Launch flags | Permitted operations |
+|---|---|---|
+| Selection | `--report "$REPORT_ID"` | Read named reports and evidence |
+| Verification | `--profile verification --report "$REPORT_ID" --binary "$IMAGE"` | Read and reproduce only the named reports |
+| Workspace | `--saved-only` | Browse, search and compare saved reports |
+| Analysis | `--binary "$IMAGE"` | Read and reproduce reports for supplied images and analyze new sites |
+
 For broader access, a server started with `--binary` can analyze other supported addresses in those registered images. For saved reports alone, replace every `--binary "$IMAGE"` after `serve` with `--saved-only`. Both modes expose the workspace’s saved reports within the selected scope. Use a separate workspace for each project.
 
 ## 3. Check the connection
@@ -72,7 +81,7 @@ These commands save a client configuration. Review the scope and provider settin
 Register the stdio command with the [Codex MCP CLI](https://developers.openai.com/codex/mcp/). The command below uses the current Codex configuration and can make this workspace available in other sessions.
 
 ```sh
-codex mcp add hopper-rt -- "$PY" "$ROOT/hopper_mcp.py" serve "$CASE" --binary "$IMAGE"
+codex mcp add hopper-rt -- "$PY" "$ROOT/hopper_mcp.py" serve "$CASE" --report "$REPORT_ID"
 codex mcp get hopper-rt
 ```
 
@@ -80,7 +89,7 @@ codex mcp get hopper-rt
 
 Start a fresh session. Ask the following question and check its citations against the probe output.
 
-> Use hrt_get_context, then hrt_inspect with evidence detail. Can x0 equal 2 when x1 equals 9? Cite the comparison and both conditional selects. Preserve each joint outcome, list assumptions and verify the report.
+> Use hrt_get_context, then hrt_inspect with evidence detail. Can x0 equal 2 when x1 equals 9? Cite the comparison and both conditional selects. Preserve each joint outcome, list assumptions and explain which checks require verification access.
 
 Look for `0x1000014cc`, `0x1000014d0` and `0x1000014dc`. A claim that the mixed pair occurs would contradict the saved paths.
 
@@ -89,13 +98,15 @@ Look for `0x1000014cc`, `0x1000014d0` and `0x1000014dc`. A claim that the mixed 
 Run the [Claude Code MCP CLI](https://code.claude.com/docs/en/mcp) from the project where you want the local registration.
 
 ```sh
-claude mcp add --transport stdio --scope local hopper-rt -- "$PY" "$ROOT/hopper_mcp.py" serve "$CASE" --binary "$IMAGE"
+claude mcp add --transport stdio --scope local hopper-rt -- "$PY" "$ROOT/hopper_mcp.py" serve "$CASE" --report "$REPORT_ID"
 claude mcp get hopper-rt
 ```
 
 [![Claude Code confirms a connected local stdio server](assets/mcp/claude.png)](assets/mcp/claude.png)
 
 Start Claude Code in that project. Ask it to follow the producer and its uses.
+
+For the following live analysis example, use the analysis profile with the original binary. A pinned connection can only inspect the reports you named.
 
 > Use only the hrt tools. Explain the call at 0x1000014c0 in the selected image. Where do 27 and 43 come from? Follow the result to the comparison. Cite the producer and consumers and distinguish candidates from observed instructions.
 
@@ -121,7 +132,7 @@ SIGNED=$("$PY" hopper_mcp.py add "$CASE" "$CASE/signed.json")
 "$PY" hopper_mcp.py probe "$CASE" --saved-only
 ```
 
-Ask the client to find both reports with `hrt_search` and pass their IDs to `hrt_compare`. Expect `relocated=true`, `same_slice=false` and `changed=false`. When several guard sources have the same dependencies, check `ambiguous` before drawing a conclusion. [Review saved investigations](hopper_review.md) explains the comparison rules.
+With an explicitly configured workspace or analysis connection, ask the client to find both reports with `hrt_search` and pass their IDs to `hrt_compare`. Expect `relocated=true`, `same_slice=false` and `changed=false`. When several guard sources have the same dependencies, check `ambiguous` before drawing a conclusion. [Review saved investigations](hopper_review.md) explains the comparison rules.
 
 ## 6. Inspect Swift and pointer authentication
 
@@ -160,6 +171,8 @@ From a client, request `hrt_inspect` with `view="authentication"` and the prefer
 Use lowercase hexadecimal preferred virtual addresses for new queries. Saved reports retain Hopper’s document coordinates. Pass `image_id` and `address` to change images. To focus on one call path, supply a direct call site as `caller`.
 
 Start with `detail="summary"`. Each finding includes a status and numbered references. `confirmed` describes direct evidence, `inferred` follows a supported trace, `candidate` depends on assumptions and `unknown` records a gap. `recorded` marks a fact that macOS wrote in a [crash report](hopper_crash.md), which the binary cannot confirm. Use `evidence` for the first 16 steps or `full` for the underlying report. Each step now includes `evidence_id` and a typed location. Supply the report ID, `evidence_id` and any original supporting data to `hrt_get_evidence` to check a citation directly. Offsets count visible rows. An unfiltered reference of 27 starts at offset 26. Older step numbers depended on JSON key order. Pass the original report ID, `legacy_ref`, `address` and `original_bytes` to `hrt_get_evidence`. Include `instruction` if several steps use the same bytes. Only `legacy.status = resolved` identifies a unique current step. Keep ambiguous citations as originally recorded. Responses larger than 512 KiB are rejected. Live report IDs can expire after 16 additional analyses. Save important selections explicitly.
+
+Requests share a bounded queue of eight slots per server, including active work. A 45-second deadline covers waiting and execution. Cancellation removes a waiter and signals active analysis to stop at a checkpoint. Allow the worker to unwind before retrying an expensive request. The server never sends diagnostic events to a client. To record local event counts explicitly, append `--diagnostics "$LOG"` to `serve` with a separate private directory. See [diagnostic review](hrt.md#review-local-diagnostics).
 
 ## Resume and troubleshoot
 

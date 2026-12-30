@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .operations import checkpoint, count_event
+
 
 @contextmanager
 def local_writer(
@@ -23,12 +25,15 @@ def local_writer(
     try:
         if not os.path.samestat(identity, os.fstat(descriptor)):
             raise ValueError("Workspace changed")
+        count_event("locks")
         deadline = time.monotonic() + timeout
         while True:
+            checkpoint()
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError as exc:
+                count_event("lock_waits")
                 if time.monotonic() >= deadline:
                     raise ValueError(
                         "Workspace busy. Retry after the other writer finishes."

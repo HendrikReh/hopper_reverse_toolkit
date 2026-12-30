@@ -10,6 +10,10 @@ from collections import OrderedDict
 from dataclasses import asdict
 
 from src.hopper_core.claims import verification
+from src.hopper_core import codec
+from src.hopper_core.operations import RequestBudget, operation_scope, checkpoint, count_event
+from src.hopper_core.diagnostics import LocalLog
+from src.hopper_core.limits import DomainError
 from src.hopper_core.evidence import Kind, finding_graph
 from pathlib import Path
 from typing import Any, Literal
@@ -24,6 +28,7 @@ from _workspace import (
     checked_id,
     image_identity,
     primary_report,
+    projected_steps,
     project,
     report_digest,
 )
@@ -59,11 +64,16 @@ def pinned_read(operation):
 class Session:
     """Bind the allowlist at launch. Never read a binary path from a request or manifest."""
 
-    def __init__(self, root, paths, *, pinned=None, grants=()):
+    def __init__(self, root, paths, *, pinned=None, grants=(), profile=None):
         self.ws = Workspace(root)
         self.pinned = None if pinned is None else tuple(dict.fromkeys(checked_id(i) for i in pinned))
-        if self.pinned is not None and (not self.pinned or len(self.pinned) > h.WorkspaceLimits.reports or paths):
-            raise ValueError("Pin saved reports without binary access")
+        if self.pinned is not None and not 1 <= len(self.pinned) <= h.WorkspaceLimits.reports:
+            raise ValueError("Pin between one and 256 saved reports")
+        profiles = {(True, False): "selection", (False, False): "workspace",
+                    (False, True): "analysis", (True, True): "verification"}
+        self.profile = profiles[self.pinned is not None, bool(paths)]
+        if (profile and profile != self.profile) or (self.profile == "verification" and not profile):
+            raise ValueError("Profile conflicts with launch scope. Use --profile verification with --report and --binary.")
         self.grants = frozenset(grants)
         if self.grants - {"messages", "registers", "strings"}:
             raise ValueError("Unsupported disclosure grant")
@@ -75,10 +85,16 @@ class Session:
                 raise ValueError("Image mismatch. Use a binary registered with this workspace.")
             self.paths[key] = Path(path).resolve(strict=True)
 
+        if self.pinned:
+            with self.ws.pin():
+                for rid in self.pinned:
+                    self.load(rid)
+
     def check_image(self, key):
         image = self.ws.images.get(checked_id(key))
         if not image:
             raise ValueError("Unknown image ID")
+        codec.image_identity(image)
         if self.paths:
             if key not in self.paths:
                 raise ValueError("Image unavailable for this session")
@@ -101,8 +117,10 @@ class Session:
         if rid is None:
             raise ValueError("Share a selection first")
         if rid not in self.cache or self.ws.contains(rid):
+            count_event("misses")
             report = self.ws.load(rid)
         else:
+            count_event("hits")
             report = self.cache[rid]
         self.check_image(primary_report(report)["image"]["sha256"])
         return rid, report
@@ -110,10 +128,15 @@ class Session:
     @pinned_read
     def context(self):
         if self.pinned is not None:
-            rid, record = self.load()
-            image = primary_report(record)["image"]["sha256"]
-            return {"mode": "selection", "images": [self.check_image(image)],
-                    "report_ids": list(self.pinned), **self.header(rid, record)}
+            permitted = {}
+            for rid in self.pinned:
+                _, record = self.load(rid)
+                image = primary_report(record)["image"]["sha256"]
+                permitted[image] = self.ws.images[image]
+                if rid == self.pinned[0]:
+                    header = self.header(rid, record)
+            return {"mode": self.profile, "images": list(permitted.values()),
+                    "report_ids": list(self.pinned), **header}
         keys = self.paths or self.ws.images
         result = {
             "images": [self.check_image(k) for k in keys],
@@ -151,23 +174,7 @@ class Session:
         view, omitted = project(record, "mcp", self.grants)
         if not omitted:
             return view, cited_steps(view), omitted
-        # A filtered instruction still identifies the original evidence. Paired
-        # relocations can share an address and bytes, so never guess between them.
-        original = {}
-        unique = {}
-        for step in cited_steps(record):
-            key = step["address"], step["bytes"]
-            original[key, step["instruction"]] = step
-            unique[key] = None if key in unique else step
-        proof = []
-        for step in steps(view):
-            key = step["address"], step["bytes"]
-            instruction = step["instruction"]
-            source = unique.get(key) if instruction == "[withheld]" else original.get((key, instruction))
-            if source is None:
-                raise ValueError("Cannot safely resolve a filtered citation")
-            proof.append({**source, "instruction": instruction})
-        return view, proof, omitted
+        return view, projected_steps(cited_steps(record), steps(view)), omitted
 
     def present(self, rid, report, detail):
         if detail not in ("summary", "evidence", "full"):
@@ -180,6 +187,7 @@ class Session:
             "findings": findings,
             "limitations": limitations,
             "evidence_count": len(proof),
+            "checks": asdict(verification("unverified", integrity=True)),
             "omitted": list(omitted),
             "coverage": explain_claims(report, findings),
         }
@@ -231,6 +239,8 @@ class Session:
         *,
         follow=False,
     ):
+        if self.profile != "analysis":
+            raise ValueError("New analysis requires the analysis profile and --binary")
         if address is None or image_id is None:
             _, record = self.load()
             selected = primary_report(record)
@@ -269,6 +279,7 @@ class Session:
                 report["across_calls"] = across
         rid = report_digest(report)
         h.check_limit("report_bytes",len(json.dumps(report)),h.WorkspaceLimits.report_bytes,"Analysis exceeds budget")
+        checkpoint()
         if not self.ws.contains(rid):
             self.cache[rid] = report
         if len(self.cache) > h.WorkspaceLimits.live_reports:
@@ -296,6 +307,8 @@ class Session:
 
     @pinned_read
     def verify(self, report_id=None):
+        if self.profile not in ("verification", "analysis"):
+            raise ValueError("Verification requires --binary")
         rid, record = self.load(report_id)
         report = primary_report(record)
         if report_digest(record) != rid:
@@ -379,7 +392,7 @@ class Session:
         )
 
 
-def build_server(session):
+def build_server(session, *, timeout=45, queue_limit=8, diagnostics=None):
     import anyio
     from mcp import types
     from mcp.server.mcpserver import MCPServer
@@ -388,21 +401,54 @@ def build_server(session):
 
     tools = []
     hints = types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
-    lock = threading.Lock()
+    lock = anyio.Lock()
+    admission = threading.BoundedSemaphore(queue_limit)
+    # A cancelled worker may still be unwinding. Bound that overlap too.
+    workers = threading.BoundedSemaphore(2)
+
+    class ScopedTool(Tool):
+        async def run(self, arguments, context, convert_result=False):
+            # Reject unexpected field names before the SDK quotes them in errors.
+            if not isinstance(arguments, dict) or arguments.keys() - self.parameters["properties"].keys():
+                raise ToolError("Invalid request. Check the advertised tool arguments.")
+            return await super().run(arguments, context, convert_result=convert_result)
 
     def tool(fn):
         @functools.wraps(fn)
         async def run(**kwargs):
-            def work():
-                with lock:
-                    reply = fn(**kwargs)
-                    h.check_limit("response_bytes", len(json.dumps(reply)), h.WorkspaceLimits.response_bytes,
-                                  "Result too large. Request summary or paged evidence.")
-                    return reply
+            budget = RequestBudget(timeout)
 
+            def work():
+                if not workers.acquire(blocking=False):
+                    raise h.DomainError("Busy")
+                try:
+                    with operation_scope(budget), h.operation_scope(budget):
+                        reply = fn(**kwargs)
+                        checkpoint()
+                        h.check_limit("response_bytes", len(json.dumps(reply)), h.WorkspaceLimits.response_bytes,
+                                      "Result too large. Request summary or paged evidence.")
+                        return reply
+                finally:
+                    workers.release()
+
+            event = "failure"
+            if not admission.acquire(blocking=False):
+                if diagnostics:
+                    diagnostics.append("busy", budget)
+                raise ToolError("busy. Retry when a request finishes.")
             try:
-                return await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
-            except h.DomainError as exc:
+                with anyio.fail_after(timeout):
+                    async with lock:
+                        result = await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
+                        event = "mcp"
+                        return result
+            except anyio.get_cancelled_exc_class():
+                event = "cancel"
+                raise
+            except TimeoutError:
+                event = "timeout"
+                raise ToolError("deadline_exceeded. Retry with a narrower scope.") from None
+            except (DomainError, h.DomainError) as exc:
                 raise ToolError(f"{exc.code}. {exc.recovery}") from None
             except (
                 ValueError,
@@ -417,12 +463,17 @@ def build_server(session):
                 raise ToolError(
                     "Cannot complete analysis. Check selection, address, report ID, image identity and limits."
                 ) from None
+            finally:
+                budget.cancelled = True
+                admission.release()
+                if diagnostics:
+                    diagnostics.append(event, budget)
 
         # The SDK defaults to discarding unknown fields. Reject them both on
         # the wire and in the advertised JSON schema.
-        spec = Tool.from_function(run, annotations=hints, structured_output=True)
+        spec = ScopedTool.from_function(run, annotations=hints, structured_output=True)
         args = spec.fn_metadata.arg_model
-        args.model_config.update(extra="forbid", strict=True)
+        args.model_config.update(extra="forbid", strict=True, hide_input_in_errors=True)
         args.model_rebuild(force=True)
         spec.parameters = args.model_json_schema(by_alias=True)
         tools.append(spec)
@@ -545,18 +596,27 @@ def build_server(session):
     )
 
 
-async def probe(args):
-    """Test the same subprocess and stdio handshake a desktop client uses."""
-    import sys
-
-    from mcp import Client, StdioServerParameters
-
-    flags = ["-B", str(Path(__file__).resolve()), "serve", str(args.workspace.resolve())]
+def launch_config(args):
+    """Probe exactly the reviewed launch scope. Arguments are data, never shell text."""
+    flags = ["-E", "-s", "-B", str(Path(__file__).resolve()), "serve", str(args.workspace.resolve())]
     for binary in args.binary:
         flags.extend(["--binary", str(binary.resolve())])
-    if not args.binary:
+    if args.saved_only:
         flags.append("--saved-only")
-    params = StdioServerParameters(command=sys.executable, args=flags)
+    if args.profile:
+        flags.extend(["--profile", args.profile])
+    for rid in args.report or ():
+        flags.extend(["--report", rid])
+    for grant in args.allow:
+        flags.extend(["--allow", grant])
+    return {"command": sys.executable, "args": flags}
+
+
+async def probe(args):
+    """Test the same subprocess and stdio handshake a desktop client uses."""
+    from mcp import Client, StdioServerParameters
+
+    params = StdioServerParameters(**launch_config(args))
     async with Client(params, read_timeout_seconds=45) as client:
         tools = (await client.list_tools()).tools
         if not tools or not all(
@@ -573,6 +633,9 @@ async def probe(args):
             return result.structured_content
 
         context = await call("get_context")
+        if args.report and (context.get("report_ids") != list(dict.fromkeys(args.report))
+                            or context.get("mode") != ("verification" if args.binary else "selection")):
+            raise ValueError("Server returned unexpected report authority")
         if "report_id" not in context:
             print("Connected. Share a report in Hopper to inspect it here.")
             return
@@ -592,20 +655,21 @@ async def probe(args):
             print("Saved report only. Image verification requires --binary.")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(description=__doc__,prog=prog)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "add", "compare", "index", "doctor", "probe", "serve"):
+    for name in ("init", "add", "compare", "index", "doctor", "probe", "setup", "serve"):
         cmd = commands.add_parser(name)
         cmd.add_argument("workspace", type=Path)
-        if name in ("init", "serve", "doctor", "probe"):
-            group = cmd.add_mutually_exclusive_group(required=True)
-            group.add_argument("--binary", type=Path, action="append", default=[])
-            if name != "init":
-                group.add_argument("--saved-only", action="store_true")
-        if name == "serve":
-            group.add_argument("--report", action="append", help="Pin one saved report ID. Repeat to pin a set.")
+        if name in ("init", "serve", "doctor", "probe", "setup"):
+            cmd.add_argument("--binary", type=Path, action="append", default=[], required=name=="init")
+        if name in ("serve", "doctor", "probe", "setup"):
+            cmd.add_argument("--profile", choices=("selection","workspace","analysis","verification"))
+            cmd.add_argument("--saved-only", action="store_true", help="Permit workspace-wide saved reports")
+            cmd.add_argument("--report", action="append", help="Pin one saved report ID. Repeat to pin a set.")
             cmd.add_argument("--allow", action="append", choices=("strings","registers","messages"), default=[])
+        if name == "serve":
+            cmd.add_argument("--diagnostics",type=Path,help="Opt in to private local event counts outside the workspace")
         if name == "add":
             cmd.add_argument("reports", type=Path, nargs="+")
         if name == "compare":
@@ -613,9 +677,16 @@ def main():
             cmd.add_argument("after")
     import _recovery
     _recovery.add_commands(commands.add_parser("workspace", help="Inspect or recover a local workspace"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     writer = None
     try:
+        if args.command in ("serve", "doctor", "probe", "setup"):
+            if args.saved_only and (args.binary or args.report):
+                raise ValueError("Choose --saved-only separately from --binary or --report")
+            if not (args.saved_only or args.report or args.binary or args.profile == "workspace"):
+                raise ValueError("Supply --report ID for pinned access or explicitly choose a broader scope")
+            session = Session(args.workspace, args.binary, pinned=args.report,
+                              grants=args.allow, profile=args.profile)
         if args.command == "workspace":
             _recovery.run(args)
         elif args.command == "init":
@@ -626,10 +697,11 @@ def main():
             reports = (report for _, report in review.records(args.reports, preserve=True))
             for rid in writer.share_many(reports):
                 print(rid)
+        elif args.command == "setup":
+            print(json.dumps(launch_config(args), indent=2))
         elif args.command == "probe":
             import asyncio
 
-            Session(args.workspace, args.binary)
             asyncio.run(probe(args))
         elif args.command == "index":
             Workspace(args.workspace).index()
@@ -641,16 +713,19 @@ def main():
             path = writer.save_comparison(args.before, args.after, delta)
             print(path)
         else:
-            session = Session(args.workspace, args.binary, pinned=getattr(args, "report", None),
-                              grants=getattr(args, "allow", ()))
-            server = build_server(session)
+            log = LocalLog(args.diagnostics, args.workspace) if getattr(args, "diagnostics", None) else None
+            if log:
+                log.append("restart", RequestBudget(45))
+            server = build_server(session, diagnostics=log)
             if args.command == "doctor":
                 from importlib.metadata import version
 
                 print(f"Hopper Reverse Toolkit {h.VERSION} · MCP {version('mcp')} · stdio")
                 print(json.dumps(session.context(), indent=2))
-                for rid, _ in session.ws.records():
-                    if args.binary:
+                if args.binary:
+                    ids = session.pinned or (rid for rid, item in session.ws.records()
+                                             if primary_report(item)["image"]["sha256"] in session.paths)
+                    for rid in ids:
                         print(rid, session.verify(rid)["status"])
             else:
                 server.run(transport="stdio")

@@ -136,9 +136,15 @@ investigation/
 
 A `hopper-workspace-2` manifest names the committed generation. That generation lists registered images, report IDs, proof digests, comparisons and the shared selection. One local writer publishes the whole change by replacing the manifest. Each read stays on one generation. Leave earlier objects in place for active readers. Opening an investigation requires no fresh binary analysis.
 
-**Export HTML** rebuilds `index.html` in the workspace and reveals it in Finder. Open this one file offline, search the saved reports and expand their evidence. Review the content before sharing it. Notes stay outside the HTML and the toolkit’s MCP responses. Sending the entire workspace includes your notes.
+**Export HTML** shows an offline preview with scripts disabled. Inspect the findings, citations and withheld categories. Choose **Export and Show in Finder** to rebuild `index.html`. If the page changed while you reviewed it, open a fresh preview and check it again. Open this one file offline, search the saved reports and expand their evidence. Review the content before sharing it. Notes stay outside the HTML and the toolkit’s MCP responses. Sending the entire workspace includes your notes.
 
 The page displays its generation and disclosure policy. Compare the generation with `manifest.json` before sharing an older export. Opening the investigation rebuilds missing or changed HTML from verified reports. If a refresh fails after a save, reopen the folder or run `python3 hopper_mcp.py workspace rebuild-index Case`.
+
+## Cancel or resume an operation
+
+Use **Cancel** on the progress indicator to stop an active request. The app allows 45 seconds for a normal request, including time spent waiting. Each helper starts in isolation. The app checks protocol compatibility before issuing commands. If a response is lost, the app checks the operation ID against the last 32 generation receipts. Reopen the investigation to inspect the latest selection and reports whenever the result is uncertain. Notes are saved separately. Preserve the draft and check the note on disk before retrying.
+
+**Hopper Investigations → Record Local Diagnostics** enables local timings and counts. This setting starts off. Turning it off leaves earlier logs in place. Follow the [diagnostic review guide](hrt.md#review-local-diagnostics) before exporting anything.
 
 ## Migrate or recover a workspace
 
