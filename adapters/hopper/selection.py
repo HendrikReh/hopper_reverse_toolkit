@@ -9,6 +9,7 @@ def selection_report(ctx, address, tool):
         "tool": tool,
         "version": VERSION,
         "schema_version": SCHEMA_VERSION,
+        **flow_contract(),
         "image": ctx.image.copy(),
         "site": hex(address),
         "analysis_state": state,

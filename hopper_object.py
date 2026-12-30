@@ -7,6 +7,8 @@ from pathlib import Path
 
 from hopper_explain_call import (
     MACH64,
+    CONTRACT_FIELDS,
+    analysis_contract,
     SCHEMA_VERSION,
     VERSION,
     mach_commands,
@@ -14,6 +16,10 @@ from hopper_explain_call import (
 )
 
 FORMAT = "Mach-O object"
+MAX_SLICE_BYTES = 64 << 20
+MAX_COMMANDS = MAX_RELOCATIONS = MAX_SYMBOLS = 4096
+MAX_COMMAND_BYTES = 16 << 20
+MAX_REPORT_BYTES = 2 << 20
 RELOCATIONS = (
     "UNSIGNED",
     "SUBTRACTOR",
@@ -49,7 +55,7 @@ def identities(path):
                 linked = True
                 continue
             arch = "arm64e" if subtype & 0xFFFFFF == 2 else "arm64"
-            if arch in objects or size > 64 << 20:
+            if arch in objects or size > MAX_SLICE_BYTES:
                 raise ValueError("Expected one object per architecture, up to 64 MiB per slice")
             f.seek(start)
             raw = f.read(size)
@@ -92,7 +98,7 @@ def inventory(path, image):
         return data.split(b"\0", 1)[0].decode("utf-8", "replace")
 
     count, span = struct.unpack_from("<II", raw, 16)
-    if count > 4096 or span > 16 << 20:
+    if count > MAX_COMMANDS or span > MAX_COMMAND_BYTES:
         raise ValueError("Too many object load commands")
     sections = []
     tab = None
@@ -117,7 +123,7 @@ def inventory(path, image):
             sect, seg, addr, length, offset, _, rel, nrel, flags = fields[:9]
             label = name(seg) + "," + name(sect)
             zero = flags & 0xFF in (1, 0xC, 0x12)
-            if nrel > 4096 or (nrel and (zero or rel < 32 + span)):
+            if nrel > MAX_RELOCATIONS or (nrel and (zero or rel < 32 + span)):
                 raise ValueError("Invalid relocation table")
             block(rel, 8 * nrel)
             section = {
@@ -140,13 +146,13 @@ def inventory(path, image):
             note = "zero fill" if zero else f"file +{offset:#x}"
             section.update(proof(start + 72 + 80 * index, 16, f"{label} · {length} bytes · {note}"))
             sections.append(section)
-    if not sections or sum(s["relocations"] for s in sections) > 4096:
+    if not sections or sum(s["relocations"] for s in sections) > MAX_RELOCATIONS:
         raise ValueError("Expected sections and at most 4096 relocations")
 
     symbols = []
     if tab:
         symoff, nsyms, stroff, strlen = tab
-        if nsyms > 4096 or symoff < 32 + span or stroff < symoff + 16 * nsyms:
+        if nsyms > MAX_SYMBOLS or symoff < 32 + span or stroff < symoff + 16 * nsyms:
             raise ValueError("Invalid symbol table or more than 4096 symbols")
         strings = block(stroff, strlen)
         entries = struct.iter_unpack("<IBBHQ", block(symoff, nsyms * 16))
@@ -222,6 +228,10 @@ def inventory(path, image):
         "kind": "object",
         "version": VERSION,
         "schema_version": SCHEMA_VERSION,
+        **analysis_contract("hopper.object", {
+            "slice_bytes": MAX_SLICE_BYTES, "commands": MAX_COMMANDS, "command_bytes": MAX_COMMAND_BYTES,
+            "relocations": MAX_RELOCATIONS, "symbols": MAX_SYMBOLS, "report_bytes": MAX_REPORT_BYTES,
+        }),
         "image": image,
         "analysis_state": "offline",
         "site": first["address"],
@@ -234,7 +244,7 @@ def inventory(path, image):
         "symbols": symbols,
         "sections": sections,
     }
-    if len(json.dumps(report, indent=2)) >= 2 << 20:
+    if len(json.dumps(report, indent=2)) >= MAX_REPORT_BYTES:
         raise ValueError("Object inventory exceeds 2 MiB")
     return report
 
@@ -248,5 +258,8 @@ def verify(path, report):
     # A thin copy of a universal slice has the same slice-relative evidence.
     fresh["image"]["slice_offset"] = image["slice_offset"]
     fresh["version"] = report["version"]
+    if CONTRACT_FIELDS.isdisjoint(report):
+        for key in CONTRACT_FIELDS:
+            fresh.pop(key)
     if fresh != report:
         raise ValueError("Object inventory changed")

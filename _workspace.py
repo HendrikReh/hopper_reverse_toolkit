@@ -8,6 +8,7 @@ from src.hopper_core.presentation import explain_claims, ordered_steps, summary_
 from src.hopper_core.operations import checkpoint, current_budget
 from src.hopper_core.workspace import durable_write, local_writer, sync_directory
 from src.hopper_core.compat import parse_payload
+from src.hopper_core.wire import validate_wire_fields
 import json
 import re
 from pathlib import Path
@@ -15,9 +16,8 @@ from src.hopper_core.disclosure import project
 from src.hopper_core.reports import checked_id, report_digest
 
 from _review_page import card, render_page
+from src.hopper_core.limits import WorkspaceLimits, check_limit
 from hopper_explain_call import (
-    WorkspaceLimits,
-    check_limit,
     _format_path,
     _investigation_header,
     _read_record,
@@ -403,12 +403,9 @@ class Workspace:
                 raise ValueError("Missing image identity")
             if images.get(checked_id(image["sha256"])) != image_identity(image):
                 raise ValueError("Image mismatch. Register this exact build and slice.")
+            validate_wire_fields(item)
             if item.get("analysis_state") == "incomplete":
                 raise ValueError("Wait for Hopper analysis to finish")
-            site = item.get("call_site") or item.get("site")
-            if not (item.get("kind") == "crash" and not site and not item.get("confirmed")):
-                if not isinstance(site, str) or not re.fullmatch("0x[0-9a-f]{1,16}", site):
-                    raise ValueError("Invalid report address")
 
     def load(self, rid):
         with self.pin() as state:

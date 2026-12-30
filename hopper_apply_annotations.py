@@ -79,15 +79,113 @@ def check_limit(
 def truncation(limit: str, maximum: int) -> dict[str, str | int]:
     return {"reason": "limit_exceeded", "coverage": "truncated", "limit": limit, "maximum": maximum}
 
+# Source src/hopper_core/operations.py
+import os
+import re
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+
+
+class Interrupted(DomainError):
+    code = "cancelled"
+    recovery = "Check the last committed generation before retrying."
+
+
+class DeadlineExceeded(Interrupted):
+    code = "deadline_exceeded"
+
+
+class RequestBudget:
+    def __init__(self, seconds: float, identifier: str | None = None):
+        if identifier is None:
+            identifier = os.urandom(16).hex()
+        if not re.fullmatch("[0-9a-f]{32}", identifier) or not 0 < seconds <= 120:
+            raise ValueError("Invalid request ID or deadline")
+        self.identifier = identifier
+        self.started = time.monotonic()
+        self.counts: dict[str, int] = {}
+        self.deadline = self.started + seconds
+        self.cancelled = False
+        self.committed: str | None = None
+
+    def check(self) -> None:
+        if self.committed is not None:
+            return
+        if self.cancelled:
+            raise Interrupted("Cancelled")
+        if time.monotonic() >= self.deadline:
+            raise DeadlineExceeded("Deadline expired")
+
+
+_request_budget: ContextVar[RequestBudget | None] = ContextVar("hrt_request", default=None)
+
+
+def current_budget() -> RequestBudget | None:
+    return _request_budget.get()
+
+
+_event_counts: ContextVar[dict[str, int] | None] = ContextVar("hrt_event_counts", default=None)
+
+
+@contextmanager
+def counter_scope(counts: dict[str, int]) -> Generator[None, None, None]:
+    """Collect counters without imposing a deadline or registering a publication ID."""
+    token = _event_counts.set(counts)
+    try:
+        yield
+    finally:
+        _event_counts.reset(token)
+
+
+def count_event(name: str) -> None:
+    budget = current_budget()
+    counts = budget.counts if budget is not None else _event_counts.get()
+    if counts is not None:
+        counts[name] = counts.get(name, 0) + 1
+
+
+def checkpoint() -> None:
+    budget = current_budget()
+    if budget is not None:
+        budget.check()
+
+
+@contextmanager
+def operation_scope(budget: RequestBudget) -> Generator[None, None, None]:
+    token = _request_budget.set(budget)
+    try:
+        budget.check()
+        yield
+    finally:
+        _request_budget.reset(token)
+
 # Source _apple.py
 import hashlib
 import struct
 import subprocess
 import uuid
+import time
 from pathlib import Path
 
 VERSION = "2.6.0"
 SCHEMA_VERSION = 1
+# Bump independently of packaging and wire format when interpretation changes.
+ANALYSIS_VERSION = "1"
+
+
+def analysis_contract(provider, budgets, **options):
+    return {
+        "analysis_version": ANALYSIS_VERSION,
+        "provider": provider,
+        "options": options,
+        "budgets": budgets,
+    }
+
+
+
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
     b"\xca\xfe\xba\xbe": ">5I",
@@ -219,14 +317,22 @@ def document_image(document):
 
 
 def apple_tool(args, stdin=""):
-    return subprocess.run(
-        ["/usr/bin/xcrun", *args],
-        input=stdin,
-        encoding="utf-8",
-        check=True,
-        capture_output=True,
-        timeout=15,
-    ).stdout
+    checkpoint()
+    budget = current_budget()
+    timeout = 15.0
+    if budget is not None and budget.committed is None:
+        timeout = min(timeout, max(0.0, budget.deadline - time.monotonic()))
+    try:
+        return subprocess.run(
+            ["/usr/bin/xcrun", *args],
+            input=stdin,
+            encoding="utf-8",
+            check=True,
+            capture_output=True,
+            timeout=timeout,
+        ).stdout
+    finally:
+        checkpoint()
 
 
 def dyld_info(path, image, *flags):

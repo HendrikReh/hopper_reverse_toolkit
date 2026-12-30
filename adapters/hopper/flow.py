@@ -167,6 +167,18 @@ MAX_PATHS = 16
 MAX_STEPS = 256
 MAX_FUNCTION_BYTES = 16384
 MAX_CALLER_SCAN = 4 << 20
+MAX_TRACE_NODES = 4096
+
+
+def flow_contract(**options):
+    return analysis_contract("hopper.arm64", {
+        "steps": MAX_STEPS,
+        "paths": MAX_PATHS,
+        "function_bytes": MAX_FUNCTION_BYTES,
+        "caller_scan_bytes": MAX_CALLER_SCAN,
+        "trace_nodes": MAX_TRACE_NODES,
+        "alternatives": AnalysisBudget.alternatives,
+    }, **options)
 
 
 class TraceLimit(ValueError):
@@ -255,7 +267,7 @@ class Flow:
         self.document = document
         self.bindings = bindings
         self.functions = {}
-        self.budget = 4096
+        self.budget = MAX_TRACE_NODES
         self.unsupported = set()
         self.caller_limit = None
 

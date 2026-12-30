@@ -21,7 +21,7 @@ from _workspace import Workspace, checked_id, primary_report
 from src.hopper_core.workspace import durable_write
 
 from src.hopper_core.limits import DomainError, WorkspaceLimits
-from src.hopper_core.operations import RequestBudget, DeadlineExceeded, operation_scope, checkpoint
+from src.hopper_core.operations import RequestBudget, DeadlineExceeded, checkpoint
 from src.hopper_core.compat import parse_payload
 from src.hopper_core.diagnostics import LocalLog
 
@@ -452,7 +452,7 @@ def _report_operation(ws, op, req):
         other = checked_id(req["other"])
         if other == rid:
             raise ValueError("Select two different reports")
-        delta = review.compare(report, primary_report(ws.load(other)))
+        delta = review.compare(record, ws.load(other))
         if req.get("save") is True:
             ws.save_comparison(rid, other, delta)
         # Keep exact semantics in the saved comparison. Give Swift display strings.
@@ -481,7 +481,7 @@ def dispatch(envelope, diagnostics=None):
     budget = RequestBudget(remaining, envelope["id"])
     reply = {"version":1, "id":budget.identifier}
     event = "failure"
-    with operation_scope(budget):
+    with review.engine_scope(budget):
         try:
             if item.get("operation") == "hello":
                 result = {"versions":[1], "requestBytes":1<<20, "responseBytes":RESPONSE_LIMIT}

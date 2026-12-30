@@ -6,11 +6,27 @@ import hashlib
 import struct
 import subprocess
 import uuid
+import time
+from src.hopper_core.operations import current_budget, checkpoint
 from pathlib import Path
 from src.hopper_core.limits import AnalysisBudget, DomainError, LimitExceeded, SliceUnavailable, UnsupportedPattern, WorkspaceLimits, check_limit, truncation
 
 VERSION = "2.6.0"
 SCHEMA_VERSION = 1
+# Bump independently of packaging and wire format when interpretation changes.
+ANALYSIS_VERSION = "1"
+
+
+def analysis_contract(provider, budgets, **options):
+    return {
+        "analysis_version": ANALYSIS_VERSION,
+        "provider": provider,
+        "options": options,
+        "budgets": budgets,
+    }
+
+
+
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
     b"\xca\xfe\xba\xbe": ">5I",
@@ -142,14 +158,22 @@ def document_image(document):
 
 
 def apple_tool(args, stdin=""):
-    return subprocess.run(
-        ["/usr/bin/xcrun", *args],
-        input=stdin,
-        encoding="utf-8",
-        check=True,
-        capture_output=True,
-        timeout=15,
-    ).stdout
+    checkpoint()
+    budget = current_budget()
+    timeout = 15.0
+    if budget is not None and budget.committed is None:
+        timeout = min(timeout, max(0.0, budget.deadline - time.monotonic()))
+    try:
+        return subprocess.run(
+            ["/usr/bin/xcrun", *args],
+            input=stdin,
+            encoding="utf-8",
+            check=True,
+            capture_output=True,
+            timeout=timeout,
+        ).stdout
+    finally:
+        checkpoint()
 
 
 def dyld_info(path, image, *flags):

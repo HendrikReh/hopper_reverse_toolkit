@@ -1,3 +1,6 @@
+MAX_STRINGS = 1024
+
+
 def constructed_strings(path, arch=None, document=None):
     """Report contiguous MOVZ/MOVN + MOVK sequences as possible text."""
     if document is None:
@@ -53,12 +56,13 @@ def constructed_strings(path, arch=None, document=None):
                         "text_candidate": label,
                     }
                 )
-                if len(strings) > 1024:
+                if len(strings) > MAX_STRINGS:
                     raise ValueError("More than 1024 candidates. Select a smaller image.")
     return {
         "tool": "hopper_explain_value.py",
         "version": VERSION,
         "schema_version": SCHEMA_VERSION,
+        **analysis_contract("hopper.strings", {"caller_scan_bytes": MAX_CALLER_SCAN, "candidates": MAX_STRINGS}),
         "image": image,
         "strings": strings,
         "analysis_state": "offline"
@@ -95,6 +99,7 @@ def explain_value(path, address, register, arch=None, document=None, caller=None
             "tool": "hopper_explain_value.py",
             "version": VERSION,
             "schema_version": SCHEMA_VERSION,
+            **flow_contract(register=register, position="after" if after else "before"),
             "image": image,
             "site": hex(address),
             "register": register,

@@ -365,13 +365,21 @@ struct InvestigationChecks {
         model.tick()
         await idle(model)
         precondition(model.report?.id == report.id && model.draft == "Δ" && model.pending == nil)
+        let beforeSave = model.snapshot?.generation
         model.compare(save: true)
         await idle(model)
         precondition(model.comparison?.changed == false)
+        // Saving publishes a new manifest. Consume its refresh before the
+        // layout fixture starts its timer and simulates a busy model.
+        model.tick()
+        await idle(model)
+        precondition(model.snapshot?.generation != beforeSave)
+        precondition(model.report?.id == report.id && model.pending == nil)
         let other: Detail = try await engine.run(Request("detail", folder, options[0].id))
         precondition(other.note == "Do not replace an unsaved draft")
         await checkNavigation(model, slices[1].reports)
         await checkLayout(model)
+        precondition(model.canShare, "Sharing unavailable after refresh and navigation")
         model.share()
         await idle(model)
         precondition(model.handoff)

@@ -19,6 +19,8 @@ from bisect import bisect_right
 from pathlib import Path
 
 from hopper_explain_call import (
+    CONTRACT_FIELDS,
+    analysis_contract,
     SCHEMA_VERSION,
     STUB_SECTIONS,
     VERSION,
@@ -744,6 +746,10 @@ def build(recorded, source, path, sha256=None):
         "kind": "crash",
         "version": VERSION,
         "schema_version": SCHEMA_VERSION,
+        **analysis_contract("hopper.crash", {
+            "input_bytes": MAX_BYTES, "threads": MAX_THREADS, "frames": MAX_FRAMES,
+            "images": MAX_IMAGES, "messages_limit": MAX_MESSAGES,
+        }),
         "image": image,
         "analysis_state": "offline",
         "build": "same" if loaded else "different",
@@ -807,6 +813,9 @@ def check(path, report):
     # A thin copy of a universal slice holds the same evidence.
     fresh["image"]["slice_offset"] = image["slice_offset"]
     fresh["version"] = report["version"]
+    if CONTRACT_FIELDS.isdisjoint(report):
+        for key in CONTRACT_FIELDS:
+            fresh.pop(key)
     if fresh != report:
         return {"status": "changed", "message": "The crash evidence changed"}
     if report["build"] == "different":

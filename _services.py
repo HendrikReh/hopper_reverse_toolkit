@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
@@ -16,6 +16,7 @@ from _review_page import card, render_page
 from _workspace import evidence, primary_report, project, report_digest
 from src.hopper_core.codec import read_report
 from src.hopper_core.comparison import comparability
+from src.hopper_core.candidates import result_identity
 from src.hopper_core.limits import WorkspaceLimits
 from hopper_explain_call import (
     AnalysisContext,
@@ -39,6 +40,23 @@ from src.hopper_core import services
 from src.hopper_core.services import explain_claims
 from src.hopper_core.evidence import citations
 from src.hopper_core.providers import TOOLS, Operation, for_report
+
+
+from src.hopper_core.operations import Interrupted, operation_scope
+
+
+@contextmanager
+def engine_scope(budget):
+    """Bind the same request to each independently generated engine and restore on exit."""
+    import hopper_explain_call
+    import hopper_explain_memory
+    import hopper_explain_value
+
+    with ExitStack() as stack:
+        stack.enter_context(operation_scope(budget))
+        for engine in (h, hopper_explain_call, hopper_explain_memory, hopper_explain_value):
+            stack.enter_context(engine.operation_scope(budget))
+        yield
 
 
 def read(path, *, preserve=False):
@@ -361,6 +379,16 @@ def guard_keys(rows, ambiguities, same_slice):
     return keys
 
 
+def _choice_key(candidate, same_slice):
+    identity = result_identity(candidate)
+    if not same_slice:
+        # Machine addresses move across builds. Pair semantic names and slots,
+        # and signal ambiguity below when that collapses distinct candidates.
+        for key in ("implementation", "entry", "caller", "witness_table", "slot_address"):
+            identity.pop(key, None)
+    return identity
+
+
 def semantic_rows(report, ambiguities=None, same_slice=False):
     """Compare visible values, producer dependencies and normalized calculations."""
     if report.get("kind") == "object":
@@ -381,6 +409,17 @@ def semantic_rows(report, ambiguities=None, same_slice=False):
         *flow.get("alternatives", []),
     ]
 
+    dispatch = report.get("dispatch") or {}
+    candidates = dispatch.get("candidates", [])
+    identities = {}
+    for candidate in candidates:
+        key = _choice_key(candidate, same_slice)
+        marker = json.dumps(key, sort_keys=True)
+        if not same_slice and (not key or (marker in identities and identities[marker] != result_identity(candidate))):
+            ambiguities.append("dispatch candidate")
+        identities[marker] = result_identity(candidate)
+        yield {"dispatch": dispatch.get("kind"), "candidate": key}
+
     sources = guard_keys(rows, ambiguities, same_slice)
 
     def fields(items):
@@ -393,7 +432,17 @@ def semantic_rows(report, ambiguities=None, same_slice=False):
         guards = sorted(
             ([sources[g["source"]], g["bit"], g["value"]] for g in conditions(row)), key=str
         )
+        binding = {}
+        if "candidate_identity" in row:
+            binding = {"candidate_identity": _choice_key(row["candidate_identity"], same_slice)}
+        elif candidates and "body" in row:
+            matches = [c for c in candidates if h._matches_result(row, c)]
+            if len(matches) == 1:
+                binding = {"candidate_identity": _choice_key(matches[0], same_slice)}
+            elif len(matches) > 1:
+                ambiguities.append("legacy candidate binding")
         yield {
+            **binding,
             "guards": guards,
             **{k: normalized(row[k]) for k in ("calculation", "outer_calculation") if k in row},
             "fields": fields(row.get("fields", [])),
@@ -461,6 +510,8 @@ def semantic_rows(report, ambiguities=None, same_slice=False):
 
 def compare(before, after):
     """Show added/removed observations separately from movement in the binary."""
+    original = before, after
+    before, after = map(primary_report, original)
     if before["tool"] != after["tool"] or (before.get("kind") == "decision") != (
         after.get("kind") == "decision"
     ):
@@ -471,14 +522,30 @@ def compare(before, after):
         "sha256"
     )
 
-    def index(r):
-        return Counter(json.dumps(row, sort_keys=True) for row in semantic_rows(r, ambiguous, same))
+    def index(record, report):
+        observations = Counter(json.dumps(row, sort_keys=True) for row in semantic_rows(report, ambiguous, same))
+        if record is not report:
+            if record["candidate"] is not None:
+                selection = _choice_key(record["candidate"], same)
+                observations[json.dumps({"selection": selection}, sort_keys=True)] += 1
+            if record["destination"] is not None:
+                for row in semantic_rows(record["destination"], ambiguous, same):
+                    observations[json.dumps({"destination": row}, sort_keys=True)] += 1
+        return observations
 
     def unpack(delta):
         return [json.loads(k) for k in sorted(delta.elements())]
 
-    a, b = index(before), index(after)
+    a, b = index(original[0], before), index(original[1], after)
     assessment = comparability(before, after, bool(ambiguous))
+    left, right = (record.get("destination") if record is not report else None
+                   for record, report in zip(original, (before, after)))
+    if left is not None and right is not None:
+        destination = comparability(left, right, bool(ambiguous))
+        assessment["destination"] = destination
+        assessment["review_required"] |= destination["review_required"]
+        if destination["attribution"] == "indeterminate" or assessment["attribution"] == "same_contract":
+            assessment["attribution"] = destination["attribution"]
     return {
         "before": site(before),
         "after": site(after),
@@ -680,10 +747,14 @@ def verify_record(record, binary, *, strict=False):
                 }
             try:
                 verify_one(ctx, record, report)
+            except Interrupted:
+                raise
             except ValueError as exc:
                 if strict:
                     raise
                 return {"status": "changed", "message": str(exc)}
+    except Interrupted:
+        raise
     except (ValueError, OSError) as exc:
         if strict:
             raise
