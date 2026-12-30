@@ -21,7 +21,7 @@ from .domain import (
 from .identity import dispatch_id
 from .reports import report_digest
 
-WORKSPACE_FORMAT = "hopper-workspace-1"
+WORKSPACE_FORMAT = "hopper-workspace-2"
 
 
 def address(value: object) -> int:
@@ -160,7 +160,7 @@ def _schema_one(data: dict[str, Any], raw: bytes, workspace: str | None) -> Inve
 
 
 def decode(raw: bytes, *, workspace: str | None = None) -> Investigation:
-    if workspace is not None and workspace != WORKSPACE_FORMAT:
+    if workspace is not None and workspace not in ("hopper-workspace-1", WORKSPACE_FORMAT):
         raise ValueError("Incompatible workspace format")
     data = require_record(parse_payload(raw))
     if type(data.get("schema_version")) is not int or data.get("schema_version") != 1:

@@ -201,7 +201,10 @@ def run_in_hopper():
                         manifest = Path(output)
                         if manifest.name != "manifest.json":
                             raise ValueError("Select the workspace manifest.json")
-                        rid = Workspace(manifest.parent).share(report)
+                        workspace = Workspace(manifest.parent)
+                        rid = workspace.share(report)
+                        if workspace.warning:
+                            doc.log(workspace.warning)
                         doc.log("Shared with the local workspace. Report ID " + rid)
                         open_investigations(manifest)
                     continue

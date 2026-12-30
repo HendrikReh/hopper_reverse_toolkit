@@ -49,4 +49,5 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(len(ingest["warm"]), 1)
         self.assertEqual(ingest["first"]["report_loads"], 3)
         self.assertEqual(ingest["first"]["report_digests"], 6)
+        self.assertGreater(ingest["first"]["metadata_digests"], 0)
         self.assertNotIn("0x1000014cc", json.dumps(ingest))

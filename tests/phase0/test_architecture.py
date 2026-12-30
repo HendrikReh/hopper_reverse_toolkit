@@ -25,7 +25,7 @@ LEGACY = {
     "hopper_object": "hopper_explain_call",
     "_services": "hopper_crash hopper_explain_call hopper_explain_memory hopper_explain_value hopper_object hopper_toolkit",
     "hopper_mcp": "hopper_object hopper_toolkit",
-    "investigations": "hopper_crash hopper_explain_call",
+    "investigations": "hopper_crash",
 }
 
 

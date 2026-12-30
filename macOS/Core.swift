@@ -4,6 +4,9 @@ struct Snapshot: Decodable, Sendable {
     var selected: String?
     var reports: [Report]
     let imageCount: Int
+    var warning: String?
+    var generation: String?
+    var disclosure: String?
 
     func comparisons(for report: Report) -> [Report] {
         let peers = reports.filter { $0.id != report.id && $0.kind == report.kind }
@@ -308,12 +311,13 @@ struct Difference: Decodable, Sendable {
 
 struct Comparison: Decodable, Sendable {
     let before, after: String
+    var warning: String?
     let changed, relocated, sameSlice: Bool
     let added, removed: [Difference]
     let ambiguous, shared, architectures: [String]
 
     enum CodingKeys: String, CodingKey {
-        case before, after, changed, relocated, added, removed, ambiguous, shared, architectures
+        case before, after, warning, changed, relocated, added, removed, ambiguous, shared, architectures
         case sameSlice = "same_slice"
     }
 

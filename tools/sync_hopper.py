@@ -55,6 +55,7 @@ PROGRAMS = {
         CORE + "reports",
         CORE + "disclosure",
         "_review_page",
+        CORE + "workspace",
         "_workspace",
     ),
 }

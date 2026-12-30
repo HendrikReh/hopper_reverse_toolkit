@@ -394,7 +394,7 @@ final class Model: ObservableObject {
             checked = nil
         }
         guard !busy, failure == nil else { return }
-        if pending == nil, let folder, selection != Stamp(folder.appendingPathComponent("selection.json")) {
+        if pending == nil, let folder, selection != Stamp(folder.appendingPathComponent("manifest.json")) {
             pending = folder
         }
         if let pending, !dirty, !handoff, crash == nil {
@@ -417,12 +417,12 @@ final class Model: ObservableObject {
         let op = binaries != nil ? "create" : importing != nil ? "import" : "open"
         perform(.open) { [self] in
             if sample { try FileManager.default.copyItem(at: engine.sample, to: root) }
-            let file = root.appendingPathComponent("selection.json")
+            let file = root.appendingPathComponent("manifest.json")
             let stamp = Stamp(file)
             if folder == root { selection = stamp }
             let data: Snapshot = try await engine.run(Request(op, root, paths: importing, binaries: binaries))
             try await adopt(data, in: root, stamp: op == "open" ? stamp : Stamp(file))
-            if let notice { notify(notice) }
+            if let message = data.warning ?? notice { notify(message) }
         }
     }
 
@@ -459,9 +459,9 @@ final class Model: ObservableObject {
                         case .text(let text): Request("crash", root, binary: program, text: text, create: create)
                         }
                     let data: Snapshot = try await engine.run(request)
-                    try await adopt(data, in: root, stamp: Stamp(root.appendingPathComponent("selection.json")))
+                    try await adopt(data, in: root, stamp: Stamp(root.appendingPathComponent("manifest.json")))
                     crash = nil
-                    notify("Crash report explained")
+                    notify(data.warning ?? "Crash report explained")
                 } catch {
                     form.problem = error.localizedDescription
                 }
@@ -498,7 +498,7 @@ final class Model: ObservableObject {
             let delta: Comparison = try await engine.run(
                 Request("compare", folder, report.id, other: other, save: save))
             if peer == other { comparison = delta }
-            if save { notify("Saved in comparisons/") }
+            if save { notify(delta.warning ?? "Saved in comparisons/") }
         }
     }
 
@@ -522,8 +522,9 @@ final class Model: ObservableObject {
     func share() {
         guard let folder, let report, canShare else { return }
         perform(.share) { [self] in
-            let _: Status = try await engine.run(Request("select", folder, report.id))
-            selection = Stamp(folder.appendingPathComponent("selection.json"))
+            let result: Status = try await engine.run(Request("select", folder, report.id))
+            if let message = result.message { notify(message) }
+            selection = Stamp(folder.appendingPathComponent("manifest.json"))
             snapshot?.selected = report.id
             handoff = true
         }

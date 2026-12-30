@@ -41,7 +41,7 @@ def large_object(count=1500):
 
 
 def measure(action):
-    counts = {"report_loads": 0, "report_digests": 0}
+    counts = {"report_loads": 0, "report_digests": 0, "metadata_digests": 0}
     load = workspace.Workspace.load
     digest = workspace.report_digest
 
@@ -50,7 +50,7 @@ def measure(action):
         return load(ws, rid)
 
     def counted_digest(record):
-        counts["report_digests"] += 1
+        counts["report_digests" if "tool" in record else "metadata_digests"] += 1
         return digest(record)
 
     with (

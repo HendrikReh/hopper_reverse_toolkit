@@ -42,7 +42,10 @@ from src.hopper_core.providers import TOOLS, Operation, for_report
 
 
 def read(path, *, preserve=False):
-    data = read_report(Path(path)).record()
+    path = Path(path)
+    if _managed_reports(path.parent):
+        return _workspace_record(Workspace(path.parent.parent), path, preserve)
+    data = read_report(path).record()
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("tool"), str)
@@ -184,12 +187,37 @@ def graph(report, fmt):
     return text + "\n"
 
 
+def _managed_reports(folder):
+    return folder.name == "reports" and (
+        (folder.parent / "manifest.json").exists() or (folder.parent / "generations").exists()
+    )
+
+
+def _workspace_record(ws, path, preserve):
+    if path.suffix != ".json":
+        raise ValueError("Select a saved JSON report")
+    record = ws.load(path.stem)
+    return record if preserve else primary_report(record)
+
+
 def records(inputs, *, preserve=False):
     """Expand explicit files or one level of a report directory, deterministically."""
     seen = set()
     total = 0
     for name in inputs:
         path = Path(name)
+        if path.is_dir() and _managed_reports(path):
+            ws = Workspace(path.parent)
+            for rid, record in ws.records():
+                file = path / (rid + ".json")
+                if file.resolve() in seen:
+                    continue
+                seen.add(file.resolve())
+                total += file.stat().st_size
+                if len(seen) > WorkspaceLimits.reports or total > WorkspaceLimits.workspace_bytes:
+                    raise ValueError("Select at most 256 records and 64 MiB per review")
+                yield file, record if preserve else primary_report(record)
+            continue
         for file in sorted(path.glob("*.json")) if path.is_dir() else [path]:
             resolved = file.resolve()
             if resolved in seen:

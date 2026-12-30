@@ -58,7 +58,7 @@ class CodecTests(unittest.TestCase):
         raw = json.dumps({**saved, "analysis_version": "2.0"}).encode()
         self.assertEqual(decode(raw, workspace="hopper-workspace-1").versions.analysis, "2.0")
         with self.assertRaises(ValueError):
-            decode(raw, workspace="hopper-workspace-2")
+            decode(raw, workspace="hopper-workspace-3")
         for patch in (
             {"schema_version": True},
             {"schema_version": 2},

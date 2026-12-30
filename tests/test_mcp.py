@@ -341,6 +341,10 @@ class Workspace(unittest.TestCase):
 
     def test_bad_selection(self):
         h.write_json(self.root / "selection.json", {"report_id": "../local"})
+        self.assertEqual(self.session.context()["report_id"], self.rid)
+        with self.assertRaises(ValueError):
+            self.ws.select("../local")
+        h.write_json(self.root / "manifest.json", {"format": "hopper-workspace-2", "generation": "../local"})
         with self.assertRaises(ValueError):
             self.session.context()
 
@@ -353,7 +357,7 @@ class Workspace(unittest.TestCase):
             self.session.inspect()
 
     def test_duplicate_keys(self):
-        f = self.root / "selection.json"
+        f = self.root / "manifest.json"
         f.write_text('{"report_id": "bad", "report_id": "' + self.rid + '"}')
         with self.assertRaises(ValueError):
             self.session.context()
