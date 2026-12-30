@@ -73,15 +73,16 @@ To continue in the same binary, open a cited address in Hopper or pass it to `ho
 
 ## What is left out
 
-An assistant can read saved reports, so these fields never enter one:
+The importer omits the following structured fields from new reports.
 
 - The crash reporter key, incident ID, boot session UUID, user ID and process IDs
 - Dates and times
 - The Mac model and other hardware details
 - The parent and responsible processes
-- Full paths. Messages keep only the last part of a path.
 
-Exception messages, symbol names and register values stay, and they can contain data from the app. Read the explanation before you share it.
+Process, image and source file names, build UUIDs, versions, the source digest, messages, thread and queue names, symbols, selectors, register values and descriptions can remain. The importer shortens recognizable paths in text. Identifying names, path fragments, unrecognized paths and app data may survive. Existing reports are unchanged.
+
+Review the saved JSON and HTML before sharing. A connected assistant can read all saved reports in the investigation, including the underlying recorded facts. Use a separate workspace for sensitive reports.
 
 ## Limits
 

@@ -92,13 +92,6 @@ def words(value, limit=512):
         return None
     if not isinstance(value, str):
         raise ValueError("Invalid text in the crash report")  # noqa: TRY004 - malformed JSON
-    line = " ".join("".join(c if c.isprintable() else " " for c in value[: limit * 4]).split())
-    return (line if len(line) <= limit else line[: limit - 1] + "…") or None
-
-
-def message(value):
-    """Free text from the process. Keep only the last component of a full path."""
-
     def shorten(match):
         parts = match[0].strip("/").split("/")
         if len(parts) == 1:
@@ -108,8 +101,14 @@ def message(value):
             return "…"
         return "…/" + parts[-1]
 
-    if isinstance(value, str):
-        value = PATH.sub(shorten, value[: 8 << 10])
+    # Free text can also occur in thread labels, symbols and register descriptions.
+    # This heuristic cannot identify every path or other sensitive value.
+    value = PATH.sub(shorten, value[: 8 << 10])
+    line = " ".join("".join(c if c.isprintable() else " " for c in value[: limit * 4]).split())
+    return (line if len(line) <= limit else line[: limit - 1] + "…") or None
+
+
+def message(value):
     return words(value, 1024)
 
 
@@ -311,10 +310,10 @@ def read_exception(body):
 
 
 def parse(raw):
-    """Keep the facts used for an explanation. Leave out who and which Mac crashed.
+    """Keep the facts used for an explanation. Retained text can identify people.
 
     The crash reporter key, incident and boot session IDs, user ID, process IDs, times,
-    hardware, parent and responsible processes and full paths never enter a report.
+    hardware, parent and responsible process fields are omitted. Review before sharing.
     """
     header, body = split(raw)
     images, cache = read_images(body)

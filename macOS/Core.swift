@@ -11,9 +11,9 @@ struct Snapshot: Decodable, Sendable {
     }
 
     /// Group by slice in address order, so rows keep their place when the shared selection changes.
-    func slices(matching query: String) -> [Slice] {
+    func slices(matching query: String, additional: Set<String> = []) -> [Slice] {
         let archs = Dictionary(grouping: reports, by: \.arch).mapValues { Set($0.map(\.image)).count }
-        return Dictionary(grouping: reports.filter { $0.matches(query) }, by: \.image)
+        return Dictionary(grouping: reports.filter { additional.contains($0.id) || $0.matches(query) }, by: \.image)
             .map { image, rows in
                 let arch = rows[0].arch
                 return Slice(
@@ -34,6 +34,7 @@ struct Report: Decodable, Identifiable, Sendable {
     let id, title, headline, preview, site, kind, arch, image, keywords: String
     let count: Int
     var hasNote: Bool
+    let searchTruncated: Bool?
 
     func matches(_ text: String) -> Bool {
         matches(text, in: [id, title, headline, preview, site, kind, arch, image, keywords])
@@ -256,6 +257,7 @@ struct Crash: Decodable, Sendable {
 
 struct Detail: Decodable, Sendable {
     let id, version, base, preferred, origin, note: String
+    let noteWarning: String?
     let uuid: String?
     let steps: [Step]
     let findings: [Finding]
@@ -343,12 +345,13 @@ struct Request: Encodable, Sendable {
     let operation, workspace: String
     let report, other, binary, note, previous, text: String?
     let save, create: Bool
-    let paths, binaries: [String]?
+    let paths, binaries, searchIDs: [String]?
 
     init(
         _ operation: String, _ folder: URL, _ report: String? = nil, other: String? = nil,
         save: Bool = false, binary: URL? = nil, note: String? = nil, previous: String? = nil,
-        paths: [URL]? = nil, binaries: [URL]? = nil, text: String? = nil, create: Bool = false
+        paths: [URL]? = nil, binaries: [URL]? = nil, text: String? = nil, create: Bool = false,
+        searchIDs: [String]? = nil
     ) {
         self.operation = operation
         self.workspace = folder.path
@@ -362,6 +365,7 @@ struct Request: Encodable, Sendable {
         self.binaries = binaries?.map(\.path)
         self.text = text
         self.create = create
+        self.searchIDs = searchIDs
     }
 }
 
@@ -443,6 +447,7 @@ actor Engine {
     }
 
     func run<T: Decodable & Sendable>(_ request: Request) throws -> T {
+        try Task.checkCancellation()
         guard let python else {
             throw EngineError(
                 error: "Install Python 3.10 or later using Homebrew or python.org, then reopen the app.")

@@ -151,6 +151,19 @@ class Investigations(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             self.call("note", report=self.first, note="overwrite", previous="")
 
+    def test_damaged_selected_note(self):
+        path = self.root / "notes" / (self.second + ".md")
+        for raw in (bytes(65537), bytes([255])):
+            path.write_bytes(raw)
+            self.assertEqual(self.call("open")["selected"], self.second)
+            detail = self.call("detail", report=self.second)
+            self.assertIn("UTF-8", detail["noteWarning"])
+            self.assertTrue(detail["steps"])
+            self.assertNotIn("noteWarning", self.call("detail", report=self.first))
+            with self.assertRaises(ValueError):
+                self.call("note", report=self.second, note="overwrite", previous="")
+            self.assertEqual(path.read_bytes(), raw)
+
     def test_note_link(self):
         target = self.folder / "private.txt"
         target.write_text("unchanged")

@@ -278,6 +278,23 @@ struct InvestigationChecks {
         precondition(Theme.dark.toggled(systemDark: false) == .light)
         preferences.set("invalid", forKey: "theme")
         precondition(Model(engine: engine, preferences: preferences).theme == .system)
+        let noteURL = folder.appendingPathComponent("notes").appendingPathComponent(report.id + ".md")
+        for raw in [Data(repeating: 65, count: 65537), Data([255])] {
+            try raw.write(to: noteURL)
+            let resumed = Model(engine: engine, preferences: preferences)
+            resumed.receive(folder.appendingPathComponent("manifest.json"))
+            await idle(resumed)
+            precondition(resumed.report?.id == report.id && !resumed.canEditNote)
+            precondition(resumed.detail?.noteWarning != nil)
+            resumed.insertCitation()
+            precondition(resumed.draft.isEmpty)
+            resumed.browse(options[0].id)
+            await idle(resumed)
+            precondition(resumed.canEditNote)
+            let preserved = try Data(contentsOf: noteURL)
+            precondition(preserved == raw)
+        }
+        try Data("Δ".utf8).write(to: noteURL)
         model.receive(folder.appendingPathComponent("manifest.json"))
         await idle(model)
         precondition(model.report?.id == report.id && model.draft == "Δ")
@@ -313,6 +330,25 @@ struct InvestigationChecks {
         precondition(imported.citation(inventory.steps[0]).contains("slice file offset"))
         let result: Status = try await engine.run(Request("verify", objectFolder, imported.id, binary: object))
         precondition(result.status == "verified")
+        let search = Model(engine: engine, preferences: preferences)
+        search.receive(objectFolder.appendingPathComponent("manifest.json"))
+        await idle(search)
+        let late = inventory.steps.first { $0.instruction.contains("_example_symbol_1499") }!
+        precondition(imported.searchTruncated == true && !imported.matches("_example_symbol_1499"))
+        search.query = "unknown_stale_query"
+        search.query = "_example_symbol_1499"
+        while search.searchingEvidence { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(search.searchHits == [imported.id] && search.searchWarning == nil)
+        for term in ["_example_symbol_1499", late.address] {
+            search.query = term
+            search.filter = term
+            while search.searchingEvidence { try await Task.sleep(for: .milliseconds(10)) }
+            let slices = objects.slices(matching: term, additional: search.searchHits)
+            precondition(slices.first?.reports.first?.id == imported.id)
+            precondition(search.steps.contains { $0.ref == late.ref })
+        }
+        search.query = ""
+        precondition(search.searchHits.isEmpty)
         model.handoff = false
         try await checkCrash(
             engine, model, folder, URL(fileURLWithPath: CommandLine.arguments[3]),

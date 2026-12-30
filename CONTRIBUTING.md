@@ -52,4 +52,4 @@ The portable CI job runs Python 3.10 and 3.13 on Linux. The Apple job requires a
 
 Ruff checks the new core, Phase 0 tests and engineering scripts. Pyright checks the core and Markdown checker in strict mode with a Python 3.10 target. Migrate additional files into this baseline as ownership moves. Coverage excludes tests, tooling and the ten mixed generated script files. This omits canonical logic still in those scripts. Report it as partial coverage during extraction. The proposed targets in [qualification](docs/engineering/qualification.md) remain advisory until measured.
 
-The three expected failures exercise actual unresolved defects. A surprising pass means the corresponding test should become a normal regression test when its repair lands. Never refresh the historical files to make a regression pass.
+The three Phase 0 reproductions now run as ordinary regressions. Never refresh the historical files to make a regression pass.

@@ -220,9 +220,35 @@ def atomic_output(path: str | Path) -> Iterator[TextIO]:
         raise
 
 
+def _write_graph(stream, payload):
+    """Batch large top-level arrays while retaining the stdlib's fast encoder."""
+    stream.write("{\n")
+    for index, (key, value) in enumerate(payload.items()):
+        if index:
+            stream.write(",\n")
+        if not isinstance(value, list) or not value:
+            # Drop the enclosing object, preserving the field's indentation.
+            field = json.dumps({key: value}, indent=2, allow_nan=False)
+            stream.write(field.removeprefix("{\n").removesuffix("\n}"))
+            continue
+        stream.write("  " + json.dumps(key) + ": [\n")
+        for start in range(0, len(value), 512):
+            if start:
+                stream.write(",\n")
+            # An outer array puts each item at the same depth as in the document.
+            chunk = json.dumps([value[start:start + 512]], indent=2, allow_nan=False)
+            stream.write(chunk.removeprefix("[\n  [\n").removesuffix("\n  ]\n]"))
+        stream.write("\n  ]")
+    stream.write("\n}")
+
+
 def write_json(path: str | Path, payload: Any) -> None:
     with atomic_output(path) as stream:
-        stream.write(json.dumps(payload, indent=2, allow_nan=False))
+        if (isinstance(payload, dict) and all(isinstance(k, str) for k in payload)
+                and any(isinstance(v, list) and len(v) > 512 for v in payload.values())):
+            _write_graph(stream, payload)
+        else:
+            json.dump(payload, stream, indent=2, allow_nan=False)
         stream.write("\n")
 
 
@@ -3963,6 +3989,31 @@ def _calculate_result(
     return row
 
 
+def _result_identity(candidate):
+    """Distinguish destinations within one site's dispatch mechanism."""
+    return {key: candidate[key] for key in (
+        "implementation", "entry", "caller", "type", "declaring_type", "method_index",
+        "protocol", "requirement_index", "witness_table", "slot_address", "slot_offset",
+        "context", "capture_values", "signing",
+    ) if key in candidate}
+
+
+def _matches_result(row, candidate):
+    if row["body"] != candidate["implementation"]:
+        return False
+    if "candidate_identity" in row:
+        return row["candidate_identity"] == _result_identity(candidate)
+    # Legacy rows only recorded a subset. The caller must check uniqueness.
+    return all(
+        row.get(field) is None or value is None or row[field] == value
+        for field, value in (
+            ("class", candidate.get("type")),
+            ("method", candidate.get("entry", candidate["implementation"])),
+            ("caller", candidate.get("caller")),
+        )
+    )
+
+
 def _result_paths(ctx, flow, site, call, selected, limits):
     text = ctx.text
     dispatch = call.get("dispatch") or {}
@@ -4023,12 +4074,9 @@ def _result_paths(ctx, flow, site, call, selected, limits):
     for m in states:
         try:
             mode, c = _dispatch_candidate(index, m, reg)
-            if not any(
-                all(
-                    old.get(k) == c.get(k)
-                    for k in ("implementation", "type", "caller", "entry", "slot_address")
-                )
-                for old in dispatch["candidates"]
+            identity = _result_identity(c)
+            if mode != kind or not any(
+                _result_identity(old) == identity for old in dispatch["candidates"]
             ):
                 raise TraceLimit("Path does not match an accepted dispatch candidate")
             label = c.get("type") or mode.replace("_", " ")
@@ -4087,7 +4135,7 @@ def _result_paths(ctx, flow, site, call, selected, limits):
                     for v in captures
                 ]
             for fields in groups:
-                yield _calculate_result(
+                row = _calculate_result(
                     flow,
                     site,
                     call,
@@ -4102,6 +4150,11 @@ def _result_paths(ctx, flow, site, call, selected, limits):
                     1 if mode == "cpp_virtual" else 0,
                     c.get("entry"),
                 )
+                # Keep unambiguous schema 1 reports byte-compatible for replay.
+                if any(_matches_result(row, old) and _result_identity(old) != identity
+                       for old in dispatch["candidates"]):
+                    row["candidate_identity"] = identity
+                yield row
         except (TraceLimit, ValueError) as error:
             limits.append(str(error))
 
@@ -4678,18 +4731,32 @@ def selected_results(report, candidate):
     if not candidate:
         return report
     result = report["result_flow"]
-    rows = [
-        row
-        for row in result["alternatives"]
-        if row["body"] == candidate["implementation"]
-        and (
-            not row.get("caller")
-            or not candidate.get("caller")
-            or row["caller"] == candidate["caller"]
+    candidates = report.get("dispatch", {}).get("candidates", [])
+    identity = _result_identity(candidate)
+    rows = []
+    ambiguous = False
+    for row in result["alternatives"]:
+        if not _matches_result(row, candidate):
+            continue
+        if row.get("call_site", report.get("call_site")) != report.get("call_site"):
+            continue
+        matches = [c for c in candidates if _matches_result(row, c)]
+        if candidates and (not matches or any(_result_identity(c) != identity for c in matches)):
+            ambiguous = True
+            break
+        rows.append(row)
+    if not candidates and len(rows) > 1:
+        # Without the original candidate list we cannot partition legacy paths
+        # that disagree about the receiver, entry or caller.
+        ambiguous = any(
+            row.get(key) != rows[0].get(key)
+            for row in rows[1:] for key in ("class", "method", "caller")
         )
-    ]
     limits = list(result["limitations"])
-    if not rows:
+    if ambiguous:
+        rows = []
+        limits.insert(0, "Ambiguous candidate identity. Reanalyze before proposing a result.")
+    elif not rows:
         limits.insert(0, "No supported result for this implementation.")
     return {
         **report,

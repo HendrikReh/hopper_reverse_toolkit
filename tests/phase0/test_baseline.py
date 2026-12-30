@@ -79,5 +79,9 @@ class ArchivedReports(unittest.TestCase):
     def test_reproduce_linked_images(self):
         for name in ("decision-2.2.0", "call", "decision", "plain", "swift", "dispatch"):
             with self.subTest(name=name):
-                result = app.verify(read(name), STATE)
+                source = read(name)
+                if name == "call":
+                    sorted_copy = json.loads(json.dumps(source, sort_keys=True))
+                    self.assertEqual(app.verify(sorted_copy, STATE)["status"], "verified")
+                result = app.verify(source, STATE)
                 self.assertEqual(result["status"], "verified", result)
