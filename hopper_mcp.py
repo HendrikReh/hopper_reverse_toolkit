@@ -11,7 +11,7 @@ from dataclasses import asdict
 
 from src.hopper_core.claims import verification
 from src.hopper_core import codec
-from src.hopper_core.operations import RequestBudget, operation_scope, checkpoint, count_event
+from src.hopper_core.operations import RequestBudget, checkpoint, count_event
 from src.hopper_core.diagnostics import LocalLog
 from src.hopper_core.limits import DomainError
 from src.hopper_core.evidence import Kind, finding_graph
@@ -394,7 +394,7 @@ class Session:
         if self.pinned is not None:
             raise ValueError("Comparison unavailable for pinned reports")
         views = [project(self.load(checked_id(key))[1], "mcp", self.grants) for key in (before, after)]
-        delta = review.compare(*(primary_report(view) for view, _ in views))
+        delta = review.compare(*(view for view, _ in views))
         return {**delta, "report_ids": [before, after],
                 "omitted": sorted({name for _, omitted in views for name in omitted})}
 
@@ -435,7 +435,7 @@ def build_server(session, *, timeout=45, queue_limit=8, diagnostics=None):
                 if not workers.acquire(blocking=False):
                     raise h.DomainError("Busy")
                 try:
-                    with operation_scope(budget), h.operation_scope(budget):
+                    with review.engine_scope(budget):
                         reply = fn(**kwargs)
                         checkpoint()
                         h.check_limit("response_bytes", len(json.dumps(reply)), h.WorkspaceLimits.response_bytes,

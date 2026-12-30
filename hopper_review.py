@@ -98,7 +98,7 @@ def main():
             )
             return
         if args.command == "compare":
-            delta = compare(read(args.before), read(args.after))
+            delta = compare(read(args.before, preserve=True), read(args.after, preserve=True))
             print(json.dumps(delta, indent=2, ensure_ascii=False))
             if args.fail_on_change and delta["changed"]:
                 raise SystemExit(1)

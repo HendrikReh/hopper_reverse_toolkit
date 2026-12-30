@@ -28,6 +28,22 @@ tails taken target target_register termination text thread tool true truncations
 type_address type_kind types unchecked uses uuid value version warnings width witness_table
 witness_table_status zero_fill
 """
+_BUDGET_FIELDS = frozenset(
+    [
+        "steps",
+        "function_bytes",
+        "caller_scan_bytes",
+        "trace_nodes",
+        "slice_bytes",
+        "commands",
+        "command_bytes",
+        "report_bytes",
+        "input_bytes",
+        "threads",
+        "frames",
+        "messages_limit",
+    ]
+)
 _PUBLIC_FIELDS = frozenset(_WIRE_KEYS.split())
 _SENSITIVE = {
     "input_text": "strings",
@@ -112,6 +128,8 @@ def project(
             elif key in _PRIVATE or (
                 not category
                 and key not in _PUBLIC_FIELDS
+                and not (parent == "budgets" and key in _BUDGET_FIELDS)
+                and not (parent == "options" and key == "include_capture")
                 and not re.fullmatch(r"[xw](?:[0-9]|[12][0-9]|30)", key)
             ):
                 omitted.add("private" if key in _PRIVATE else "unknown")

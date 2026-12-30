@@ -79,15 +79,113 @@ def check_limit(
 def truncation(limit: str, maximum: int) -> dict[str, str | int]:
     return {"reason": "limit_exceeded", "coverage": "truncated", "limit": limit, "maximum": maximum}
 
+# Source src/hopper_core/operations.py
+import os
+import re
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+
+
+class Interrupted(DomainError):
+    code = "cancelled"
+    recovery = "Check the last committed generation before retrying."
+
+
+class DeadlineExceeded(Interrupted):
+    code = "deadline_exceeded"
+
+
+class RequestBudget:
+    def __init__(self, seconds: float, identifier: str | None = None):
+        if identifier is None:
+            identifier = os.urandom(16).hex()
+        if not re.fullmatch("[0-9a-f]{32}", identifier) or not 0 < seconds <= 120:
+            raise ValueError("Invalid request ID or deadline")
+        self.identifier = identifier
+        self.started = time.monotonic()
+        self.counts: dict[str, int] = {}
+        self.deadline = self.started + seconds
+        self.cancelled = False
+        self.committed: str | None = None
+
+    def check(self) -> None:
+        if self.committed is not None:
+            return
+        if self.cancelled:
+            raise Interrupted("Cancelled")
+        if time.monotonic() >= self.deadline:
+            raise DeadlineExceeded("Deadline expired")
+
+
+_request_budget: ContextVar[RequestBudget | None] = ContextVar("hrt_request", default=None)
+
+
+def current_budget() -> RequestBudget | None:
+    return _request_budget.get()
+
+
+_event_counts: ContextVar[dict[str, int] | None] = ContextVar("hrt_event_counts", default=None)
+
+
+@contextmanager
+def counter_scope(counts: dict[str, int]) -> Generator[None, None, None]:
+    """Collect counters without imposing a deadline or registering a publication ID."""
+    token = _event_counts.set(counts)
+    try:
+        yield
+    finally:
+        _event_counts.reset(token)
+
+
+def count_event(name: str) -> None:
+    budget = current_budget()
+    counts = budget.counts if budget is not None else _event_counts.get()
+    if counts is not None:
+        counts[name] = counts.get(name, 0) + 1
+
+
+def checkpoint() -> None:
+    budget = current_budget()
+    if budget is not None:
+        budget.check()
+
+
+@contextmanager
+def operation_scope(budget: RequestBudget) -> Generator[None, None, None]:
+    token = _request_budget.set(budget)
+    try:
+        budget.check()
+        yield
+    finally:
+        _request_budget.reset(token)
+
 # Source _apple.py
 import hashlib
 import struct
 import subprocess
 import uuid
+import time
 from pathlib import Path
 
 VERSION = "2.6.0"
 SCHEMA_VERSION = 1
+# Bump independently of packaging and wire format when interpretation changes.
+ANALYSIS_VERSION = "1"
+
+
+def analysis_contract(provider, budgets, **options):
+    return {
+        "analysis_version": ANALYSIS_VERSION,
+        "provider": provider,
+        "options": options,
+        "budgets": budgets,
+    }
+
+
+
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
     b"\xca\xfe\xba\xbe": ">5I",
@@ -219,14 +317,22 @@ def document_image(document):
 
 
 def apple_tool(args, stdin=""):
-    return subprocess.run(
-        ["/usr/bin/xcrun", *args],
-        input=stdin,
-        encoding="utf-8",
-        check=True,
-        capture_output=True,
-        timeout=15,
-    ).stdout
+    checkpoint()
+    budget = current_budget()
+    timeout = 15.0
+    if budget is not None and budget.committed is None:
+        timeout = min(timeout, max(0.0, budget.deadline - time.monotonic()))
+    try:
+        return subprocess.run(
+            ["/usr/bin/xcrun", *args],
+            input=stdin,
+            encoding="utf-8",
+            check=True,
+            capture_output=True,
+            timeout=timeout,
+        ).stdout
+    finally:
+        checkpoint()
 
 
 def dyld_info(path, image, *flags):
@@ -320,89 +426,6 @@ def write_json(path: str | Path, payload: Any) -> None:
         else:
             json.dump(payload, stream, indent=2, allow_nan=False)
         stream.write("\n")
-
-# Source src/hopper_core/operations.py
-import os
-import re
-import time
-from collections.abc import Generator
-from contextlib import contextmanager
-from contextvars import ContextVar
-
-
-
-class Interrupted(DomainError):
-    code = "cancelled"
-    recovery = "Check the last committed generation before retrying."
-
-
-class DeadlineExceeded(Interrupted):
-    code = "deadline_exceeded"
-
-
-class RequestBudget:
-    def __init__(self, seconds: float, identifier: str | None = None):
-        if identifier is None:
-            identifier = os.urandom(16).hex()
-        if not re.fullmatch("[0-9a-f]{32}", identifier) or not 0 < seconds <= 120:
-            raise ValueError("Invalid request ID or deadline")
-        self.identifier = identifier
-        self.started = time.monotonic()
-        self.counts: dict[str, int] = {}
-        self.deadline = self.started + seconds
-        self.cancelled = False
-        self.committed: str | None = None
-
-    def check(self) -> None:
-        if self.committed is not None:
-            return
-        if self.cancelled:
-            raise Interrupted("Cancelled")
-        if time.monotonic() >= self.deadline:
-            raise DeadlineExceeded("Deadline expired")
-
-
-_request_budget: ContextVar[RequestBudget | None] = ContextVar("hrt_request", default=None)
-
-
-def current_budget() -> RequestBudget | None:
-    return _request_budget.get()
-
-
-_event_counts: ContextVar[dict[str, int] | None] = ContextVar("hrt_event_counts", default=None)
-
-
-@contextmanager
-def counter_scope(counts: dict[str, int]) -> Generator[None, None, None]:
-    """Collect counters without imposing a deadline or registering a publication ID."""
-    token = _event_counts.set(counts)
-    try:
-        yield
-    finally:
-        _event_counts.reset(token)
-
-
-def count_event(name: str) -> None:
-    budget = current_budget()
-    counts = budget.counts if budget is not None else _event_counts.get()
-    if counts is not None:
-        counts[name] = counts.get(name, 0) + 1
-
-
-def checkpoint() -> None:
-    budget = current_budget()
-    if budget is not None:
-        budget.check()
-
-
-@contextmanager
-def operation_scope(budget: RequestBudget) -> Generator[None, None, None]:
-    token = _request_budget.set(budget)
-    try:
-        budget.check()
-        yield
-    finally:
-        _request_budget.reset(token)
 
 # Source src/hopper_core/binary.py
 import struct
@@ -1133,6 +1156,18 @@ MAX_PATHS = 16
 MAX_STEPS = 256
 MAX_FUNCTION_BYTES = 16384
 MAX_CALLER_SCAN = 4 << 20
+MAX_TRACE_NODES = 4096
+
+
+def flow_contract(**options):
+    return analysis_contract("hopper.arm64", {
+        "steps": MAX_STEPS,
+        "paths": MAX_PATHS,
+        "function_bytes": MAX_FUNCTION_BYTES,
+        "caller_scan_bytes": MAX_CALLER_SCAN,
+        "trace_nodes": MAX_TRACE_NODES,
+        "alternatives": AnalysisBudget.alternatives,
+    }, **options)
 
 
 class TraceLimit(ValueError):
@@ -1221,7 +1256,7 @@ class Flow:
         self.document = document
         self.bindings = bindings
         self.functions = {}
-        self.budget = 4096
+        self.budget = MAX_TRACE_NODES
         self.unsupported = set()
         self.caller_limit = None
 
@@ -2213,12 +2248,18 @@ def validate_header(value: object, tool: str = "hopper_explain_call.py") -> None
         raise ValueError("Expected a versioned Explain This Call investigation (schema 1)")
 
 
+CONTRACT_FIELDS = frozenset({"analysis_version", "provider", "options", "budgets"})
+
+
 def compatibility_fields(
     old: dict[str, Any], new: dict[str, Any], key: str, version: str
 ) -> set[str]:
     """Only allow missing fields added after the saved producer version."""
     ignore: set[str] = set()
     if "schema_version" in new:
+        # Schema 1 predates contract metadata. Reject partial or altered contracts.
+        if CONTRACT_FIELDS.isdisjoint(old):
+            ignore.update(CONTRACT_FIELDS)
         ignore.update(("version", "analysis_state", "hopper", "previous", "target_name"))
         if str(old.get("version")).startswith("1.10."):
             ignore.update({"result_flow", "selected_caller"} - old.keys())
@@ -5362,6 +5403,7 @@ class AnalysisContext:
             "tool": "hopper_explain_call.py",
             "version": VERSION,
             "schema_version": SCHEMA_VERSION,
+            **flow_contract(),
             "image": image.copy(),
             "analysis_state": "offline",
             "call_site": hex(address),
@@ -5744,6 +5786,7 @@ def selection_report(ctx, address, tool):
         "tool": tool,
         "version": VERSION,
         "schema_version": SCHEMA_VERSION,
+        **flow_contract(),
         "image": ctx.image.copy(),
         "site": hex(address),
         "analysis_state": state,
@@ -6735,6 +6778,9 @@ def open_investigation_menu(ctx, address):
     return result_menu(ctx, loaded["call"], address, loaded["candidate"], loaded["destination"])
 
 # Source adapters/hopper/value.py
+MAX_STRINGS = 1024
+
+
 def constructed_strings(path, arch=None, document=None):
     """Report contiguous MOVZ/MOVN + MOVK sequences as possible text."""
     if document is None:
@@ -6790,12 +6836,13 @@ def constructed_strings(path, arch=None, document=None):
                         "text_candidate": label,
                     }
                 )
-                if len(strings) > 1024:
+                if len(strings) > MAX_STRINGS:
                     raise ValueError("More than 1024 candidates. Select a smaller image.")
     return {
         "tool": "hopper_explain_value.py",
         "version": VERSION,
         "schema_version": SCHEMA_VERSION,
+        **analysis_contract("hopper.strings", {"caller_scan_bytes": MAX_CALLER_SCAN, "candidates": MAX_STRINGS}),
         "image": image,
         "strings": strings,
         "analysis_state": "offline"
@@ -6832,6 +6879,7 @@ def explain_value(path, address, register, arch=None, document=None, caller=None
             "tool": "hopper_explain_value.py",
             "version": VERSION,
             "schema_version": SCHEMA_VERSION,
+            **flow_contract(register=register, position="after" if after else "before"),
             "image": image,
             "site": hex(address),
             "register": register,
@@ -7019,6 +7067,7 @@ def _capture_context(ctx, flow, words, pc, base, offset, width, regs):
 
 def memory_report(ctx, address, caller=None, *, include_capture=True):
     report = selection_report(ctx, address, "hopper_explain_memory.py")
+    report["options"]["include_capture"] = include_capture
     flow = ctx.flow()
     pc = address - ctx.text.slide
     entry = flow.entry(pc)
@@ -7239,6 +7288,108 @@ def checked_id(value: object) -> str:
         raise ValueError("Expected a SHA-256 identifier")
     return value
 
+# Source src/hopper_core/wire.py
+import re
+from typing import Any, cast
+from uuid import UUID
+
+
+
+def unsigned(value: object, bits: int = 64) -> int:
+    if type(value) is not int or not 0 <= value < 1 << bits:
+        raise ValueError("Invalid unsigned coordinate or size")
+    return value
+
+
+def wire_address(value: object) -> int:
+    if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-f]{1,16}", value):
+        raise ValueError("Invalid address in investigation")
+    return int(value, 16)
+
+
+def wire_text(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Expected report text")  # noqa: TRY004 - wire format error
+    return value
+
+
+def wire_rows(value: object) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not all(
+        isinstance(item, dict) for item in cast(list[object], value)
+    ):
+        raise ValueError("Expected report rows")
+    return cast(list[dict[str, Any]], value)
+
+
+def validate_wire_fields(report: dict[str, Any]) -> None:
+    """Check fields before workspace publication or conversion to typed records."""
+    try:
+        _validate_wire_fields(report)
+    except (AttributeError, IndexError, KeyError, TypeError, RecursionError) as exc:
+        raise ValueError("Invalid schema 1 report") from exc
+
+
+def _validate_wire_fields(report: dict[str, Any]) -> None:
+    if report.get("analysis_version") is not None:
+        wire_text(report["analysis_version"])
+    image = require_record(report["image"])
+    checked_id(image["sha256"])
+    if image["uuid"] is not None:
+        UUID(wire_text(image["uuid"]))
+    unsigned(image["cpu_type"], 32)
+    unsigned(image["cpu_subtype"], 32)
+    size = unsigned(image["slice_size"])
+    if not size or image["architecture"] not in ("arm64", "arm64e"):
+        raise ValueError("Invalid Apple Silicon slice")
+    if image["format"] not in ("Mach-O", "Mach-O object"):
+        raise ValueError("Unknown image format")
+    base = wire_address(image["image_base"])
+    preferred = wire_address(image["preferred_base"])
+    container = unsigned(image["slice_offset"])
+    unsigned(container + size - 1)
+    value = report.get("call_site") or report.get("site")
+    if value is None:
+        if report.get("kind") != "crash" or report.get("confirmed"):
+            raise ValueError("Missing address or image")
+    else:
+        coordinate = wire_address(value)
+        if image["format"] == "Mach-O object":
+            if coordinate >= size:
+                raise ValueError("Object site outside slice")
+        else:
+            if coordinate < base:
+                raise ValueError("Site below document base")
+            offset = coordinate - base
+            unsigned(preferred + offset)
+            if "call_site" in report:
+                unsigned(base + size - 1)
+                unsigned(preferred + size - 1)
+                if offset + 4 > size:
+                    raise ValueError("Address outside mapped span")
+                if (
+                    offset != wire_address(report["offset"])
+                    or unsigned(report["file_offset"]) != container + offset
+                ):
+                    raise ValueError("Inconsistent investigation call address or offset")
+    for path in wire_rows(report.get("paths", [])):
+        if any(type(v) is not int for v in require_record(path.get("outputs", {})).values()):
+            raise ValueError("Invalid outcome tuple")
+        for guard in wire_rows(path.get("guards", [])):
+            wire_address(guard["source"])
+            unsigned(guard["bit"], 6)
+            unsigned(guard["value"], 1)
+        for assumption in path.get("assumptions", []):
+            wire_text(assumption)
+    dispatch = require_record(report.get("dispatch", {}))
+    for candidate in wire_rows(dispatch.get("candidates", [])):
+        wire_text(dispatch["kind"])
+        wire_address(candidate["implementation"])
+        if candidate.get("type") is not None:
+            wire_text(candidate["type"])
+    for finding in wire_rows(report.get("findings", [])):
+        wire_text(finding["text"])
+        wire_text(finding["status"])
+
 # Source src/hopper_core/disclosure.py
 import re
 from typing import Any
@@ -7268,6 +7419,22 @@ tails taken target target_register termination text thread tool true truncations
 type_address type_kind types unchecked uses uuid value version warnings width witness_table
 witness_table_status zero_fill
 """
+_BUDGET_FIELDS = frozenset(
+    [
+        "steps",
+        "function_bytes",
+        "caller_scan_bytes",
+        "trace_nodes",
+        "slice_bytes",
+        "commands",
+        "command_bytes",
+        "report_bytes",
+        "input_bytes",
+        "threads",
+        "frames",
+        "messages_limit",
+    ]
+)
 _PUBLIC_FIELDS = frozenset(_WIRE_KEYS.split())
 _SENSITIVE = {
     "input_text": "strings",
@@ -7352,6 +7519,8 @@ def project(
             elif key in _PRIVATE or (
                 not category
                 and key not in _PUBLIC_FIELDS
+                and not (parent == "budgets" and key in _BUDGET_FIELDS)
+                and not (parent == "options" and key == "include_capture")
                 and not re.fullmatch(r"[xw](?:[0-9]|[12][0-9]|30)", key)
             ):
                 omitted.add("private" if key in _PRIVATE else "unknown")
@@ -7616,15 +7785,28 @@ def summary_rows(
         if len(proof) > 19:
             limits.append("Summary truncated. Page through the remaining evidence.")
         return findings, limits
+    # Within one report the proof traversal deduplicates this exact wire tuple.
+    # An address (even with bytes) can describe several different operations.
+    cited = {
+        (s["address"], s["bytes"].removeprefix("0x"), s["instruction"]): s["ref"] for s in proof
+    }
+
+    def references(row: Report) -> list[int]:
+        refs: list[int] = []
+        for item in row.get("evidence", []):
+            key = (
+                item.get("address"),
+                str(item.get("bytes", "")).removeprefix("0x"),
+                item.get("instruction"),
+            )
+            ref = cited.get(key)
+            if ref is not None:
+                refs.append(ref)
+        return list(dict.fromkeys(refs))
+
     if report.get("kind") == "crash":
-        # Facts recorded by macOS have no bytes in the binary, so they cite no step.
-        cited = {(s["address"], s["instruction"]): s["ref"] for s in proof}
         findings = [
-            {
-                "text": row["text"][:640],
-                "status": row["status"],
-                "refs": [cited[e["address"], e["instruction"]] for e in row["evidence"]],
-            }
+            {"text": row["text"][:640], "status": row["status"], "refs": references(row)}
             for row in report["findings"][:20]
         ]
         limits = list(warnings)
@@ -7632,9 +7814,9 @@ def summary_rows(
             limits.append("Summary truncated. Request full detail.")
         return findings, limits
     site = str(report.get("call_site") or report.get("site") or "")
-    by_address: dict[str, int] = {}
-    for s in proof:
-        by_address.setdefault(s["address"], s["ref"])
+    focused = [s["ref"] for s in proof if s["address"] == site]
+    # A site alone is supporting context only when it resolves uniquely.
+    focus_refs = focused if len(focused) == 1 else []
     findings = []
     limitations: list[str] = list(warnings)
     limitations.extend(report.get("dispatch", {}).get("limitations", []))
@@ -7645,19 +7827,13 @@ def summary_rows(
         status = row.get("status", "candidate")
         if status not in ("confirmed", "candidate", "inferred", "unknown"):
             status = "unknown"
-        refs = list(
-            dict.fromkeys(
-                by_address[e["address"]]
-                for e in row.get("evidence", [])
-                if e.get("address") in by_address
-            )
-        )
+        refs = references(row)
         limitations.extend(row.get("assumptions", []))
         findings.append(
             {
                 "text": str(label)[:320],
                 "status": status,
-                "refs": list(dict.fromkeys([by_address[site], *sorted(refs)[:3], *refs[-3:]]))[:7],
+                "refs": list(dict.fromkeys([*focus_refs, *sorted(refs)[:3], *refs[-3:]]))[:7],
                 **{k: row[k] for k in ("outputs", "outcome", "guards", "assumptions") if k in row},
             }
         )
@@ -7668,7 +7844,7 @@ def summary_rows(
                 or report.get("mnemonic")
                 or "Unresolved selection",
                 "status": "unknown",
-                "refs": [by_address[site]],
+                "refs": focus_refs,
             }
         ]
     return findings, list(dict.fromkeys(limitations))[:20]
@@ -8244,12 +8420,9 @@ class Workspace:
                 raise ValueError("Missing image identity")
             if images.get(checked_id(image["sha256"])) != image_identity(image):
                 raise ValueError("Image mismatch. Register this exact build and slice.")
+            validate_wire_fields(item)
             if item.get("analysis_state") == "incomplete":
                 raise ValueError("Wait for Hopper analysis to finish")
-            site = item.get("call_site") or item.get("site")
-            if not (item.get("kind") == "crash" and not site and not item.get("confirmed")):
-                if not isinstance(site, str) or not re.fullmatch("0x[0-9a-f]{1,16}", site):
-                    raise ValueError("Invalid report address")
 
     def load(self, rid):
         with self.pin() as state:

@@ -24,7 +24,7 @@ FLOORS = {
     "adapter": ("adapters/cli/", 94),
     "identity": ("src/hopper_core/reports.py", 100),
     "evidence": ("src/hopper_core/evidence.py", 100),
-    "validation": ("src/hopper_core/codec.py", 100),
+    "validation": (("src/hopper_core/codec.py", "src/hopper_core/wire.py"), 100),
     "privacy": ("src/hopper_core/disclosure.py", 100),
     "transactions": ("_workspace.py", 100),
     "MCP": ("hopper_mcp.py", 93),

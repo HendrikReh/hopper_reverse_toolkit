@@ -111,14 +111,30 @@ class InProcess(unittest.TestCase):
             saved = root / "live.json"
             args = [STATE, "0x1000014cc", "--arch", "arm64e"]
             # Schema 1 includes the producer version in the report digest.
-            expected = {**json.loads(report.read_bytes()), "version": VERSION}
+            expected = {
+                **json.loads(report.read_bytes()),
+                "version": VERSION,
+                "analysis_version": "1",
+                "provider": "hopper.arm64",
+                "budgets": {
+                    "steps": 256,
+                    "paths": 16,
+                    "function_bytes": 16384,
+                    "caller_scan_bytes": 4194304,
+                    "trace_nodes": 4096,
+                    "alternatives": 16,
+                },
+                "options": {},
+            }
             inspected = json.loads(
                 self.invoke("inspect", *args, "--format", "json", "--out-json", saved)
             )
             self.assertEqual(json.loads(saved.read_bytes()), expected)
             self.assertEqual(inspected, {**source, "report_id": report_digest(expected)})
             self.assertTrue(self.invoke("explain", "decision", *args))
-            self.assertEqual(
-                json.loads(self.invoke("report", "verify", saved, "--binary", STATE))["status"],
-                "verified",
-            )
+            result = json.loads(self.invoke("report", "verify", saved, "--binary", STATE))
+            self.assertEqual(result["status"], "verified")
+            self.assertEqual(result["checks"]["reproduction"], "reproduced")
+            self.assertTrue(result["checks"]["image_match"])
+            self.assertIsNone(result["checks"]["integrity"])
+            self.assertEqual(result["checks"]["authenticity"], "unknown")

@@ -5,6 +5,7 @@ from enum import Enum
 from typing import Any
 
 from .reports import checked_id
+from .wire import unsigned
 
 
 class Space(str, Enum):
@@ -12,12 +13,6 @@ class Space(str, Enum):
     PREFERRED = "preferred"
     SLICE = "slice_offset"
     CONTAINER = "container_offset"
-
-
-def unsigned(value: object, bits: int = 64) -> int:
-    if type(value) is not int or not 0 <= value < 1 << bits:
-        raise ValueError("Invalid unsigned coordinate or size")
-    return value
 
 
 @dataclass(frozen=True)

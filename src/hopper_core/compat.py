@@ -29,12 +29,18 @@ def validate_header(value: object, tool: str = "hopper_explain_call.py") -> None
         raise ValueError("Expected a versioned Explain This Call investigation (schema 1)")
 
 
+CONTRACT_FIELDS = frozenset({"analysis_version", "provider", "options", "budgets"})
+
+
 def compatibility_fields(
     old: dict[str, Any], new: dict[str, Any], key: str, version: str
 ) -> set[str]:
     """Only allow missing fields added after the saved producer version."""
     ignore: set[str] = set()
     if "schema_version" in new:
+        # Schema 1 predates contract metadata. Reject partial or altered contracts.
+        if CONTRACT_FIELDS.isdisjoint(old):
+            ignore.update(CONTRACT_FIELDS)
         ignore.update(("version", "analysis_state", "hopper", "previous", "target_name"))
         if str(old.get("version")).startswith("1.10."):
             ignore.update({"result_flow", "selected_caller"} - old.keys())

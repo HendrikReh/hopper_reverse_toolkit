@@ -484,6 +484,7 @@ class AnalysisContext:
             "tool": "hopper_explain_call.py",
             "version": VERSION,
             "schema_version": SCHEMA_VERSION,
+            **flow_contract(),
             "image": image.copy(),
             "analysis_state": "offline",
             "call_site": hex(address),

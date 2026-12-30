@@ -9,12 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ADAPTER = "adapters/hopper/"
 CORE = "src/hopper_core/"
 
-BASE = (ADAPTER + "runtime", CORE + "limits", "_apple")
+BASE = (ADAPTER + "runtime", CORE + "limits", CORE + "operations", "_apple")
 HOST = (*BASE, ADAPTER + "host", ADAPTER + "json_output")
 EXPORT = (*HOST, ADAPTER + "export_helpers")
 FLOW = (
     *HOST,
-    CORE + "operations",
     CORE + "binary",
     CORE + "architectures/arm64",
     CORE + "analysis/outcomes",
@@ -54,6 +53,7 @@ PROGRAMS = {
         ADAPTER + "decision_menu",
         ADAPTER + "memory",
         CORE + "reports",
+        CORE + "wire",
         CORE + "disclosure",
         CORE + "presentation",
         "_review_page",

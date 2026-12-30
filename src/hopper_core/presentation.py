@@ -146,15 +146,28 @@ def summary_rows(
         if len(proof) > 19:
             limits.append("Summary truncated. Page through the remaining evidence.")
         return findings, limits
+    # Within one report the proof traversal deduplicates this exact wire tuple.
+    # An address (even with bytes) can describe several different operations.
+    cited = {
+        (s["address"], s["bytes"].removeprefix("0x"), s["instruction"]): s["ref"] for s in proof
+    }
+
+    def references(row: Report) -> list[int]:
+        refs: list[int] = []
+        for item in row.get("evidence", []):
+            key = (
+                item.get("address"),
+                str(item.get("bytes", "")).removeprefix("0x"),
+                item.get("instruction"),
+            )
+            ref = cited.get(key)
+            if ref is not None:
+                refs.append(ref)
+        return list(dict.fromkeys(refs))
+
     if report.get("kind") == "crash":
-        # Facts recorded by macOS have no bytes in the binary, so they cite no step.
-        cited = {(s["address"], s["instruction"]): s["ref"] for s in proof}
         findings = [
-            {
-                "text": row["text"][:640],
-                "status": row["status"],
-                "refs": [cited[e["address"], e["instruction"]] for e in row["evidence"]],
-            }
+            {"text": row["text"][:640], "status": row["status"], "refs": references(row)}
             for row in report["findings"][:20]
         ]
         limits = list(warnings)
@@ -162,9 +175,9 @@ def summary_rows(
             limits.append("Summary truncated. Request full detail.")
         return findings, limits
     site = str(report.get("call_site") or report.get("site") or "")
-    by_address: dict[str, int] = {}
-    for s in proof:
-        by_address.setdefault(s["address"], s["ref"])
+    focused = [s["ref"] for s in proof if s["address"] == site]
+    # A site alone is supporting context only when it resolves uniquely.
+    focus_refs = focused if len(focused) == 1 else []
     findings = []
     limitations: list[str] = list(warnings)
     limitations.extend(report.get("dispatch", {}).get("limitations", []))
@@ -175,19 +188,13 @@ def summary_rows(
         status = row.get("status", "candidate")
         if status not in ("confirmed", "candidate", "inferred", "unknown"):
             status = "unknown"
-        refs = list(
-            dict.fromkeys(
-                by_address[e["address"]]
-                for e in row.get("evidence", [])
-                if e.get("address") in by_address
-            )
-        )
+        refs = references(row)
         limitations.extend(row.get("assumptions", []))
         findings.append(
             {
                 "text": str(label)[:320],
                 "status": status,
-                "refs": list(dict.fromkeys([by_address[site], *sorted(refs)[:3], *refs[-3:]]))[:7],
+                "refs": list(dict.fromkeys([*focus_refs, *sorted(refs)[:3], *refs[-3:]]))[:7],
                 **{k: row[k] for k in ("outputs", "outcome", "guards", "assumptions") if k in row},
             }
         )
@@ -198,7 +205,7 @@ def summary_rows(
                 or report.get("mnemonic")
                 or "Unresolved selection",
                 "status": "unknown",
-                "refs": [by_address[site]],
+                "refs": focus_refs,
             }
         ]
     return findings, list(dict.fromkeys(limitations))[:20]

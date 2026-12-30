@@ -92,6 +92,7 @@ def _capture_context(ctx, flow, words, pc, base, offset, width, regs):
 
 def memory_report(ctx, address, caller=None, *, include_capture=True):
     report = selection_report(ctx, address, "hopper_explain_memory.py")
+    report["options"]["include_capture"] = include_capture
     flow = ctx.flow()
     pc = address - ctx.text.slide
     entry = flow.entry(pc)

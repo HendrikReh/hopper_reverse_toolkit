@@ -170,12 +170,12 @@ def execute(args):
     if args.action == "show":
         return describe(services.read(args.input, preserve=True))
     if args.action == "compare":
-        return services.compare(services.read(args.before), services.read(args.after))
+        return services.compare(services.read(args.before, preserve=True), services.read(args.after, preserve=True))
     if args.action == "verify":
         status = services.verify_record(services.read(args.input, preserve=True), args.binary)[
             "status"
         ]
-        print(json.dumps({"status": status}))
+        print(json.dumps({"status": status, "checks": asdict(verification(status))}))
         if status != "verified":
             raise SystemExit(1)
         return

@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from .compat import REPORT_LIMIT, parse_payload, require_record, validate_header
@@ -12,7 +12,6 @@ from .domain import (
     Finding,
     ImageIdentity,
     Investigation,
-    Mapping,
     Outcome,
     Space,
     Versions,
@@ -20,28 +19,12 @@ from .domain import (
 )
 from .identity import dispatch_id
 from .reports import report_digest
+from .wire import validate_wire_fields
+from .wire import wire_address as address
+from .wire import wire_rows as rows
+from .wire import wire_text as text
 
 WORKSPACE_FORMAT = "hopper-workspace-2"
-
-
-def address(value: object) -> int:
-    if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-f]{1,16}", value):
-        raise ValueError("Invalid address in investigation")
-    return int(value, 16)
-
-
-def text(value: object) -> str:
-    if not isinstance(value, str):
-        raise ValueError("Expected report text")  # noqa: TRY004 - wire format error
-    return value
-
-
-def rows(value: object) -> list[dict[str, Any]]:
-    if not isinstance(value, list) or not all(
-        isinstance(item, dict) for item in cast(list[object], value)
-    ):
-        raise ValueError("Expected report rows")
-    return cast(list[dict[str, Any]], value)
 
 
 def image_identity(data: dict[str, Any]) -> ImageIdentity:
@@ -62,8 +45,6 @@ def image_identity(data: dict[str, Any]) -> ImageIdentity:
 
 def outcome(row: dict[str, Any]) -> Outcome:
     outputs = require_record(row.get("outputs", {}))
-    if any(type(v) is not int for v in outputs.values()):
-        raise ValueError("Invalid outcome tuple")
     guards = tuple(
         (hex(address(g["source"])), unsigned(g["bit"], 6), unsigned(g["value"], 1))
         for g in rows(row.get("guards", []))
@@ -85,6 +66,7 @@ def _schema_one(data: dict[str, Any], raw: bytes, workspace: str | None) -> Inve
     validate_header(report, "hopper_explain_call.py" if envelope else data["tool"])
     if report["version"] != data["version"] or report["tool"] != data["tool"]:
         raise ValueError("Inconsistent investigation envelope")
+    validate_wire_fields(report)
     analysis = report.get("analysis_version")
     versions = Versions(
         report["version"], 1, None if analysis is None else text(analysis), workspace
@@ -92,31 +74,9 @@ def _schema_one(data: dict[str, Any], raw: bytes, workspace: str | None) -> Inve
     desc = report["image"]
     image = image_identity(desc)
     base = address(desc["image_base"])
-    container = unsigned(desc["slice_offset"])
-    unsigned(container + image.slice_size - 1)
     value = report.get("call_site") or report.get("site")
-    site = None
-    if value is not None:
-        coordinate = address(value)
-        if image.format == "Mach-O object":
-            if coordinate >= image.slice_size:
-                raise ValueError("Object site outside slice")
-            site = Address(coordinate, Space.SLICE)
-        else:
-            site = Address(coordinate, Space.DOCUMENT)
-            if coordinate < base:
-                raise ValueError("Site below document base")
-            unsigned(image.preferred_base + coordinate - base)
-            if "call_site" in report:
-                span = Mapping(image, base, container, 0, 0, image.slice_size)
-                offset = span.convert(site, Space.SLICE, 4)
-                if (
-                    offset.value != address(report["offset"])
-                    or unsigned(report["file_offset"]) != container + offset.value
-                ):
-                    raise ValueError("Inconsistent investigation call address or offset")
-    elif report.get("kind") != "crash" or report.get("confirmed"):
-        raise ValueError("Missing address or image")
+    space = Space.SLICE if image.format == "Mach-O object" else Space.DOCUMENT
+    site = Address(address(value), space) if value is not None else None
     dispatch = require_record(report.get("dispatch", {}))
     choices = rows(dispatch.get("candidates", []))
     candidates = tuple(

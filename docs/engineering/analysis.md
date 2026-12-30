@@ -19,6 +19,8 @@ Use typed values internally. `ImageIdentity` includes the slice digest, UUID whe
 
 ### Schema 1 reader
 
+New schema 1 reports record `analysis_version` independently of the toolkit version. The built-in providers use analysis version `1`. The `provider` identifies the engine, `options` records settings such as the register position or memory capture, and `budgets` records the engine's limits. For example, the ARM64 flow engine records path, step, trace node, function size, caller scan and alternative limits. A saved dispatch investigation retains the call and destination contracts on their respective reports. Verification accepts historical reports without these four fields and checks the complete contract when present. Reading a historical report leaves its bytes and identity intact.
+
 The [envelope schema](../../schemas/report-v1.schema.json) describes the common JSON shape. The Python reader also checks integer encoding, duplicate keys, bounds, candidate membership and call offsets. Use the archived [decision](../../tests/fixtures/compatibility/decision-2.2.0.json), [dispatch investigation](../../tests/fixtures/compatibility/dispatch.json), [object inventory](../../tests/fixtures/compatibility/object.json) and [crash](../../tests/fixtures/compatibility/crash.json) as examples.
 
 ```python
