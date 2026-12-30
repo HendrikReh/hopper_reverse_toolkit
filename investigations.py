@@ -12,10 +12,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import hopper_crash as crashes
-import hopper_mcp as mcp
-import hopper_object as objects
-import hopper_review as review
-from _workspace import Workspace, checked_id, image_identity, primary_report
+from dataclasses import asdict
+from src.hopper_core.claims import verification
+import _services as review
+from _services import verify_record as verify
+from _workspace import Workspace, checked_id, primary_report
 from hopper_explain_call import atomic_output, write_json
 
 from src.hopper_core.limits import WorkspaceLimits
@@ -66,7 +67,7 @@ def preview(report, proof):
         return ""
     if report.get("kind") == "crash":
         return report["findings"][0]["text"][:300]
-    findings, _ = mcp.summarize(report, proof)
+    findings, _ = review.summarize(report, proof)
     paths = [f["outputs"] for f in findings if f.get("outputs")]
     names = sorted({name for path in paths for name in path})
     if len(names) == 1:
@@ -179,7 +180,7 @@ def search_reports(ws, ids, query):
         record = ws.load(checked_id(rid))
         report = primary_report(record)
         info = review.describe_record(rid, report)
-        proof = mcp.steps(record)
+        proof = review.steps(record)
         text = " ".join([rid, info["title"], info["kind"], info["site"] or "", info["sha256"],
                          info["arch"], headline(report, info, proof), preview(report, proof),
                          search_text(info, proof)]).casefold()
@@ -197,7 +198,7 @@ def snapshot(ws):
         if not review.valid_site(report):
             raise ValueError("Invalid report address")
         info = review.describe_record(rid, report)
-        proof = mcp.steps(record)
+        proof = review.steps(record)
         # Keep the list light. Load full findings and bytes only on selection.
         full = search_text(info, proof)
         keywords = full[:32768]
@@ -301,42 +302,18 @@ def crash_view(report):
     }
 
 
-def verify(record, binary):
-    report = primary_report(record)
-    arch = report["image"]["architecture"]
-    try:
-        if report.get("kind") == "object":
-            objects.verify(binary, report)
-            return {"status": "verified", "message": "Object slice and inventory reproduced."}
-        if report.get("kind") == "crash":
-            return crashes.check(binary, report)
-        with review.AnalysisContext(binary, arch) as ctx:
-            if image_identity(ctx.image) != image_identity(report["image"]):
-                return {
-                    "status": "stale",
-                    "message": "Different build or slice. Saved evidence is unchanged.",
-                }
-            try:
-                review.verify_one(ctx, record, report)
-            except ValueError as exc:
-                return {"status": "changed", "message": str(exc)}
-    except (ValueError, OSError) as exc:
-        return {"status": "stale", "message": str(exc)}
-    return {"status": "verified", "message": "Slice identity, bytes and findings reproduced."}
-
-
 def execute(req):
     op = req["operation"]
     folder = Path(req["workspace"])
     if op == "create":
-        return snapshot(mcp.initialize(folder, [Path(p) for p in req["binaries"]]))
+        return snapshot(review.initialize(folder, [Path(p) for p in req["binaries"]]))
     if op == "crash":
         # Files or pasted text. Read every report before creating a workspace or saving the first.
         binary = Path(req["binary"])
         sources = [req["text"].encode()] if req.get("text") else map(crashes.read, req["paths"])
         reports = [crashes.explain(raw, binary) for raw in sources]
         if req.get("create") is True:
-            return snapshot(mcp.initialize(folder, [binary], reports))
+            return snapshot(review.initialize(folder, [binary], reports))
         ws = Workspace(folder)
         for item in reports:
             if item["image"]["sha256"] not in ws.images:
@@ -362,7 +339,7 @@ def execute(req):
     report = primary_report(record)
     if op == "verify":
         checked = verify(record, Path(req["binary"]))
-        return {**checked, "checks": mcp.asdict(mcp.verification(checked["status"], integrity=True))}
+        return {**checked, "checks": asdict(verification(checked["status"], integrity=True))}
     if op == "select":
         write_json(ws.file("selection.json"), {"report_id": rid})
         return {"status": "selected"}
@@ -370,8 +347,8 @@ def execute(req):
         save_note(ws, rid, req["note"], req["previous"])
         return {"status": "saved"}
     if op == "detail":
-        proof = mcp.cited_steps(record)
-        findings, limitations = mcp.summarize(report, proof)
+        proof = review.cited_steps(record)
+        findings, limitations = review.summarize(report, proof)
         if report.get("kind") == "object":
             findings = findings[1:5]
             limitations = list(review.limits(report))
@@ -397,7 +374,7 @@ def execute(req):
             "preferred": report["image"]["preferred_base"],
             "origin": report.get("analysis_state", "unknown"),
             "steps": proof,
-            "coverage": mcp.explain_claims(report, findings),
+            "coverage": review.explain_claims(report, findings),
             "findings": findings,
             "limitations": limitations,
             "note": note,

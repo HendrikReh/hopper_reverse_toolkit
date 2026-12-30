@@ -1,157 +1,133 @@
-"""Keep standalone Hopper exports usable without sibling imports or __file__."""
+"""Assemble the ten standalone Hopper programs from complete source modules."""
 
+import argparse
+import ast
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+ADAPTER = "adapters/hopper/"
+CORE = "src/hopper_core/"
+
+BASE = (ADAPTER + "runtime", CORE + "limits", "_apple")
+HOST = (*BASE, ADAPTER + "host", ADAPTER + "json_output")
+EXPORT = (*HOST, ADAPTER + "export_helpers")
+FLOW = (
+    *HOST,
+    CORE + "binary",
+    CORE + "architectures/arm64",
+    CORE + "analysis/outcomes",
+    CORE + "analysis/storage",
+    CORE + "analysis/summaries",
+    ADAPTER + "flow",
+)
+CALL = (
+    *FLOW,
+    CORE + "candidates",
+    CORE + "compat",
+    "_swift_metadata",
+    "_dispatch",
+    "_expressions",
+    "_scenarios",
+    "_swift_layout",
+    "_result_flow",
+    "_investigation",
+    ADAPTER + "call_analysis",
+    ADAPTER + "selection",
+)
+BRANCH = (*CALL, ADAPTER + "function", ADAPTER + "analysis_cli", ADAPTER + "decision_menu")
+DESTINATION = (*CALL, ADAPTER + "function", ADAPTER + "call_navigation")
+PROGRAMS = {
+    "apply_annotations": BASE,
+    "export_callgraph": (*EXPORT, ADAPTER + "call_collection"),
+    "export_metadata": (*EXPORT, ADAPTER + "block_bounds"),
+    "export_rust_analysis": (*EXPORT, ADAPTER + "call_collection", ADAPTER + "block_bounds"),
+    "explain_value": (*FLOW, ADAPTER + "value"),
+    "explain_call": DESTINATION,
+    "explain_branch": BRANCH,
+    "explain_function": BRANCH,
+    "explain_memory": (*BRANCH, ADAPTER + "memory"),
+    "toolkit": (
+        *DESTINATION,
+        ADAPTER + "value",
+        ADAPTER + "decision_menu",
+        ADAPTER + "memory",
+        CORE + "reports",
+        CORE + "disclosure",
+        "_review_page",
+        "_workspace",
+    ),
+}
 
 
-def updated_scripts():
-    graph = (ROOT / "hopper_export_callgraph.py").read_text(encoding="utf-8")
-    metadata = (ROOT / "hopper_export_metadata.py").read_text(encoding="utf-8")
-    apple_path = ROOT / "_apple.py"
-    source = apple_path.read_text(encoding="utf-8")
-    limits = (ROOT / "src/hopper_core/limits.py").read_text(encoding="utf-8")
-    start, end = "# Shared domain limits (", "# End shared domain limits."
-    apple = source[:source.index(start)] + limits[limits.index(start):limits.index(end)] + source[source.index(end):]
-    if apple != source:
-        yield apple_path, apple
-    swift = (ROOT / "_swift_metadata.py").read_text(encoding="utf-8")
-    dispatch = (ROOT / "_dispatch.py").read_text(encoding="utf-8")
-    identity = {"image identity": apple}
-    tools = {**identity, "Apple tools": apple}
-    call = (ROOT / "hopper_explain_call.py").read_text(encoding="utf-8")
-    result_path = ROOT / "_result_flow.py"
-    source = result_path.read_text(encoding="utf-8")
-    contract = (ROOT / "src/hopper_core/identity.py").read_text(encoding="utf-8")
-    start, end = "# Shared candidate identity (", "# End shared candidate identity."
-    result = source[:source.index(start)] + contract[contract.index(start):contract.index(end)] + source[source.index(end):]
-    if result != source:
-        yield result_path, result
-    record_path = ROOT / "_investigation.py"
-    source = record_path.read_text(encoding="utf-8")
-    reader = (ROOT / "src/hopper_core/compat.py").read_text(encoding="utf-8")
-    start, end = "# Shared schema reader (", "# End shared schema reader."
-    record = source[:source.index(start)] + reader[reader.index(start):reader.index(end)] + source[source.index(end):]
-    if record != source:
-        yield record_path, record
-    for filename, sections in (
-        ("hopper_export_callgraph.py", identity),
-        (
-            "hopper_explain_call.py",
-            {
-                **tools,
-                "JSON output": graph,
-                "Swift metadata": swift,
-                "dispatch": dispatch,
-                "expressions": (ROOT / "_expressions.py").read_text(encoding="utf-8"),
-                "Swift layout": (ROOT / "_swift_layout.py").read_text(encoding="utf-8"),
-                "investigation record": record,
-                "investigation": record,
-                "scenarios": (ROOT / "_scenarios.py").read_text(encoding="utf-8"),
-                "result flow": result,
-            },
-        ),
-        (
-            "hopper_explain_value.py",
-            {**identity, "JSON output": graph, "ARM64 analysis": call},
-        ),
-        ("hopper_apply_annotations.py", identity),
-        ("hopper_export_metadata.py", {**tools, "exporter helpers": graph}),
-        (
-            "hopper_export_rust_analysis.py",
-            {
-                **identity,
-                "exporter helpers": graph,
-                "call collection": graph,
-                "block bounds": metadata,
-            },
-        ),
-    ):
-        path = ROOT / filename
-        text = path.read_text(encoding="utf-8")
-        updated = text
-        for section, source in sections.items():
-            start = f"# Shared {section} ("
-            end = f"# End shared {section}."
-            shared = source[source.index(start) : source.index(end)]
-            updated = updated[: updated.index(start)] + shared + updated[updated.index(end) :]
-        if updated != text and filename != "hopper_explain_call.py":
-            yield path, updated
+def source_module(path):
+    """Omit only the module docstring and imports supplied by the bundle."""
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(path))
+    lines = source.splitlines(keepends=True)
+    doc = ast.get_docstring(tree, clean=False)
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            name = (node.module or "").partition(".")[0]
+            if not node.level and name != "__future__" and name in sys.stdlib_module_names:
+                continue
+            if any(alias.asname or alias.name == "*" for alias in node.names):
+                raise ValueError(f"Unsupported local import in {path}")
+        elif node is not tree.body[0] or doc is None:
+            continue
+        for line in range(node.lineno - 1, node.end_lineno):
+            lines[line] = ""
+    return doc, "".join(lines).strip()
 
-        if filename == "hopper_explain_call.py":
-            call = updated
-        if filename == "hopper_explain_value.py":
-            value = updated
 
-    # Embed the complete engine for the two larger standalone menu scripts.
-    def compose(filename, section, source):
-        path = ROOT / filename
-        text = path.read_text(encoding="utf-8")
-        start = f"# Shared {section} (generated by tools/sync_hopper.py).\n"
-        end = f"# End shared {section}."
-        body = (
-            text[: text.index(start) + len(start)]
-            + source[source.index("from __future__") : source.index(end)]
-            + text[text.index(end) :]
-        )
-        return path, text, body
+def build(root=ROOT):
+    """Do not read installed copies, previous outputs or host configuration."""
+    modules = {}
 
-    path, original, branch = compose("hopper_explain_branch.py", "call engine", call)
-    if original != branch:
-        yield path, branch
-    path, original, body = compose("hopper_explain_function.py", "branch engine", branch)
-    if original != body:
-        yield path, body
+    def load(name):
+        if name not in modules:
+            modules[name] = source_module(root / (name + ".py"))
+        return modules[name]
 
-    path, original, memory = compose("hopper_explain_memory.py", "branch engine", branch)
-    if original != memory:
-        yield path, memory
+    programs = {}
+    for name, sources in PROGRAMS.items():
+        filename = f"hopper_{name}.py"
+        doc, entry = load(ADAPTER + "entries/" + name)
+        pieces = [
+            f'"""{doc}"""',
+            "from __future__ import annotations",
+            "# Generated by tools/sync_hopper.py. Edit the source modules instead.",
+        ]
+        for module in sources:
+            pieces.append(f"# Source {module}.py\n" + load(module)[1])
+        pieces.append(f"# Source {ADAPTER}entries/{name}.py\n" + entry)
+        content = "\n\n".join(pieces) + "\n"
+        compile(content, filename, "exec", dont_inherit=True)
+        programs[filename] = content
+    return programs
 
-    # Follow Dispatch can explain a destination in the standalone Call script.
-    # Only include the canonical analysis sections, never another menu entry.
-    path = ROOT / "hopper_explain_call.py"
-    original = path.read_text(encoding="utf-8")
-    begin = "# Shared destination analysis (generated by tools/sync_hopper.py)."
-    end = "# End shared destination analysis."
-    analysis = branch[branch.index("def selection_report(") : branch.index("def analysis_cli(")]
-    analysis += body[body.index("\nRETURNS = ") + 1 : body.index("def run_in_hopper(")]
-    call = call[: call.index(begin) + len(begin)] + "\n" + analysis + call[call.index(end) :]
-    if original != call:
-        yield path, call
 
-    # Embed the five analysis views and the navigation actions, excluding
-    # their top-level launchers. This also works inside Hopper without __file__.
-    engine = call[: call.index("def run_in_hopper(")]
-    engine += value[value.index("def explain_value(") : value.index("def run_in_hopper(")]
-    engine += branch[branch.index("def decision_menu(") : branch.index("def analysis_menu(")]
-    engine += memory[
-        memory.index("def _matching_fields(") : memory.index("if HAS_HOPPER:")
-    ].replace("def run_in_hopper(", "def memory_menu(")
-    page = (ROOT / "_review_page.py").read_text(encoding="utf-8")
-    # Keep the workspace usable in the signed app and the standalone menu script.
-    workspace_path = ROOT / "_workspace.py"
-    original = workspace_path.read_text(encoding="utf-8")
-    identity_source = (ROOT / "src/hopper_core/reports.py").read_text(encoding="utf-8")
-    start = "# Shared report identity ("
-    end = "# End shared report identity."
-    workspace = (
-        original[: original.index(start)]
-        + identity_source[identity_source.index(start) : identity_source.index(end)]
-        + original[original.index(end) :]
-    )
-    policy = (ROOT / "src/hopper_core/disclosure.py").read_text(encoding="utf-8")
-    start, end = "# Shared disclosure (", "# End shared disclosure."
-    workspace = workspace[:workspace.index(start)] + policy[policy.index(start):policy.index(end)] + workspace[workspace.index(end):]
-    if workspace != original:
-        yield workspace_path, workspace
-    engine += page[page.index("_STYLE = ") :] + "\n\n"
-    engine += workspace[workspace.index("# Shared workspace (") :] + "\n\n"
-    engine += "# End shared toolkit engine."
-    path, original, toolkit = compose("hopper_toolkit.py", "toolkit engine", engine)
-    if original != toolkit:
-        yield path, toolkit
+def updated_scripts(destination=ROOT):
+    for name, content in build().items():
+        path = destination / name
+        if not path.is_file() or path.read_bytes() != content.encode("utf-8"):
+            yield path, content
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=ROOT)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    changes = list(updated_scripts(args.out))
+    if args.check:
+        if changes:
+            parser.error("Stale or missing scripts " + ", ".join(path.name for path, _ in changes))
+        return
+    args.out.mkdir(parents=True, exist_ok=True)
+    for path, content in changes:
+        path.write_bytes(content.encode("utf-8"))
 
 
 if __name__ == "__main__":
-    for path, content in updated_scripts():
-        path.write_text(content, encoding="utf-8")
+    main()

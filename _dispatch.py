@@ -7,6 +7,7 @@ import subprocess
 from _swift_metadata import swift_metadata
 from hopper_explain_call import (
     STUB_SECTIONS,
+    overlaps,
     Registers,
     TraceLimit,
     branch_edges,
@@ -19,7 +20,6 @@ from hopper_explain_call import (
 )
 
 
-# Shared dispatch (edit in _dispatch.py, then run tools/sync_hopper.py).
 def _unique_steps(*groups):
     return list({e["address"]: e for group in groups for e in group}.values())
 
@@ -415,11 +415,13 @@ class _DispatchRegisters(Registers):
         if not w >> 22 & 1:
             if key is not None:
                 for cell in list(self.cells):
-                    if cell[0] == key[0] and cell[1] < key[1] + size and key[1] < cell[1] + 8:
+                    width = 1 if self.cells[cell].get("low_bit") and "stored_byte" in self.cells[cell] else 8
+                    if cell[0] == key[0] and overlaps(cell[1], width, key[1], size):
                         del self.cells[cell]
                 if size == 1 and source.get("low_bit"):
                     self.cells[key] = {
                         "low_bit": True,
+                        "stored_byte": pc,
                         "evidence": _unique_steps(source["evidence"], [event]),
                     }
                 if size == 8:
@@ -767,6 +769,3 @@ def dispatch_lines(report):
     if not d["candidates"]:
         lines.extend(d["limitations"][:2])
     return lines
-
-
-# End shared dispatch.

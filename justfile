@@ -30,7 +30,8 @@ generate:
     python3 tools/sync_hopper.py
 
 check-generated:
-    python3 -B -S -m unittest tests.test_hopper_tools.NativeScriptTests.test_shared_sections_stay_in_sync
+    python3 -B -S tools/sync_hopper.py --check
+    {{run}} ruff check --isolated --select F821 --config 'builtins = ["Document"]' hopper_explain_*.py hopper_export_*.py hopper_apply_annotations.py hopper_toolkit.py
 
 test-portable:
     {{run}} python -m pytest -q -rsx tests/test_hopper_tools.py tests/test_apple.py tests/test_value_flow.py tests/test_install.py tests/phase0

@@ -2,6 +2,8 @@
 
 from hopper_explain_call import (
     CONDITIONS,
+    decode_arm64,
+    function_summary,
     Registers,
     TraceLimit,
     branch_edges,
@@ -13,7 +15,6 @@ from hopper_explain_call import (
     unknown,
 )
 
-# Shared expressions (edit in _expressions.py, then run tools/sync_hopper.py).
 _RESULT_RETURNS = (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF)
 
 
@@ -118,7 +119,7 @@ class _Expressions(Registers):
             result["expression"] = f"u32{text}" if bits == 32 else text
 
 
-def _result_body(flow, entry):
+def _function_summary(flow, entry):
     """Cache decoded straight-line summaries per slice, never argument or memory values."""
     text = flow.text
     if text.document is None and entry in text.result_bodies:
@@ -128,7 +129,8 @@ def _result_body(flow, entry):
     ops = []
     for pc, w in flow.words(entry).items():
         if w in _RESULT_RETURNS:
-            body = (tuple(ops), pc, w)
+            body = function_summary(tuple(ops), pc, w, decode_arm64,
+                                    text.image["architecture"] == "arm64e")
             if text.document is None:
                 if len(text.result_bodies) >= 64:
                     text.result_bodies.clear()
@@ -138,6 +140,10 @@ def _result_body(flow, entry):
             break
         ops.append((pc, w))
     raise TraceLimit("Destination has no bounded straight-line return")
+
+
+def _result_body(flow, entry):
+    return _function_summary(flow, entry).body
 
 
 def _evaluate_body(flow, entry, inputs, fields=(), chain=(), budget=None):
@@ -200,6 +206,3 @@ def _apply_suffix(flow, site, returned):
             break
         machine.execute(pc, w, pc + 4)
     raise TraceLimit("Follow uses to inspect the branch or call after this result")
-
-
-# End shared expressions.

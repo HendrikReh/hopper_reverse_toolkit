@@ -6,7 +6,6 @@ from typing import Any
 
 from .limits import WorkspaceLimits, check_limit
 
-# Shared schema reader (edit in src/hopper_core/compat.py).
 REPORT_LIMIT = WorkspaceLimits.report_bytes
 
 
@@ -75,6 +74,3 @@ def parse_payload(raw: bytes) -> Any:
         )
     except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError("Invalid investigation JSON") from error
-
-
-# End shared schema reader.

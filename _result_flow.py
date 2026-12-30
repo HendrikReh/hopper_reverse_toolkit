@@ -3,6 +3,7 @@
 import re
 import subprocess
 from typing import Any
+from src.hopper_core.candidates import result_identity
 
 from _dispatch import (
     _dispatch_candidate,
@@ -14,6 +15,7 @@ from _expressions import (
     _RESULT_RETURNS,
     _apply_suffix,
     _evaluate_body,
+    _function_summary,
     _operand,
     _result_body,
 )
@@ -23,6 +25,7 @@ from hopper_explain_call import (
     MAX_STEPS,
     Registers,
     AnalysisBudget,
+    OutcomeJoin,
     truncation,
     TraceLimit,
     branch_edges,
@@ -33,7 +36,10 @@ from hopper_explain_call import (
 )
 
 
-# Shared result flow (edit in _result_flow.py, then run tools/sync_hopper.py).
+# Preserve the schema 1 helper exported by the historical scripts.
+_result_identity = result_identity
+
+
 def straight_return(flow, entry):
     """Require one linear body and a real return before evaluating an adapter."""
     if flow.entry(entry) != entry:
@@ -394,7 +400,18 @@ def _calculate_result(
 ):
     text = flow.text
     target = int(body, 16) - text.slide
-    result, used = _evaluate_body(flow, target, inputs, fields)
+    def compute():
+        return _evaluate_body(flow, target, inputs, fields)
+
+    # Scope the cache to this verified Text. Never memoize a nested evaluation,
+    # an incomplete effect summary, mutable document state, or an exception.
+    if text.document is not None or _function_summary(flow, target).incomplete:
+        result, used = compute()
+    else:
+        context = (target, site, caller, label, entry, inputs, fields, proof, condition,
+                   argument_reg, outer, call.get("options"), call.get("budgets"),
+                   call.get("assumptions"), call.get("selected_caller"))
+        result, used = text.specializations.evaluate(context, compute)
     final = _apply_suffix(flow, site, result)
     evidence = _unique_steps(proof, final["evidence"])
     row = {
@@ -423,36 +440,6 @@ def _calculate_result(
         except TraceLimit as error:
             row["outer_limit"] = str(error)
     return row
-
-
-# Shared candidate identity (edit in src/hopper_core/identity.py).
-def _result_identity(candidate: dict[str, Any]) -> dict[str, Any]:
-    """Distinguish destinations within one site's dispatch mechanism."""
-    return {
-        key: candidate[key]
-        for key in (
-            "implementation",
-            "entry",
-            "caller",
-            "receiver",
-            "type",
-            "declaring_type",
-            "method_index",
-            "protocol",
-            "requirement_index",
-            "witness_table",
-            "slot_address",
-            "slot_offset",
-            "selector",
-            "context",
-            "capture_values",
-            "signing",
-        )
-        if key in candidate
-    }
-
-
-# End shared candidate identity.
 
 
 def _matches_result(row, candidate):
@@ -617,7 +604,8 @@ def _result_paths(ctx, flow, site, call, selected, limits):
 
 
 def analyze_result(ctx, site, report, caller):
-    alternatives = []
+    joined = OutcomeJoin(AnalysisBudget.alternatives)
+    alternatives = joined.rows
     limits = []
     result = {"alternatives": alternatives, "uses": [], "limitations": limits, "status": "unknown"}
     try:
@@ -628,11 +616,9 @@ def analyze_result(ctx, site, report, caller):
         selected = None if caller is None else caller - ctx.text.slide
         for row in _result_paths(ctx, flow, site, report, selected, limits):
             row.setdefault("call_site", report["call_site"])
-            if row not in alternatives:
-                if len(alternatives) >= AnalysisBudget.alternatives:
-                    result["truncations"] = [truncation("alternatives", AnalysisBudget.alternatives)]
-                    raise TraceLimit("Result alternative limit")
-                alternatives.append(row)
+            if not joined.add(row):
+                result["truncations"] = [truncation("alternatives", joined.maximum)]
+                raise TraceLimit("Result alternative limit")
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         limits.append(str(error))
     if (
@@ -641,9 +627,14 @@ def analyze_result(ctx, site, report, caller):
         and report["analysis_state"] != "incomplete"
     ):
         try:
+            replay = OutcomeJoin(AnalysisBudget.alternatives)
             rows = _callee_results(
-                ctx.flow(), site, None if caller is None else caller - ctx.text.slide
+                ctx.flow(), site, None if caller is None else caller - ctx.text.slide, replay
             )
+            if replay.remainder:
+                result["replay_limit"] = replay.remainder[0]
+            if replay.truncated:
+                result["truncations"] = [truncation("alternatives", replay.maximum)]
             if rows:
                 result["callee_results"] = rows
         except TraceLimit as error:
@@ -759,6 +750,3 @@ def describe_comparison(report, comparison):
             name = item["kind"].replace("swift_", "").replace("_", " ")
             lines.append(f"  {item['call_site']}  {name} → {item['value']}")
     return "\n".join(lines)
-
-
-# End shared result flow.

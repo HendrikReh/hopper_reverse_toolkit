@@ -1,10 +1,9 @@
 """Field offsets and stores for a bounded subset of Swift's fixed layouts."""
 
 from _dispatch import _unique_steps
-from hopper_explain_call import Registers, TraceLimit, branch_target, unknown
+from hopper_explain_call import Region, Span, Storage, Registers, TraceLimit, branch_target, unknown
 
 
-# Shared Swift layout (edit in _swift_layout.py, then run tools/sync_hopper.py).
 def _field_layout(index, desc, metadata):
     """Match reflection records to the offset vector. Never infer offsets by ordinal."""
     typ = index.types.get(desc)
@@ -111,26 +110,28 @@ def _inline_storage(index, metadata, layout):
 class _Initializer(Registers):
     def __init__(self, flow):
         super().__init__(flow)
-        self.stores = {}
+        self.storage = Storage()
+        self.allocation = None
         self.size = 0
 
     def memory(self, pc, w, base, reg, offset, size):
         if not w >> 22 & 1 and base != 31:
             if (
-                not self.read(base).get("object")
+                self.allocation is None
+                or self.read(base).get("object") != self.allocation
                 or size != 8
                 or offset < 16
                 or offset + size > self.size
             ):
                 raise TraceLimit("Unverified initializer store")
             stored = self.read(reg)
-            self.stores[offset] = {
+            self.storage.write(Span(self.allocation, offset, size), pc, {
                 **stored,
                 "evidence": [
                     *stored["evidence"],
                     self.flow.step(pc, w, f"Initialize field at +{offset:#x}"),
                 ],
-            }
+            })
         super().memory(pc, w, base, reg, offset, size)
 
 
@@ -151,7 +152,8 @@ def _initialized_fields(index, flow, desc, target, args):
         if w >> 26 == 37:
             init.size = init.read(1).get("value", 0)
             init.call(pc, w)
-            init.regs[0] = {**unknown("Allocated object"), "object": True}
+            init.allocation = Region("allocation", pc)
+            init.regs[0] = {**unknown("Allocated object"), "object": init.allocation}
         elif w in (0xD65F03C0, 0xD65F0FFF, 0xD65F0BFF):
             if not init.read(0).get("object"):
                 raise TraceLimit("Initializer returned a different object")
@@ -160,7 +162,8 @@ def _initialized_fields(index, flow, desc, target, args):
             init.execute(pc, w, pc + 4)
     else:
         raise TraceLimit("Incomplete initializer")
-    return init.stores
+    return {span.offset: item.value for span, item in init.storage.cells.items()
+            if span.region == init.allocation and not item.conditional}
 
 
 def _receiver_fields(state, slot, details):
@@ -224,6 +227,3 @@ def _receiver_fields(state, slot, details):
     if not fields:
         raise TraceLimit("No matching integer initialization store")
     return fields
-
-
-# End shared Swift layout.

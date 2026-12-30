@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
+from .candidates import result_identity
 from .reports import report_digest
 
 
@@ -35,39 +36,9 @@ class Predicate:
         return self == other
 
 
-# Shared candidate identity (edit in src/hopper_core/identity.py).
-def _result_identity(candidate: dict[str, Any]) -> dict[str, Any]:
-    """Distinguish destinations within one site's dispatch mechanism."""
-    return {
-        key: candidate[key]
-        for key in (
-            "implementation",
-            "entry",
-            "caller",
-            "receiver",
-            "type",
-            "declaring_type",
-            "method_index",
-            "protocol",
-            "requirement_index",
-            "witness_table",
-            "slot_address",
-            "slot_offset",
-            "selector",
-            "context",
-            "capture_values",
-            "signing",
-        )
-        if key in candidate
-    }
-
-
-# End shared candidate identity.
-
-
 def dispatch_id(
     image_id: str, site: int, mechanism: str, candidate: dict[str, Any], selector: str | None = None
 ) -> str:
     return report_digest(
-        ["dispatch/1", image_id, site, mechanism, selector, _result_identity(candidate)]
+        ["dispatch/1", image_id, site, mechanism, selector, result_identity(candidate)]
     )

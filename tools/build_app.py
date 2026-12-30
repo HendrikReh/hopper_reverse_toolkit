@@ -16,7 +16,7 @@ import macos_release
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import hopper_mcp as mcp
+import _services as services
 import hopper_toolkit as h
 
 NAME = "Hopper Investigations"
@@ -24,6 +24,7 @@ PRODUCT = "HopperInvestigations"
 ENGINE = (
     "investigations.py",
     "_review_page.py",
+    "_services.py",
     "_workspace.py",
     "hopper_crash.py",
     "hopper_mcp.py",
@@ -68,7 +69,7 @@ def source_info(root=ROOT):
 
 def example(dest):
     binary = ROOT / "examples/StateUniversal"
-    workspace = mcp.initialize(dest, [binary])
+    workspace = services.initialize(dest, [binary])
     for arch, offsets in (
         ("arm64e", [0x14C0, 0xF28, 0xF30, 0xF38]),
         ("arm64", [0x138C]),
@@ -163,8 +164,11 @@ def build(stage):
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     core = engine / "src" / "hopper_core"
     core.mkdir(parents=True)
-    for module in (ROOT / "src" / "hopper_core").glob("*.py"):
-        shutil.copyfile(module, core / module.name)
+    source = ROOT / "src" / "hopper_core"
+    for module in source.rglob("*.py"):
+        target = core / module.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(module, target)
     for name in ENGINE:
         shutil.copyfile(ROOT / name, engine / name)
     shutil.copyfile(ROOT / "LICENSE", resources / "LICENSE")

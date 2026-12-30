@@ -1,7 +1,6 @@
 """Shared publication quotas and structured analysis exhaustion."""
 
 
-# Shared domain limits (edit in src/hopper_core/limits.py).
 class DomainError(ValueError):
     code = "invalid_request"
     recovery = "Check the selected report and request parameters."
@@ -59,6 +58,3 @@ def check_limit(
 
 def truncation(limit: str, maximum: int) -> dict[str, str | int]:
     return {"reason": "limit_exceeded", "coverage": "truncated", "limit": limit, "maximum": maximum}
-
-
-# End shared domain limits.
