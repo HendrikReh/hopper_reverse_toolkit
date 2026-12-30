@@ -19,6 +19,14 @@ Use a decimal or hexadecimal virtual address for a linked image. Choose `arm64` 
 
 A successful command exits 0. Failed checks and negative verification results exit 1. Invalid inputs exit 2 with an error code and recovery guidance on stderr. `hrt mcp` delegates to the [existing MCP adapter](hopper_mcp.md) and retains its flags and output. For example, use `./hrt mcp probe Case --report "$REPORT_ID"` with the reviewed ID from the add operation. Serving reserves stdout for protocol messages.
 
+## Read an archived decision
+
+Run this example on any supported host. The two candidate pairs share a condition. Coverage stays partial.
+
+```sh
+./hrt report show tests/fixtures/compatibility/decision.json
+```
+
 ## Review local diagnostics
 
 Logging is off by default. To record operation counts and durations for one invocation, put `--diagnostics DIR` before its command group. For MCP, pass the option to `mcp serve`. The native app uses the directory shown here when recording is enabled.

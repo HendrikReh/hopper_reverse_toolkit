@@ -24,7 +24,15 @@ typecheck:
 docs-check:
     {{run}} python tools/engineering/docs.py
 
-docs: docs-check
+docs:
+    {{run}} python -m tools.engineering.site
+
+docs-serve: docs
+    {{run}} python -m http.server 8000 --bind 127.0.0.1 --directory build/site/$(python3 -B -c 'import hopper_toolkit as h; print(h.VERSION)')
+
+oracle:
+    mkdir -p build
+    {{run}} python -m tools.engineering.oracle > build/oracle.json
 
 generate:
     python3 tools/sync_hopper.py
@@ -52,7 +60,23 @@ coverage:
 build-app-local:
     python3 -B tools/build_app.py --local
 
-test-native: build-app-local
+test-native:
+    python3 -B tools/test_macos_release.py
+    just build-app-local
+
+qualification-gates:
+    mkdir -p build
+    {{run}} coverage json -o build/coverage.json
+    {{run}} python -m tools.engineering.benchmark --repeats 5 > build/qualification.jsonl
+    {{run}} python -m tools.engineering.gates
+
+qualify-local: check-local test-compatibility docs oracle coverage qualification-gates test-native
+
+inventory-local:
+    {{run}} python -B -m tools.engineering.inventory --app build/local/Hopper-Investigations-*-arm64.zip
+    {{run}} python -B -m tools.engineering.inventory --verify
+
+release-check-local: qualify-local inventory-local
 
 test-local: test
 

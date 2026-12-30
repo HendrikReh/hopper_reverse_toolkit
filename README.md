@@ -282,6 +282,8 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 ## Development
 
+Run `just setup` with Python 3.11 or later and `just docs-serve` for the [versioned handbook](CONTRIBUTING.md#local-handbook). Start with `just check-local` for changes to the toolkit.
+
 See the [contributor guide](CONTRIBUTING.md) for locked development tools, local checks and source ownership. The [Phase 0 baseline](docs/engineering/baseline.md) describes the compatibility corpus and benchmarks.
 
 The [v2.6 engineering specification](docs/engineering/specification.md), [decision register and ADRs](docs/engineering/decisions.md) and [migration roadmap](docs/engineering/roadmap.md) describe the accepted design. The instructions below apply to this checkout.

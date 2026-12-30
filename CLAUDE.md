@@ -2,6 +2,8 @@
 
 This file provides instructions and context for AI coding agents working on this project.
 
+See [contributor workflows](CONTRIBUTING.md) for source ownership, `just check-local`, `just docs` and local qualification. Keep signing and publication separate.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:cdcea925 -->
 ## Beads Issue Tracker
 

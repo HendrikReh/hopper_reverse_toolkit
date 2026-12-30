@@ -1,12 +1,16 @@
 """Subprocess compatibility tests for the checkout launcher."""
 
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
+from adapters.cli import commands
 from tests.phase0.test_baseline import ARCHIVE, ROOT, STATE
 
 
@@ -59,4 +63,57 @@ class Launcher(unittest.TestCase):
                         "hrt", "install", "--check", "--directory", Path(temp) / "scripts", code=1
                     ).stdout
                 )["installed"]
+            )
+
+
+class InProcess(unittest.TestCase):
+    def invoke(self, *args, code=0):
+        out = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["hrt", *map(str, args)]),
+            redirect_stdout(out),
+            redirect_stderr(io.StringIO()),
+        ):
+            if code:
+                with self.assertRaises(SystemExit) as error:
+                    commands.main()
+                self.assertEqual(error.exception.code, code)
+            else:
+                commands.main()
+        return out.getvalue()
+
+    def test_round_trip(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            case = root / "case"
+            log = root / "log"
+            report = ARCHIVE / "decision.json"
+            source = json.loads(self.invoke("report", "show", report))
+            self.invoke("workspace", "init", case, "--binary", STATE)
+            ids = json.loads(self.invoke("--diagnostics", log, "workspace", "add", case, report))
+            self.assertEqual(ids["report_ids"], [source["report_id"]])
+            self.assertEqual(
+                json.loads(self.invoke("doctor", case, "--review-diagnostics", log))["selected"],
+                source["report_id"],
+            )
+            self.assertTrue(json.loads(self.invoke("workspace", "verify", case))["healthy"])
+            self.assertIn("flowchart", self.invoke("graph", report))
+            self.assertIn("changed", json.loads(self.invoke("report", "compare", report, report)))
+            self.assertTrue(json.loads(self.invoke("report", "search", report)))
+            self.invoke("install", "--directory", root / "scripts", "--check", code=1)
+            self.invoke("install", "--directory", root / "scripts")
+            self.invoke("--diagnostics", log, "doctor", case, "--approve", "bad", code=2)
+            self.invoke("--diagnostics", case, "doctor", case, code=2)
+            self.invoke("inspect", STATE, "-1", code=2)
+            self.invoke("explain", "value", STATE, "0", code=2)
+            saved = root / "live.json"
+            args = [STATE, "0x1000014cc", "--arch", "arm64e"]
+            self.assertEqual(
+                json.loads(self.invoke("inspect", *args, "--format", "json", "--out-json", saved)),
+                source,
+            )
+            self.assertTrue(self.invoke("explain", "decision", *args))
+            self.assertEqual(
+                json.loads(self.invoke("report", "verify", saved, "--binary", STATE))["status"],
+                "verified",
             )

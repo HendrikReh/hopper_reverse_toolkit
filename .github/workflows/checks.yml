@@ -39,6 +39,10 @@ jobs:
           just test-compatibility
           python3 -B -S hopper_toolkit.py --help
 
+      - name: Build and verify the versioned handbook
+        if: matrix.python == '3.13'
+        run: just docs
+
   apple:
     # The stripped Swift fixture checks depend on compiler and linker output.
     runs-on: macos-26
@@ -62,7 +66,7 @@ jobs:
           just setup
       - name: Run full suite including MCP and report branch coverage
         run: just coverage
+      - name: Check compiler evidence, branch floors and work budgets
+        run: just oracle qualification-gates
       - name: Run native checks and build the local app
-        run: |
-          python3 -B tools/test_macos_release.py
-          just build-app-local
+        run: just test-native inventory-local

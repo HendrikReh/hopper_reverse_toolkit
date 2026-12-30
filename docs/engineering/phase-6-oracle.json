@@ -1,0 +1,460 @@
+[
+  {
+    "source": "probe.c",
+    "source_sha256": "f8233fbd14d661ee95dd60bd18f3aaa4f200e1b4984e5a6612944dcf21acccad",
+    "arch": "arm64",
+    "option": "-O0",
+    "entry": "_probe",
+    "branches": [
+      [
+        24,
+        "bl"
+      ]
+    ],
+    "sha256": "333bad982155fdc2c362adf540d151fff3debe243aec21e22bccb5d5635c78af",
+    "bytes": 576
+  },
+  {
+    "source": "probe.c",
+    "source_sha256": "f8233fbd14d661ee95dd60bd18f3aaa4f200e1b4984e5a6612944dcf21acccad",
+    "arch": "arm64",
+    "option": "-O2",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "ebc44159ccad8420ee9d302b72637d7214816ed5cf7edb97d25ad20b0fd8d880",
+    "bytes": 544
+  },
+  {
+    "source": "probe.c",
+    "source_sha256": "f8233fbd14d661ee95dd60bd18f3aaa4f200e1b4984e5a6612944dcf21acccad",
+    "arch": "arm64",
+    "option": "-Os",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "ebc44159ccad8420ee9d302b72637d7214816ed5cf7edb97d25ad20b0fd8d880",
+    "bytes": 544
+  },
+  {
+    "source": "probe.c",
+    "source_sha256": "f8233fbd14d661ee95dd60bd18f3aaa4f200e1b4984e5a6612944dcf21acccad",
+    "arch": "arm64e",
+    "option": "-O0",
+    "entry": "_probe",
+    "branches": [
+      [
+        28,
+        "bl"
+      ]
+    ],
+    "sha256": "08def90920150e9a195aa05a4e86a98662a761bf80b4958b31e1614206749509",
+    "bytes": 584
+  },
+  {
+    "source": "probe.c",
+    "source_sha256": "f8233fbd14d661ee95dd60bd18f3aaa4f200e1b4984e5a6612944dcf21acccad",
+    "arch": "arm64e",
+    "option": "-O2",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "1673f7869fa49dd946dd57d7f70a4d6fee2259970481d0a93f756f22455e5dbf",
+    "bytes": 544
+  },
+  {
+    "source": "probe.c",
+    "source_sha256": "f8233fbd14d661ee95dd60bd18f3aaa4f200e1b4984e5a6612944dcf21acccad",
+    "arch": "arm64e",
+    "option": "-Os",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "1673f7869fa49dd946dd57d7f70a4d6fee2259970481d0a93f756f22455e5dbf",
+    "bytes": 544
+  },
+  {
+    "source": "probe.cpp",
+    "source_sha256": "1dc9058146e685f2b84dec65843ee8d315ab1f2ce042a8f7e4ab44c4fdebe567",
+    "arch": "arm64",
+    "option": "-O0",
+    "entry": "_probe",
+    "branches": [
+      [
+        24,
+        "bl"
+      ]
+    ],
+    "sha256": "22d4b687c2a9415c3bef8f97c2a62aa184faeee130084f137b19a77cded94596",
+    "bytes": 680
+  },
+  {
+    "source": "probe.cpp",
+    "source_sha256": "1dc9058146e685f2b84dec65843ee8d315ab1f2ce042a8f7e4ab44c4fdebe567",
+    "arch": "arm64",
+    "option": "-O2",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "ebc44159ccad8420ee9d302b72637d7214816ed5cf7edb97d25ad20b0fd8d880",
+    "bytes": 544
+  },
+  {
+    "source": "probe.cpp",
+    "source_sha256": "1dc9058146e685f2b84dec65843ee8d315ab1f2ce042a8f7e4ab44c4fdebe567",
+    "arch": "arm64",
+    "option": "-Os",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "ebc44159ccad8420ee9d302b72637d7214816ed5cf7edb97d25ad20b0fd8d880",
+    "bytes": 544
+  },
+  {
+    "source": "probe.cpp",
+    "source_sha256": "1dc9058146e685f2b84dec65843ee8d315ab1f2ce042a8f7e4ab44c4fdebe567",
+    "arch": "arm64e",
+    "option": "-O0",
+    "entry": "_probe",
+    "branches": [
+      [
+        28,
+        "bl"
+      ]
+    ],
+    "sha256": "34a3f458c171608815719dc2b7a921ef5ddd947d142080a3a2ac7df532ba3f46",
+    "bytes": 688
+  },
+  {
+    "source": "probe.cpp",
+    "source_sha256": "1dc9058146e685f2b84dec65843ee8d315ab1f2ce042a8f7e4ab44c4fdebe567",
+    "arch": "arm64e",
+    "option": "-O2",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "1673f7869fa49dd946dd57d7f70a4d6fee2259970481d0a93f756f22455e5dbf",
+    "bytes": 544
+  },
+  {
+    "source": "probe.cpp",
+    "source_sha256": "1dc9058146e685f2b84dec65843ee8d315ab1f2ce042a8f7e4ab44c4fdebe567",
+    "arch": "arm64e",
+    "option": "-Os",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "1673f7869fa49dd946dd57d7f70a4d6fee2259970481d0a93f756f22455e5dbf",
+    "bytes": 544
+  },
+  {
+    "source": "probe.m",
+    "source_sha256": "63bb22e6830e812dc886846eba9ac6fbf6fc4210da272f575a4013c5102aa027",
+    "arch": "arm64",
+    "option": "-O0",
+    "entry": "+[Probe increment:]",
+    "branches": [
+      [
+        32,
+        "bl"
+      ]
+    ],
+    "sha256": "12b3547f8fa93b57a95a7a68741c351128efb5ae87f98496cdaa0caadde54eeb",
+    "bytes": 2112
+  },
+  {
+    "source": "probe.m",
+    "source_sha256": "63bb22e6830e812dc886846eba9ac6fbf6fc4210da272f575a4013c5102aa027",
+    "arch": "arm64",
+    "option": "-O2",
+    "entry": "+[Probe increment:]",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "71708ed3b478718299c1cf56dd0db847bd89a138df5f3c849a3414cb3f03c8cf",
+    "bytes": 2072
+  },
+  {
+    "source": "probe.m",
+    "source_sha256": "63bb22e6830e812dc886846eba9ac6fbf6fc4210da272f575a4013c5102aa027",
+    "arch": "arm64",
+    "option": "-Os",
+    "entry": "+[Probe increment:]",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "71708ed3b478718299c1cf56dd0db847bd89a138df5f3c849a3414cb3f03c8cf",
+    "bytes": 2072
+  },
+  {
+    "source": "probe.m",
+    "source_sha256": "63bb22e6830e812dc886846eba9ac6fbf6fc4210da272f575a4013c5102aa027",
+    "arch": "arm64e",
+    "option": "-O0",
+    "entry": "+[Probe increment:]",
+    "branches": [
+      [
+        36,
+        "bl"
+      ]
+    ],
+    "sha256": "ed84df2d1cb799934ff29faeaf68808307a095c19f9ddd7f1dc6fc7ddce3784a",
+    "bytes": 2120
+  },
+  {
+    "source": "probe.m",
+    "source_sha256": "63bb22e6830e812dc886846eba9ac6fbf6fc4210da272f575a4013c5102aa027",
+    "arch": "arm64e",
+    "option": "-O2",
+    "entry": "+[Probe increment:]",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "b873215cffd3fb463839635057b1c12015ea5f7881d0ab4a892adaab8a33a48c",
+    "bytes": 2072
+  },
+  {
+    "source": "probe.m",
+    "source_sha256": "63bb22e6830e812dc886846eba9ac6fbf6fc4210da272f575a4013c5102aa027",
+    "arch": "arm64e",
+    "option": "-Os",
+    "entry": "+[Probe increment:]",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "b873215cffd3fb463839635057b1c12015ea5f7881d0ab4a892adaab8a33a48c",
+    "bytes": 2072
+  },
+  {
+    "source": "probe.s",
+    "source_sha256": "78df60e15da7eec09051aec4959967ef6382877f6e0bc4cc3e85cb8597fd05bc",
+    "arch": "arm64",
+    "option": "-O0",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "bae04c4f3efe69546413845ad8b6a938883c367a58294b99c4f7bb51660cf4c6",
+    "bytes": 400
+  },
+  {
+    "source": "probe.s",
+    "source_sha256": "78df60e15da7eec09051aec4959967ef6382877f6e0bc4cc3e85cb8597fd05bc",
+    "arch": "arm64",
+    "option": "-O2",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "bae04c4f3efe69546413845ad8b6a938883c367a58294b99c4f7bb51660cf4c6",
+    "bytes": 400
+  },
+  {
+    "source": "probe.s",
+    "source_sha256": "78df60e15da7eec09051aec4959967ef6382877f6e0bc4cc3e85cb8597fd05bc",
+    "arch": "arm64",
+    "option": "-Os",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "bae04c4f3efe69546413845ad8b6a938883c367a58294b99c4f7bb51660cf4c6",
+    "bytes": 400
+  },
+  {
+    "source": "probe.s",
+    "source_sha256": "78df60e15da7eec09051aec4959967ef6382877f6e0bc4cc3e85cb8597fd05bc",
+    "arch": "arm64e",
+    "option": "-O0",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "27ab2d8a1a4b0c142230281eb017c301545060dbfe3d5f129ba1cfe101bf7d53",
+    "bytes": 400
+  },
+  {
+    "source": "probe.s",
+    "source_sha256": "78df60e15da7eec09051aec4959967ef6382877f6e0bc4cc3e85cb8597fd05bc",
+    "arch": "arm64e",
+    "option": "-O2",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "27ab2d8a1a4b0c142230281eb017c301545060dbfe3d5f129ba1cfe101bf7d53",
+    "bytes": 400
+  },
+  {
+    "source": "probe.s",
+    "source_sha256": "78df60e15da7eec09051aec4959967ef6382877f6e0bc4cc3e85cb8597fd05bc",
+    "arch": "arm64e",
+    "option": "-Os",
+    "entry": "_probe",
+    "branches": [
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "27ab2d8a1a4b0c142230281eb017c301545060dbfe3d5f129ba1cfe101bf7d53",
+    "bytes": 400
+  },
+  {
+    "source": "probe.swift",
+    "source_sha256": "a05b01917a7dd57a58c02f5507e54afd45a5841337e242ac0e62d8c2e5a8fa2e",
+    "arch": "arm64",
+    "option": "-Onone",
+    "entry": "_probe",
+    "branches": [
+      [
+        44,
+        "bl"
+      ]
+    ],
+    "sha256": "c8d216dd4cc401782a2b31f844b51dc0ada181733b8fd796a01d7d95b1f3de26",
+    "bytes": 1256
+  },
+  {
+    "source": "probe.swift",
+    "source_sha256": "a05b01917a7dd57a58c02f5507e54afd45a5841337e242ac0e62d8c2e5a8fa2e",
+    "arch": "arm64",
+    "option": "-O",
+    "entry": "_probe",
+    "branches": [
+      [
+        12,
+        "b"
+      ],
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "91dd6ea71068489ac784865ac81d31df9356b9eb811ca788827df97ffcdbd9c7",
+    "bytes": 1176
+  },
+  {
+    "source": "probe.swift",
+    "source_sha256": "a05b01917a7dd57a58c02f5507e54afd45a5841337e242ac0e62d8c2e5a8fa2e",
+    "arch": "arm64",
+    "option": "-Osize",
+    "entry": "_probe",
+    "branches": [
+      [
+        8,
+        "b"
+      ]
+    ],
+    "sha256": "9b26cfd5b1070501231a452259fe22b190218b446e628ea3ae7213c2c5f91406",
+    "bytes": 1168
+  },
+  {
+    "source": "probe.swift",
+    "source_sha256": "a05b01917a7dd57a58c02f5507e54afd45a5841337e242ac0e62d8c2e5a8fa2e",
+    "arch": "arm64e",
+    "option": "-Onone",
+    "entry": "_probe",
+    "branches": [
+      [
+        52,
+        "bl"
+      ]
+    ],
+    "sha256": "949894c6cecc5273d2f8db02da6078e22264926d5a56223c651d36283c22ca0a",
+    "bytes": 1264
+  },
+  {
+    "source": "probe.swift",
+    "source_sha256": "a05b01917a7dd57a58c02f5507e54afd45a5841337e242ac0e62d8c2e5a8fa2e",
+    "arch": "arm64e",
+    "option": "-O",
+    "entry": "_probe",
+    "branches": [
+      [
+        12,
+        "b"
+      ],
+      [
+        4,
+        "b"
+      ]
+    ],
+    "sha256": "83beae9b77d550ab2e5a922b5a17121e68b7d4609343ce1b161c985e26d0626d",
+    "bytes": 1176
+  },
+  {
+    "source": "probe.swift",
+    "source_sha256": "a05b01917a7dd57a58c02f5507e54afd45a5841337e242ac0e62d8c2e5a8fa2e",
+    "arch": "arm64e",
+    "option": "-Osize",
+    "entry": "_probe",
+    "branches": [
+      [
+        8,
+        "b"
+      ]
+    ],
+    "sha256": "128656675b4fda9127d0921a7f209206c164442973da79df22fe18e27d637fcb",
+    "bytes": 1168
+  }
+]

@@ -1,5 +1,7 @@
 # Agent Instructions
 
+See [contributor workflows](CONTRIBUTING.md) for source ownership, `just check-local`, `just docs` and local qualification. Keep signing and publication separate.
+
 This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
 
 > **Architecture in one line:** Issues live in a local Dolt database
