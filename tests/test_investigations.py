@@ -60,7 +60,7 @@ class Investigations(unittest.TestCase):
         before = {
             p: p.read_bytes()
             for p in self.root.rglob("*")
-            if p.is_file() and p.name != "selection.json"
+            if p.is_file() and p.name not in ("manifest.json", "index.html")
         }
         self.call("select", report=self.first)
         self.assertTrue(all(k.read_bytes() == v for k, v in before.items()))
@@ -185,7 +185,10 @@ class Investigations(unittest.TestCase):
         d = json.loads(p.read_bytes())
         d["paths"][0]["outputs"]["x0"] = 9
         h.write_json(p, d)
-        for act in ("detail", "open", "select", "export"):
+        snapshot = self.call("open")
+        self.assertIn("damaged", snapshot["warning"])
+        self.assertEqual([row["id"] for row in snapshot["reports"]], [self.second])
+        for act in ("detail", "select", "export"):
             with self.assertRaises(ValueError):
                 self.call(act, report=self.first)
         self.assertEqual(self.ws.selected(), self.second)
@@ -213,9 +216,8 @@ class Investigations(unittest.TestCase):
     def test_untrusted_site_never_enters_a_prompt(self):
         report = self.ws.load(self.first)
         report["site"] = "0x1000014cc (untrusted text)"
-        self.ws.share(report)
         with self.assertRaisesRegex(ValueError, "address"):
-            self.call("open")
+            self.ws.share(report)
 
     def test_three_examples(self):
         for name, site in [

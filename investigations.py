@@ -17,7 +17,7 @@ from src.hopper_core.claims import verification
 import _services as review
 from _services import verify_record as verify
 from _workspace import Workspace, checked_id, primary_report
-from hopper_explain_call import atomic_output, write_json
+from src.hopper_core.workspace import durable_write
 
 from src.hopper_core.limits import WorkspaceLimits
 
@@ -36,22 +36,14 @@ def read_note(path):
 
 
 def save_note(ws, rid, text, previous):
-    import fcntl
-    import os
-
     if not isinstance(text, str) or len(text.encode()) > NOTE_LIMIT:
         raise ValueError("Notes are limited to 64 KiB per report")
-    # Serialize read/compare/replace across open windows without a sidecar file.
-    fd = os.open(ws.root / "notes", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with ws.writer():
+        ws.load(rid)
         path = ws.file(rid + ".md", "notes")
         if read_note(path) != previous:
             raise ValueError("This note changed on disk. Copy your draft before reloading.")
-        with atomic_output(path) as output:
-            output.write(text)
-    finally:
-        os.close(fd)
+        durable_write(path, text.encode())
 
 
 def headline(report, info, proof):
@@ -190,10 +182,26 @@ def search_reports(ws, ids, query):
     return hits
 
 
-def snapshot(ws):
-    rows = []
-    selected = ws.selected()
-    for rid, record in ws.records():
+def snapshot(ws, refresh=False):
+    with ws.pin():
+        return _snapshot(ws, refresh and not ws.legacy)
+
+
+def _snapshot(ws, refresh):
+    rows, cards = [], []
+    generation = ws.generation
+    issues = []
+    warnings = [ws.warning] if ws.warning else []
+    if ws.legacy:
+        warnings.append("Legacy workspace is read-only. Migrate to a separate copy to edit.")
+    try:
+        selected = ws.selected()
+    except ValueError:
+        selected = None
+        warnings.append("Invalid shared selection. Choose a verified report.")
+    for rid, record in ws.records(issues):
+        if refresh:
+            cards.append(ws.index_card(rid, record, len(cards) + 1))
         report = primary_report(record)
         if not review.valid_site(report):
             raise ValueError("Invalid report address")
@@ -206,6 +214,10 @@ def snapshot(ws):
         # comfortably within the response budget across all 256 reports.
         while len(json.dumps(keywords)) > 65536:
             keywords = keywords[:len(keywords) // 2]
+        try:
+            has_note = ws.file(rid + ".md", "notes").exists()
+        except (OSError, ValueError):
+            has_note = False
         rows.append(
             {
                 "id": rid,
@@ -220,12 +232,22 @@ def snapshot(ws):
                 "searchTruncated": len(keywords) < len(full),
                 "count": len(proof),
                 "modified": ws.file(rid + ".json", "reports").stat().st_mtime_ns,
-                "hasNote": ws.file(rid + ".md", "notes").exists(),
+                "hasNote": has_note,
             }
         )
     if selected and not any(r["id"] == selected for r in rows):
-        raise ValueError("The shared selection refers to a missing report")
+        selected = None
+    if issues:
+        warnings.append(f"Skipped {len(issues)} damaged reports. Run workspace doctor for IDs.")
+    if refresh:
+        try:
+            ws.refresh_index(cards, generation)
+        except (ValueError, OSError):
+            warnings.append("HTML may be stale. Rebuild the workspace index before sharing.")
     return {
+        "generation": generation,
+        "disclosure": "local-v1",
+        "warning": " ".join(warnings) or None,
         "selected": selected,
         "reports": sorted(rows, key=lambda r: (r["id"] != selected, -r["modified"])),
         "imageCount": len(ws.images),
@@ -325,15 +347,21 @@ def execute(req):
         return snapshot(ws)
     ws = Workspace(folder)
     if op == "search":
-        return search_reports(ws, req["searchIDs"], req["text"])
+        with ws.pin():
+            return search_reports(ws, req["searchIDs"], req["text"])
     if op == "open":
-        return snapshot(ws)
+        return snapshot(ws, refresh=True)
     if op == "import":
         ws.share_many(item for _, item in review.records(req["paths"], preserve=True))
         return snapshot(ws)
     if op == "export":
         ws.index()
         return {"status": "exported"}
+    with ws.pin():
+        return _report_operation(ws, op, req)
+
+
+def _report_operation(ws, op, req):
     rid = checked_id(req["report"])
     record = ws.load(rid)
     report = primary_report(record)
@@ -341,8 +369,8 @@ def execute(req):
         checked = verify(record, Path(req["binary"]))
         return {**checked, "checks": asdict(verification(checked["status"], integrity=True))}
     if op == "select":
-        write_json(ws.file("selection.json"), {"report_id": rid})
-        return {"status": "selected"}
+        ws.select(rid)
+        return {"status": "selected", **({"message": ws.warning} if ws.warning else {})}
     if op == "note":
         save_note(ws, rid, req["note"], req["previous"])
         return {"status": "saved"}
@@ -357,9 +385,10 @@ def execute(req):
         extra = {}
         if report.get("kind") == "crash":
             extra["crash"] = crash_view(report)
-        path = ws.file(rid + ".md", "notes")
         try:
-            note = read_note(path)
+            note = read_note(ws.file(rid + ".md", "notes"))
+            if ws.legacy:
+                extra["noteWarning"] = "Read-only legacy investigation. Migrate a copy to edit."
         except (OSError, ValueError):
             note = ""
             extra["noteWarning"] = (
@@ -386,9 +415,9 @@ def execute(req):
             raise ValueError("Select two different reports")
         delta = review.compare(report, primary_report(ws.load(other)))
         if req.get("save") is True:
-            write_json(ws.file(rid + "-" + other + ".json", "comparisons"), delta)
+            ws.save_comparison(rid, other, delta)
         # Keep exact semantics in the saved comparison. Give Swift display strings.
-        return {**delta, **differences(delta)}
+        return {**delta, **differences(delta), **({"warning": ws.warning} if ws.warning else {})}
     raise ValueError("Unknown investigation command")
 
 

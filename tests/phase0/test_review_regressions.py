@@ -10,6 +10,7 @@ import investigations as app
 from _workspace import evidence
 from hopper_explain_call import _result_identity, result_proposal, selected_results
 from tests.phase0.test_baseline import STATE, read
+from tools.engineering.benchmark import large_object
 
 
 def archived_order(item):
@@ -104,13 +105,13 @@ class ReviewRegressions(unittest.TestCase):
 
     def test_avr_3_capacity_rejection_preserves_selection(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ws = mcp.initialize(Path(tmp) / "case", [STATE])
+            obj = Path(tmp) / "inventory.o"
+            obj.write_bytes(large_object())
+            ws = mcp.initialize(Path(tmp) / "case", [STATE, obj])
+            inventory = ws.selected()
             record = read("decision")
             initial = ws.share(record)
-            for i in range(254):
-                row = {**record, "hopper": {"label": str(i)}}
-                path = ws.root / "reports" / (mcp.report_digest(row) + ".json")
-                path.write_text(json.dumps(row))
+            ws.share_many([{**record, "hopper": {"label": str(i)}} for i in range(253)] + [record])
             paths = []
             for name in ("call", "plain"):
                 path = Path(tmp) / (name + ".json")
@@ -129,6 +130,13 @@ class ReviewRegressions(unittest.TestCase):
             self.assertEqual(ids, [ids[0], ids[0], initial])
             self.assertEqual(ws.selected(), initial)
             self.assertEqual(len(list(ws.records())), 256)
+            term = "_example_symbol_1499"
+            self.assertIn(term, (ws.root / "index.html").read_text())
+            hits = mcp.Session(ws.root, []).search(term)
+            self.assertEqual([row["report_id"] for row in hits["matches"]], [inventory])
+            self.assertEqual(hits["generation"], ws.generation)
+            self.assertEqual(hits["disclosure"]["allow"], [])
+            self.assertEqual(app.search_reports(ws, [inventory], term), [inventory])
 
     def test_batch_index_once(self):
         from unittest.mock import patch
@@ -138,7 +146,7 @@ class ReviewRegressions(unittest.TestCase):
             record = read("decision")
             records = [{**record, "hopper": {"label": str(i)}} for i in range(64)]
             with (
-                patch.object(ws, "index", wraps=ws.index) as index,
+                patch.object(ws, "_write_index", wraps=ws._write_index) as index,
                 patch.object(ws, "load", wraps=ws.load) as load,
             ):
                 ids = ws.share_many(records)

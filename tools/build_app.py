@@ -26,6 +26,7 @@ ENGINE = (
     "_review_page.py",
     "_services.py",
     "_workspace.py",
+    "_recovery.py",
     "hopper_crash.py",
     "hopper_mcp.py",
     "hopper_object.py",

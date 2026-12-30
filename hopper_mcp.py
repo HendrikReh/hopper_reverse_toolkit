@@ -4,6 +4,7 @@ import argparse
 import functools
 import json
 import re
+import sys
 import threading
 from collections import OrderedDict
 from dataclasses import asdict
@@ -47,6 +48,14 @@ def page(items, offset, limit, key):
     }
 
 
+def pinned_read(operation):
+    @functools.wraps(operation)
+    def read(self, *args, **kwargs):
+        with self.ws.pin():
+            return operation(self, *args, **kwargs)
+    return read
+
+
 class Session:
     """Bind the allowlist at launch. Never read a binary path from a request or manifest."""
 
@@ -81,6 +90,7 @@ class Session:
                 raise ValueError("Stale image. Reopen this workspace with the original build.")
         return image
 
+    @pinned_read
     def load(self, report_id=None):
         if self.pinned is not None:
             rid = self.pinned[0] if report_id is None else checked_id(report_id)
@@ -90,13 +100,14 @@ class Session:
             rid = self.ws.selected() if report_id is None else checked_id(report_id)
         if rid is None:
             raise ValueError("Share a selection first")
-        if rid not in self.cache or self.ws.file(rid + ".json", "reports").exists():
+        if rid not in self.cache or self.ws.contains(rid):
             report = self.ws.load(rid)
         else:
             report = self.cache[rid]
         self.check_image(primary_report(report)["image"]["sha256"])
         return rid, report
 
+    @pinned_read
     def context(self):
         if self.pinned is not None:
             rid, record = self.load()
@@ -197,6 +208,7 @@ class Session:
             ]
         return result
 
+    @pinned_read
     def inspect(self, report_id=None, address=None, image_id=None, detail="summary", view="auto"):
         if report_id is not None and (
             address is not None or image_id is not None or view != "auto"
@@ -206,6 +218,7 @@ class Session:
             return self.present(*self.load(report_id), detail)
         return self.analyze(view, address, image_id, detail=detail)
 
+    @pinned_read
     def analyze(
         self,
         kind,
@@ -256,7 +269,7 @@ class Session:
                 report["across_calls"] = across
         rid = report_digest(report)
         h.check_limit("report_bytes",len(json.dumps(report)),h.WorkspaceLimits.report_bytes,"Analysis exceeds budget")
-        if not self.ws.file(rid + ".json", "reports").exists():
+        if not self.ws.contains(rid):
             self.cache[rid] = report
         if len(self.cache) > h.WorkspaceLimits.live_reports:
             self.cache.popitem(last=False)
@@ -281,6 +294,7 @@ class Session:
                 result["limitations"].append("No supported downstream use in the bounded trace.")
         return result
 
+    @pinned_read
     def verify(self, report_id=None):
         rid, record = self.load(report_id)
         report = primary_report(record)
@@ -295,6 +309,7 @@ class Session:
                 **(result if report.get("kind") == "crash" else {}),
                 "checks": asdict(verification(status, integrity=True))}
 
+    @pinned_read
     def evidence(self, report_id=None, offset=0, limit=16, legacy_ref=None,
                  address=None, original_bytes=None, instruction=None, evidence_id=None):
         rid, report = self.load(report_id)
@@ -322,26 +337,33 @@ class Session:
                 reply["legacy"].update(status="resolved", step=matches[0])
         return reply
 
+    @pinned_read
     def search(self, query="", arch=None, offset=0, limit=16):
         if self.pinned is not None:
             raise ValueError("Search unavailable for pinned reports")
         if len(query) > 256:
             raise ValueError("Search text exceeds budget")
         hits = []
-        for rid, record in self.ws.records():
+        for rid, record in self.ws.records(issues=[]):
             r = primary_report(record)
             if self.paths and r["image"]["sha256"] not in self.paths:
                 continue
-            r = primary_report(project(record, "mcp", self.grants)[0])
+            view, _ = project(record, "mcp", self.grants)
+            r = primary_report(view)
             row = review.describe_record(rid, r)
             if arch and row["arch"] != arch:
                 continue
-            if query.casefold() in json.dumps(row, ensure_ascii=False).casefold():
+            term = query.casefold()
+            if (not term or term in json.dumps(row, ensure_ascii=False).casefold()
+                    or any(term in f"{s['address']} {s['instruction']} {s['bytes']} #{s['ref']}".casefold()
+                           for s in review.steps(view))):
                 hits.append({**self.header(rid, r), "title": row["title"][:180]})
         for key in {entry["image_id"] for entry in hits}:
             self.check_image(key)
-        return page(hits, offset, limit, "matches")
+        return {**page(hits, offset, limit, "matches"), "generation": self.ws.generation,
+                "disclosure": {"policy": "mcp-v1", "allow": sorted(self.grants)}}
 
+    @pinned_read
     def compare(self, before, after):
         if self.pinned is not None:
             raise ValueError("Comparison unavailable for pinned reports")
@@ -350,6 +372,7 @@ class Session:
         return {**delta, "report_ids": [before, after],
                 "omitted": sorted({name for _, omitted in views for name in omitted})}
 
+    @pinned_read
     def uses(self, address=None, image_id=None, register=None, caller=None):
         return self.analyze(
             "value" if register else "call", address, image_id, caller, register, follow=True
@@ -588,15 +611,20 @@ def main():
         if name == "compare":
             cmd.add_argument("before")
             cmd.add_argument("after")
+    import _recovery
+    _recovery.add_commands(commands.add_parser("workspace", help="Inspect or recover a local workspace"))
     args = parser.parse_args()
+    writer = None
     try:
-        if args.command == "init":
-            initialize(args.workspace, args.binary)
+        if args.command == "workspace":
+            _recovery.run(args)
+        elif args.command == "init":
+            writer = initialize(args.workspace, args.binary)
             print(args.workspace / "manifest.json")
         elif args.command == "add":
-            ws = Workspace(args.workspace)
+            writer = Workspace(args.workspace)
             reports = (report for _, report in review.records(args.reports, preserve=True))
-            for rid in ws.share_many(reports):
+            for rid in writer.share_many(reports):
                 print(rid)
         elif args.command == "probe":
             import asyncio
@@ -609,8 +637,8 @@ def main():
         elif args.command == "compare":
             session = Session(args.workspace, [])
             delta = session.compare(args.before, args.after)
-            path = session.ws.file(args.before + "-" + args.after + ".json", "comparisons")
-            h.write_json(path, delta)
+            writer = session.ws
+            path = writer.save_comparison(args.before, args.after, delta)
             print(path)
         else:
             session = Session(args.workspace, args.binary, pinned=getattr(args, "report", None),
@@ -626,6 +654,8 @@ def main():
                         print(rid, session.verify(rid)["status"])
             else:
                 server.run(transport="stdio")
+        if writer and writer.warning:
+            print(writer.warning, file=sys.stderr)
     except ImportError:
         parser.error("Install the optional SDK with pip install -r requirements-mcp.txt")
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:

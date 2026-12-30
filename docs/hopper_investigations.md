@@ -126,7 +126,7 @@ Sidebar search checks a short preview first, then searches the remaining evidenc
 ```text
 investigation/
 ├── manifest.json
-├── selection.json
+├── generations/
 ├── reports/
 ├── evidence/
 ├── comparisons/
@@ -134,9 +134,32 @@ investigation/
 └── index.html
 ```
 
-`selection.json` appears after the first share. The toolkit reads the original saved report to reconstruct citations. Opening an investigation requires no fresh binary analysis.
+A `hopper-workspace-2` manifest names the committed generation. That generation lists registered images, report IDs, proof digests, comparisons and the shared selection. One local writer publishes the whole change by replacing the manifest. Each read stays on one generation. Leave earlier objects in place for active readers. Opening an investigation requires no fresh binary analysis.
 
 **Export HTML** rebuilds `index.html` in the workspace and reveals it in Finder. Open this one file offline, search the saved reports and expand their evidence. Review the content before sharing it. Notes stay outside the HTML and the toolkit’s MCP responses. Sending the entire workspace includes your notes.
+
+The page displays its generation and disclosure policy. Compare the generation with `manifest.json` before sharing an older export. Opening the investigation rebuilds missing or changed HTML from verified reports. If a refresh fails after a save, reopen the folder or run `python3 hopper_mcp.py workspace rebuild-index Case`.
+
+## Migrate or recover a workspace
+
+Close older writers first. Use a local disk and run these commands from the toolkit checkout. Substitute your folder names for `OldCase`, `CaseBackup` and `Case`. Keep the backup private. It includes notes and every original file, including historical evidence and damaged data.
+
+```sh
+python3 hopper_mcp.py workspace doctor OldCase
+python3 hopper_mcp.py workspace migrate OldCase --dry-run
+python3 hopper_mcp.py workspace migrate OldCase --apply --backup CaseBackup --destination Case
+python3 hopper_mcp.py workspace verify Case
+```
+
+Version 1 workspaces open read-only. Review the dry run for invalid selections, unreadable notes, comparison failures and proof differences. Conversion verifies the backup before writing a separate version 2 folder. The copy keeps report IDs and regenerates current proof from the saved reports. Consult the original proof in `CaseBackup/original/evidence/` for historical numbering. Repeating the conversion with the same source and destination leaves subsequent work alone.
+
+For a damaged version 2 workspace, substitute `repair` for `migrate` and choose fresh backup and destination names. A failed record or proof check removes that item from browsing and search. Repair copies verified members and preserves damaged originals in the backup. An invalid selection stays unset. If the manifest cannot establish membership, restore a known backup. Never infer membership from filenames.
+
+```sh
+python3 hopper_mcp.py workspace restore CaseBackup --destination RestoredCase
+```
+
+Restore checks the saved tree digest and verifies the new copy. Keep the converted folder and any later work separately. After interruption, reopen the original and retry. A digest detects accidental changes. Keep an independently trusted backup to guard against replacement of both data and receipt.
 
 ## Resume in Codex or Claude Code
 

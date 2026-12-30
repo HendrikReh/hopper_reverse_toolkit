@@ -94,14 +94,19 @@ def card(row, steps, index):
     return "".join(parts) + "</details></article>"
 
 
-def render_page(cards):
+def render_page(cards, generation=None):
+    context = ""
+    if generation is not None:
+        if len(generation) != 64 or any(c not in "0123456789abcdef" for c in generation):
+            raise ValueError("Invalid generation")
+        context = f'<p>Generation <code>{generation}</code> · Disclosure <code>html-default-v1</code></p>'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Investigation review · Hopper Reverse Toolkit</title><style>{_STYLE}</style></head>
 <body><main><header><b>Hopper Reverse Toolkit</b><h1>Investigation review</h1>
-<p>Saved static observations. Expand evidence to inspect instruction bytes and slice identity.</p></header>
+<p>Saved static observations. Expand evidence to inspect instruction bytes and slice identity.</p>{context}</header>
 <form><label for="search">Filter</label><input id="search" type="search" placeholder="Address, result or instruction">
 <label><input id="open" type="checkbox"> Unresolved only</label><output aria-live="polite">{len(cards)} reports</output></form>
 {"".join(cards)}</main><script>{_SCRIPT}</script></body></html>"""

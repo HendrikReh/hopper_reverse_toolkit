@@ -153,7 +153,7 @@ From a client, request `hrt_inspect` with `view="authentication"` and the prefer
 | `hrt_explain_memory` | Examine a load or store, field offsets and possible aliases. |
 | `hrt_follow_uses` | Follow the result of a call or a specified register through supported consumers. |
 | `hrt_get_evidence` | Read numbered steps or check a citation by evidence ID. Page by report ID with zero-based `offset` and `limit` from 1 to 64. |
-| `hrt_search` | Search saved reports by text, address or architecture. |
+| `hrt_search` | Search permitted reports and full evidence by text, address or architecture. Results include the generation and disclosure policy. |
 | `hrt_compare` | Compare two same-kind reports using `before` and `after` IDs. |
 | `hrt_verify` | Reproduce a report against the original slice, including any saved destination. |
 
@@ -163,8 +163,9 @@ Start with `detail="summary"`. Each finding includes a status and numbered refer
 
 ## Resume and troubleshoot
 
-- **No selection**. Share a report or use `add`. The active report is recorded in `selection.json`. Restarting a client reuses this selection.
+- **No selection**. Share a report or use `add`. The active report belongs to the generation referenced by `manifest.json`. A pinned client keeps its explicit scope when selection changes.
 - **Missing SDK**. Check the Python path in the client and rerun `"$PY" -m pip install -r requirements-mcp.txt`. A standalone menu script should never be the MCP server command.
 - **Image mismatch or changed evidence**. Use the original build and exact slice. Reproduce the report with `doctor`. Saved-only mode reads unverified evidence and cannot reproduce it.
 - **Workspace contents**. Keep up to 256 reports, 8 MiB each and 64 MiB total. `reports/` holds content-addressed JSON, `evidence/` holds proof exports and `comparisons/` holds explicitly saved comparisons. The server reads proof from the original reports. Keep analyst notes in `notes/`, which the companion never indexes. Rebuild the portable page with `"$PY" hopper_mcp.py index "$CASE"`.
+- **Legacy or damaged workspace**. Follow the [copy and recovery guide](hopper_investigations.md#migrate-or-recover-a-workspace). The read-only server skips damaged search entries and never repairs files.
 - **Unexpected text**. A digest checks whether a saved file changed. It cannot identify its author. Review imported material before sharing it. Use [Apply Annotations](hopper_apply_annotations.md) separately when you want to review and apply changes in Hopper.
