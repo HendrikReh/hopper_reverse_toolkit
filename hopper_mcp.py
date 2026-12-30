@@ -46,7 +46,7 @@ def images(paths):
             raise ValueError("Select an arm64 or arm64e image")
 
 
-def initialize(root, paths):
+def initialize(root, paths, extra_reports=()):
     items = list(images(paths))
     if len(items) > 32:
         raise ValueError("Register at most 32 Apple Silicon slices")
@@ -55,10 +55,7 @@ def initialize(root, paths):
         for path, image in items
         if image["format"] == objects.FORMAT
     ]
-    ws = Workspace.create(root, [image for _, image in items])
-    for report in reports:
-        ws.share(report)
-    return ws
+    return Workspace.create(root, [image for _, image in items], [*reports, *extra_reports])
 
 
 def steps(report):
@@ -111,7 +108,7 @@ def observations(report):
                 {"status": "candidate", **choice},
             )
     yield from review.facts(report)
-    for reg, row in report.get("flow", {}).get("inputs", {}).items():
+    for reg, row in sorted(report.get("flow", {}).get("inputs", {}).items()):
         yield f"{reg} = {row.get('value', row.get('reason', '?'))}", row
 
 
@@ -385,9 +382,23 @@ class Session:
                 review.verify_one(ctx, record, report)
         return {**self.header(rid, report), "verification": "verified", "status": "verified"}
 
-    def evidence(self, report_id=None, offset=0, limit=16):
+    def evidence(self, report_id=None, offset=0, limit=16, legacy_ref=None,
+                 address=None, original_bytes=None, instruction=None):
         rid, report = self.load(report_id)
-        return {"report_id": rid, **page(steps(report), offset, limit, "steps")}
+        proof = steps(report)
+        reply = {"report_id": rid, **page(proof, offset, limit, "steps")}
+        if legacy_ref is not None:
+            # The same report digest can have several historical step orders.
+            matches = [
+                row for row in proof
+                if address and original_bytes and row["address"] == address
+                and row["bytes"].removeprefix("0x") == original_bytes.removeprefix("0x")
+                and (instruction is None or row["instruction"] == instruction)
+            ]
+            reply["legacy"] = {"ref": legacy_ref, "status": "ambiguous"}
+            if len(matches) == 1:
+                reply["legacy"].update(status="resolved", step=matches[0])
+        return reply
 
     def search(self, query="", arch=None, offset=0, limit=16):
         if len(query) > 256:
@@ -543,9 +554,13 @@ def build_server(session):
         return session.uses(address, image_id, register, caller)
 
     @tool
-    def hrt_get_evidence(report_id: str | None = None, offset: int = 0, limit: int = 16) -> Reply:
-        """Read up to 64 proof steps. Use offset = ref minus one for a cited step."""
-        return session.evidence(report_id, offset, limit)
+    def hrt_get_evidence(
+        report_id: str | None = None, offset: int = 0, limit: int = 16,
+        legacy_ref: int | None = None, address: str | None = None,
+        original_bytes: str | None = None, instruction: str | None = None,
+    ) -> Reply:
+        """Page current steps. Check a legacy_ref with address, original_bytes and optional instruction."""
+        return session.evidence(report_id, offset, limit, legacy_ref, address, original_bytes, instruction)
 
     @tool
     def hrt_search(
@@ -646,8 +661,9 @@ def main():
             print(args.workspace / "manifest.json")
         elif args.command == "add":
             ws = Workspace(args.workspace)
-            for _, report in review.records(args.reports, preserve=True):
-                print(ws.share(report))
+            reports = (report for _, report in review.records(args.reports, preserve=True))
+            for rid in ws.share_many(reports):
+                print(rid)
         elif args.command == "probe":
             import asyncio
 

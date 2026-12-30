@@ -119,7 +119,9 @@ Return to the arm64e decision and select **Compare**. Choose the arm64 decision 
 
 ## Keep notes and export a review
 
-Use **Notes** and **Save Note** (⌘S) for a separate Markdown note of up to 64 KiB per report. **Insert Citation** adds the selected evidence step. The app offers to save an unsaved note before you leave its report. If another editor changed it on disk, copy the draft before reloading. The app refuses to overwrite a conflicting note.
+Use **Notes** and **Save Note** (⌘S) for a separate Markdown note of up to 64 KiB per report. **Insert Citation** adds the selected evidence step. Older reports could number steps differently after JSON reformatting. Check the original address, bytes and instruction in Evidence. If they do not identify a unique step, keep the old citation marked ambiguous. The app offers to save an unsaved note before you leave its report. If another editor changed it on disk, copy the draft before reloading. The app refuses to overwrite a conflicting note. If a note is unreadable, oversized or invalid UTF-8, the report opens with editing disabled. Preserve the original and restore a readable note before reopening.
+
+Sidebar search checks a short preview first, then searches the remaining evidence in large reports. Wait for the search indicator to disappear. File offsets, instruction text, bytes and reference numbers are searchable. Notes stay outside the search.
 
 ```text
 investigation/
@@ -179,7 +181,7 @@ Switch between **Exception** and **Crashed thread** when the report has both. Lo
 **Verify Binary…** checks the cited instructions again. It cannot check what macOS recorded.
 
 > [!IMPORTANT]
-> The saved report leaves out dates, full paths and identifiers for you and your Mac. Exception messages, symbol names and register values stay and can contain data from the app. Read the report before you export it or share it with an assistant.
+> A crash report can retain names, paths, messages, thread and queue labels, symbols and register data. Path shortening is best effort. Review the saved JSON and HTML before sharing. An assistant can read every saved report in the workspace.
 
 See [Explain an Apple crash report](hopper_crash.md) for the command line, the rules behind each frame and the limits.
 

@@ -49,8 +49,19 @@ def checked_id(value: object) -> str:
 # End shared report identity.
 
 
+# Schema 1 producers wrote these proof groups in presentation order. Keep
+# arrays in order and break ties between other fields by name, never insertion.
+_PROOF_ORDER = {
+    name: rank for rank, name in enumerate((
+        "call", "candidate", "destination", "flow", "inputs", "dispatch",
+        "candidates", "result_flow", "alternatives", "uses", "callee_results",
+        "relocations", "symbols", "sections", "evidence", "paths", "effects",
+    ))
+}
+
+
 def evidence(report):
-    """Deduplicate proof steps in first-seen order for an offline reader."""
+    """Deduplicate proof steps in a stable schema 1 presentation order."""
     seen = set()
     pending = [report]
     while pending:
@@ -61,7 +72,14 @@ def evidence(report):
                 if key not in seen:
                     seen.add(key)
                     yield key
-            pending.extend(reversed(list(item.values())))
+            keys = [k for k, v in item.items() if isinstance(v, (dict, list))]
+            keys.sort(key=lambda k: (_PROOF_ORDER.get(k, len(_PROOF_ORDER)), k))
+            # A result alternative lists the receiver fields before the calculation.
+            # A top-level Swift report instead leads with its instruction proof.
+            if "body" in item and "fields" in keys:
+                keys.remove("fields")
+                keys.insert(0, "fields")
+            pending.extend(item[k] for k in reversed(keys))
         elif isinstance(item, list):
             pending.extend(reversed(item))
 
@@ -84,17 +102,18 @@ class Workspace:
     directories = ("reports", "evidence", "comparisons", "notes")
 
     @classmethod
-    def create(cls, root, images):
+    def create(cls, root, images, reports=()):
         root = Path(root)
         identities = {image["sha256"]: image_identity(image) for image in images}
         if not 1 <= len(identities) <= 32:
             raise ValueError("Register 1–32 Apple Silicon slices")
+        plan = cls._plan(identities, reports, {}, 0)
         root.mkdir(mode=0o700)
         for name in cls.directories:
             (root / name).mkdir(mode=0o700)
         write_json(root / "manifest.json", {"format": _WORKSPACE_VERSION, "images": identities})
         ws = cls(root)
-        ws.index()
+        ws._publish(*plan)
         return ws
 
     def __init__(self, root):
@@ -141,10 +160,14 @@ class Workspace:
         return None
 
     def check(self, report):
+        self._check(self.images, report)
+
+    @staticmethod
+    def _check(images, report):
         report = primary_report(report)
         _investigation_header(report, report["tool"])
         image = report["image"]
-        if self.images.get(checked_id(image["sha256"])) != image_identity(image):
+        if images.get(checked_id(image["sha256"])) != image_identity(image):
             raise ValueError("Image mismatch. Register this exact build and slice.")
         if report.get("analysis_state") == "incomplete":
             raise ValueError("Wait for Hopper analysis to finish")
@@ -176,29 +199,68 @@ class Workspace:
             yield rid, self.load(rid)
 
     def share(self, report):
-        self.check(report)
-        rid = report_digest(report)
-        path = self.file(rid + ".json", "reports")
-        proof = self.file(rid + ".json", "evidence")
-        selection = self.file("selection.json")
-        if path.exists():
-            self.load(rid)
-        else:
-            size = len(json.dumps(report, indent=2).encode()) + 1
+        return self.share_many([report])[0]
+
+    def share_many(self, reports):
+        existing = dict(self.records())
+        total = sum(self.file(key + ".json", "reports").stat().st_size for key in existing)
+        plan = self._plan(self.images, reports, existing, total)
+        if plan[0]:
+            self._publish(*plan)
+        return plan[0]
+
+    @classmethod
+    def _plan(cls, images, reports, existing, total):
+        # Validate the final unique set, including pretty printing and the final LF.
+        # Retain input order separately for CLI output and the last selection.
+        ids = []
+        additions = {}
+        for report in reports:
+            cls._check(images, report)
+            rid = report_digest(report)
+            ids.append(rid)
+            if rid in existing or rid in additions:
+                continue
+            size = len(json.dumps(report, indent=2, allow_nan=False).encode()) + 1
             if size > 8 << 20:
                 raise ValueError("Report exceeds 8 MiB")
-            existing = [self.file(key + ".json", "reports") for key, _ in self.records()]
-            if len(existing) >= 256 or size + sum(p.stat().st_size for p in existing) > 64 << 20:
+            total += size
+            if len(existing) + len(additions) >= 256 or total > 64 << 20:
                 raise ValueError("Workspace is full")
-            write_json(path, report)
-        write_json(proof, {"report_id": rid, "steps": list(evidence(report))})
-        self.index()
-        write_json(selection, {"report_id": rid})
-        return rid
+            additions[rid] = report
+        records = {**existing, **additions}
+        proofs = {rid: list(evidence(records[rid])) for rid in dict.fromkeys(ids)}
+        page = cls._render_index(sorted(records.items()), proofs)
+        return ids, additions, proofs, page
 
-    def index(self):
+    def _publish(self, ids, additions, proofs, page):
+        # Check every destination before publishing. Each replacement is atomic,
+        # but a disk or process failure can still interrupt the batch.
+        self.file("index.html")
+        if ids:
+            self.file("selection.json")
+        for rid in proofs:
+            self.file(rid + ".json", "evidence")
+            if rid in additions and self.file(rid + ".json", "reports").exists():
+                raise ValueError("Workspace changed")
+        for rid, report in additions.items():
+            write_json(self.file(rid + ".json", "reports"), report)
+        for rid, proof in proofs.items():
+            write_json(self.file(rid + ".json", "evidence"), {"report_id": rid, "steps": proof})
+        self.index(page)
+        if ids:
+            write_json(self.file("selection.json"), {"report_id": ids[-1]})
+
+    def index(self, page=None):
+        if page is None:
+            page = self._render_index(self.records())
+        with atomic_output(self.file("index.html")) as out:
+            out.write(page)
+
+    @staticmethod
+    def _render_index(records, proofs=None):
         cards = []
-        for rid, record in self.records():
+        for rid, record in records:
             r = primary_report(record)
             flow = r.get("result_flow", {})
             kind = r.get("kind") or r["tool"].removeprefix("hopper_explain_").removesuffix(".py")
@@ -227,9 +289,9 @@ class Workspace:
                 "unresolved": [*r.get("warnings", []), *flow.get("limitations", [])],
                 "sha256": r["image"]["sha256"],
             }
-            cards.append(card(row, list(evidence(record)), len(cards) + 1))
-        with atomic_output(self.file("index.html")) as out:
-            out.write(render_page(cards))
+            steps = proofs[rid] if proofs and rid in proofs else list(evidence(record))
+            cards.append(card(row, steps, len(cards) + 1))
+        return render_page(cards)
 
 
 # End shared workspace.

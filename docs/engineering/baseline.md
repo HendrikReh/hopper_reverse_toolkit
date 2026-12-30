@@ -6,7 +6,7 @@
 
 The engine at `07b1664` (v2.5.1) was unchanged by specification commit `d185919`. Before extraction, 68 portable tests and 160 MCP tests passed on the Apple Silicon review host. These suites overlap the previously recorded 753-test full unittest run. The native checks exercised the 33-step decision, both slices, a private note and a synthetic crash. The local package was ad hoc signed. This is separate from release qualification and from using the real Hopper UI.
 
-Eight archived reports preserve both v2.2.0 and v2.5.1 data. The compatibility tests verify exact original bytes, digest, first available references, step counts, selected findings, cross-slice comparison and available binary reproduction. The baseline intentionally records three expected failures for legacy key-order citations, same-body candidate filtering and partial capacity rejection. Those defects remain in the delivery backlog.
+Eight archived reports preserve both v2.2.0 and v2.5.1 data. The compatibility tests verify exact original bytes, digest, first available references, step counts, selected findings, cross-slice comparison and available binary reproduction. The baseline intentionally records three expected failures for legacy key-order citations, same-body candidate filtering and partial capacity rejection. The Phase 1 follow-up below records their regression coverage.
 
 ## Performance method
 
@@ -56,3 +56,20 @@ In disposable copies, inserting an adapter import in the core failed the depende
 | open-256 | 415.42 | 381.07 | 256 | 256 |
 
 All three invocations at each size had identical import operation counts. Quadrupling from 64 to 256 reports multiplied loads by 15.8. The first repair should preflight capacity and rebuild once per batch. Re-run the same corpus afterwards to measure the change.
+
+## Phase 1 follow-up
+
+The three reproductions now pass as ordinary tests. The citation tests replay the entire archived proof order and repeat rendering with reversed and sorted object keys. Candidate filtering tests exercise different receivers with the same body, including a legacy selection that cannot distinguish two slots. The import rejection test compares every workspace file before and after the failed request and reopens the MCP selection.
+
+[Phase 1 samples](phase-1-measurements.jsonl) use the same fixture digests, machine, Python and three-run command as the initial measurement. The recorded revision is the Phase 0 parent of the local changes. Other jobs shared the machine. The operation counts were identical across all three runs at each size.
+
+| Imported reports | Original loads | Phase 1 loads | Phase 1 digests | Phase 1 repeated median ms |
+|---:|---:|---:|---:|---:|
+| 16 | 272 | 16 | 32 | 134.53 |
+| 64 | 4,160 | 64 | 128 | 785.79 |
+| 128 | 16,512 | 128 | 256 | 1,998.33 |
+| 256 | 65,792 | 256 | 512 | 4,773.41 |
+
+Each new report is hashed during planning and checked again when the native snapshot opens. Index generation uses the planned records once. A capacity rejection precedes publication. Individual replacements remain atomic, and a process or disk failure can still interrupt the batch.
+
+For the 25,000-edge case, a separate comparison started Python `tracemalloc` after constructing the fixture and measured one complete atomic export per implementation. The original serializer peaked at 4,290,403 bytes and the 512-row encoder at 139,702 bytes. Output matched byte for byte. With tracing off, the median of five warm exports rose from 8.35 to 11.53 ms. The shared-host corpus run was noisier at 29.67 ms for the new encoder. These timings describe the tested workload. Peak allocation depends on the size of individual rows.

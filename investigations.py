@@ -161,6 +161,32 @@ def differences(delta):
     return {**rows, "shared": shared}
 
 
+def search_text(info, proof):
+    terms = [*info["observations"], *info["unresolved"], *info["references"]]
+    terms.extend(f"{s['address']} {s['instruction']} {s['bytes']} #{s['ref']}" for s in proof)
+    return " ".join(dict.fromkeys(terms))
+
+
+def search_reports(ws, ids, query):
+    """Scan only truncated previews. Return at most one ID per report, never notes."""
+    if not isinstance(ids, list) or len(ids) > 256 or not isinstance(query, str) or len(query) > 256:
+        raise ValueError("Search up to 256 reports with at most 256 characters")
+    terms = query.casefold().split()
+    hits = []
+    for rid in dict.fromkeys(ids):
+        record = ws.load(checked_id(rid))
+        report = primary_report(record)
+        info = review.describe_record(rid, report)
+        proof = mcp.steps(record)
+        text = " ".join([rid, info["title"], info["kind"], info["site"] or "", info["sha256"],
+                         info["arch"], headline(report, info, proof), preview(report, proof),
+                         search_text(info, proof)]).casefold()
+        if all((term == info["arch"] if term in ("arm64", "arm64e") else term in text)
+               for term in terms):
+            hits.append(rid)
+    return hits
+
+
 def snapshot(ws):
     rows = []
     selected = ws.selected()
@@ -171,8 +197,12 @@ def snapshot(ws):
         info = review.describe_record(rid, report)
         proof = mcp.steps(record)
         # Keep the list light. Load full findings and bytes only on selection.
-        terms = [*info["observations"], *info["unresolved"], *info["references"]]
-        terms.extend(s["instruction"] for s in proof)
+        full = search_text(info, proof)
+        keywords = full[:32768]
+        # The bridge uses ASCII JSON escapes. Keep even non-ASCII previews
+        # comfortably within the response budget across all 256 reports.
+        while len(json.dumps(keywords)) > 65536:
+            keywords = keywords[:len(keywords) // 2]
         rows.append(
             {
                 "id": rid,
@@ -183,7 +213,8 @@ def snapshot(ws):
                 "kind": info["kind"],
                 "arch": info["arch"],
                 "image": info["sha256"],
-                "keywords": " ".join(dict.fromkeys(terms))[:32768],
+                "keywords": keywords,
+                "searchTruncated": len(keywords) < len(full),
                 "count": len(proof),
                 "modified": ws.file(rid + ".json", "reports").stat().st_mtime_ns,
                 "hasNote": ws.file(rid + ".md", "notes").exists(),
@@ -302,26 +333,24 @@ def execute(req):
         binary = Path(req["binary"])
         sources = [req["text"].encode()] if req.get("text") else map(crashes.read, req["paths"])
         reports = [crashes.explain(raw, binary) for raw in sources]
-        ws = mcp.initialize(folder, [binary]) if req.get("create") is True else Workspace(folder)
+        if req.get("create") is True:
+            return snapshot(mcp.initialize(folder, [binary], reports))
+        ws = Workspace(folder)
         for item in reports:
             if item["image"]["sha256"] not in ws.images:
                 raise ValueError(
                     "Image mismatch. This program is not registered in the open investigation. "
                     "Save the report in a new investigation."
                 )
-            ws.check(item)
-        for item in reports:
-            ws.share(item)
+        ws.share_many(reports)
         return snapshot(ws)
     ws = Workspace(folder)
+    if op == "search":
+        return search_reports(ws, req["searchIDs"], req["text"])
     if op == "open":
         return snapshot(ws)
     if op == "import":
-        records = [item for _, item in review.records(req["paths"], preserve=True)]
-        for record in records:
-            ws.check(record)
-        for record in records:
-            ws.share(record)
+        ws.share_many(item for _, item in review.records(req["paths"], preserve=True))
         return snapshot(ws)
     if op == "export":
         ws.index()
@@ -347,7 +376,16 @@ def execute(req):
                 limitations.append("Open Evidence to filter the complete inventory.")
         extra = {}
         if report.get("kind") == "crash":
-            extra = {"crash": crash_view(report)}
+            extra["crash"] = crash_view(report)
+        path = ws.file(rid + ".md", "notes")
+        try:
+            note = read_note(path)
+        except (OSError, ValueError):
+            note = ""
+            extra["noteWarning"] = (
+                f"Cannot read notes/{rid}.md. Editing is disabled. Preserve the original, "
+                "then restore a readable UTF-8 file of at most 64 KiB and reopen the investigation."
+            )
         return {
             "id": rid,
             "version": report["version"],
@@ -358,7 +396,7 @@ def execute(req):
             "steps": proof,
             "findings": findings,
             "limitations": limitations,
-            "note": read_note(ws.file(rid + ".md", "notes")),
+            "note": note,
             **extra,
         }
     if op == "compare":

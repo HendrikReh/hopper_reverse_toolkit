@@ -175,7 +175,13 @@ def build(stage):
     views = [s for s in sources if s.name != "Investigations.swift"]
     run(*SWIFTC, *views, "tests/InvestigationChecks.swift", "-o", checks)
     sample = stage / "Relocation.o"
-    run("xcrun", "clang", "-arch", "arm64", "-O1", "-c", "examples/Relocation.c", "-o", sample)
+    # Exercise sidebar search past its preview limit using a disposable object.
+    source = stage / "Relocation.c"
+    source.write_text(
+        (ROOT / "examples/Relocation.c").read_text()
+        + "".join(f"int example_symbol_{i:04d};\n" for i in range(1500))
+    )
+    run("xcrun", "clang", "-arch", "arm64", "-O1", "-c", source, "-o", sample)
     run(checks, resources, sample, *crash_sample(stage))
     run(*SWIFTC, "-O", *sources, "-o", contents / "MacOS" / PRODUCT)
     run("codesign", "--force", "--sign", "-", app)

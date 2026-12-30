@@ -827,6 +827,21 @@ class PipelineTests(unittest.TestCase):
         left, right = render_callflow_diagram(functions).splitlines()[-1].split(" --> ")
         self.assertNotEqual(left.strip(), right)
 
+    def test_streamed_graph_matches_single_encoding(self):
+        from hopper_export_callgraph import write_json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "graph.json"
+            rows = [{"text": "Δ", "nested": [1, None, {}]}] * 1025
+            graph = {"nodes": rows, "edges": rows[:1024], "meta": {"ok": True}, "empty": []}
+            expected = (json.dumps(graph, indent=2, allow_nan=False) + "\n").encode()
+            write_json(path, graph)
+            self.assertEqual(path.read_bytes(), expected)
+            with self.assertRaises(ValueError):
+                write_json(path, {"edges": [*rows, float("nan")]})
+            self.assertEqual(path.read_bytes(), expected)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_atomic_output_keeps_prior_file_and_does_not_follow_symlinks(self):
         from hopper_export_callgraph import write_json
 

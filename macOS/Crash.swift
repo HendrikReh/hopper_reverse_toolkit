@@ -46,7 +46,7 @@ struct CrashSheet: View {
                     .card(tint: .orange, padding: 12)
             }
             Label(
-                "Nothing leaves this Mac. The saved report omits dates, full paths and identifiers for you and your Mac. Messages and register values stay and can contain data from the app.",
+                "Analysis runs locally. Paths, names, thread and queue labels, messages, symbols and register data can remain. Review saved reports before exporting or connecting an assistant.",
                 systemImage: "lock"
             ).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {

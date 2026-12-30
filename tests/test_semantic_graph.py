@@ -231,6 +231,34 @@ class SemanticGraphTests(unittest.TestCase):
         self.assertEqual(data["calls"][0]["kind"], "indirect")
         self.assertEqual([e["confidence"] for e in data["logical_calls"]], ["unknown", "candidate"])
 
+    def test_discovery_at_detail_limit(self):
+        from unittest.mock import Mock
+        from _semantic_graph import analyze_sites
+
+        ctx = Mock()
+        ctx.text.location.return_value = ("__text", 0)
+        flow = ctx.flow.return_value
+        flow.entry.return_value = 16
+        flow.words.return_value = {16: 0xD63F0200}
+        ctx.transfer.return_value = {"kind": "call", "mnemonic": "blr", "bytes": "00023fd6"}
+        ctx.explain.return_value = {}
+        for count in (8191, 8192, 8193):
+            with self.subTest(count=count):
+                calls = [{"source": "0x10", "target": None, "discovered": True}
+                         for _ in range(count)]
+                data = {"image": {"image_base": "0x0", "preferred_base": "0x0"},
+                        "calls": calls, "functions": [{"address": "0x10",
+                        "basic_blocks": [{"start": "0x10", "end": "0x14"}]}]}
+                logical = list(analyze_sites(data, ctx))
+                self.assertEqual(len(data["calls"]), count)
+                self.assertEqual(logical[0]["evidence"]["source"], "Hopper")
+                self.assertNotIn("discovered", logical[0]["evidence"])
+                for site in (data["discovered_calls"][0], logical[-1]):
+                    self.assertEqual(site["kind"], "indirect")
+                    self.assertEqual(site["evidence"], {"source": "binary", "mnemonic": "blr",
+                                                       "bytes": "00023fd6", "discovered": True})
+                self.assertEqual(any("8192" in w for w in data["warnings"]), count >= 8192)
+
     def test_empty_graph_and_site_limit(self):
         self.assertEqual(edge_data(render_graphml({"nodes": []}, view="physical")), [])
         self.analyzer.transfer.return_value = {

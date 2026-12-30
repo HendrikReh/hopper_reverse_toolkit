@@ -150,7 +150,38 @@ final class Model: ObservableObject {
     @Published var tab: Section = .findings {
         didSet { follow() }
     }
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { searchEvidence() }
+    }
+    @Published private(set) var searchHits = Set<String>()
+    @Published private(set) var searchingEvidence = false
+    @Published private(set) var searchWarning: String?
+    private var searchTask: Task<Void, Never>?
+
+    private func searchEvidence() {
+        searchTask?.cancel()
+        searchHits = []
+        searchWarning = nil
+        searchingEvidence = false
+        guard let folder, !query.isEmpty else { return }
+        let ids = reports.filter { $0.searchTruncated == true && !$0.matches(query) }.map { $0.id }
+        guard !ids.isEmpty else { return }
+        searchingEvidence = true
+        searchTask = Task { [weak self, engine, query] in
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+                let matches: [String] = try await engine.run(
+                    Request("search", folder, text: query, searchIDs: ids))
+                guard !Task.isCancelled else { return }
+                self?.searchHits = Set(matches)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.searchWarning = "Partial results. " + error.localizedDescription
+            }
+            self?.searchingEvidence = false
+        }
+    }
+
     @Published var filter = ""
     @Published var citedOnly = false
     @Published var ref = 1
@@ -185,6 +216,7 @@ final class Model: ObservableObject {
     var ask: () -> LeaveChoice = Model.confirmLeaving
     var openGuide: (HelpTopic) -> Void = { _ in }
 
+    var canEditNote: Bool { detail != nil && detail?.noteWarning == nil && browsing == nil }
     var dirty: Bool { draft != saved }
     var recent: URL? {
         preferences.url(forKey: "lastWorkspace").flatMap {
@@ -265,7 +297,7 @@ final class Model: ObservableObject {
     }
 
     func insertCitation() {
-        guard let report, let step else { return }
+        guard canEditNote, let report, let step else { return }
         if !draft.isEmpty && !draft.hasSuffix("\n") { draft += "\n" }
         draft += "- \(report.citation(step))\n"
     }
@@ -471,7 +503,7 @@ final class Model: ObservableObject {
     }
 
     func saveNote(_ done: ((Bool) -> Void)? = nil) {
-        guard let folder, let report, dirty else {
+        guard canEditNote, let folder, let report, dirty else {
             done?(!dirty)
             return
         }

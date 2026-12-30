@@ -422,6 +422,31 @@ def _calculate_result(
     return row
 
 
+def _result_identity(candidate):
+    """Distinguish destinations within one site's dispatch mechanism."""
+    return {key: candidate[key] for key in (
+        "implementation", "entry", "caller", "type", "declaring_type", "method_index",
+        "protocol", "requirement_index", "witness_table", "slot_address", "slot_offset",
+        "context", "capture_values", "signing",
+    ) if key in candidate}
+
+
+def _matches_result(row, candidate):
+    if row["body"] != candidate["implementation"]:
+        return False
+    if "candidate_identity" in row:
+        return row["candidate_identity"] == _result_identity(candidate)
+    # Legacy rows only recorded a subset. The caller must check uniqueness.
+    return all(
+        row.get(field) is None or value is None or row[field] == value
+        for field, value in (
+            ("class", candidate.get("type")),
+            ("method", candidate.get("entry", candidate["implementation"])),
+            ("caller", candidate.get("caller")),
+        )
+    )
+
+
 def _result_paths(ctx, flow, site, call, selected, limits):
     text = ctx.text
     dispatch = call.get("dispatch") or {}
@@ -482,12 +507,9 @@ def _result_paths(ctx, flow, site, call, selected, limits):
     for m in states:
         try:
             mode, c = _dispatch_candidate(index, m, reg)
-            if not any(
-                all(
-                    old.get(k) == c.get(k)
-                    for k in ("implementation", "type", "caller", "entry", "slot_address")
-                )
-                for old in dispatch["candidates"]
+            identity = _result_identity(c)
+            if mode != kind or not any(
+                _result_identity(old) == identity for old in dispatch["candidates"]
             ):
                 raise TraceLimit("Path does not match an accepted dispatch candidate")
             label = c.get("type") or mode.replace("_", " ")
@@ -546,7 +568,7 @@ def _result_paths(ctx, flow, site, call, selected, limits):
                     for v in captures
                 ]
             for fields in groups:
-                yield _calculate_result(
+                row = _calculate_result(
                     flow,
                     site,
                     call,
@@ -561,6 +583,11 @@ def _result_paths(ctx, flow, site, call, selected, limits):
                     1 if mode == "cpp_virtual" else 0,
                     c.get("entry"),
                 )
+                # Keep unambiguous schema 1 reports byte-compatible for replay.
+                if any(_matches_result(row, old) and _result_identity(old) != identity
+                       for old in dispatch["candidates"]):
+                    row["candidate_identity"] = identity
+                yield row
         except (TraceLimit, ValueError) as error:
             limits.append(str(error))
 

@@ -336,6 +336,12 @@ def discover_calls(data, ctx, slide):
                     "target": None,
                     "references": [],
                     "kind": "indirect",
+                    "confidence": "unknown",
+                    "evidence": {
+                        "source": "binary",
+                        "bytes": words[pc].to_bytes(4, "little").hex(),
+                        "mnemonic": indirect_call(words[pc]),
+                    },
                     "discovered": True,
                 }
         except (TraceLimit, ValueError, TypeError):
@@ -364,7 +370,10 @@ def analyze_sites(data, ctx=None):
             data["discovered_calls"] = discovered
     for i, call in enumerate([*data["calls"], *discovered]):
         call.pop("dispatch_kind", None)
-        hopper_edge(call, stubs)
+        from_binary = i >= len(data["calls"])
+        if not from_binary:
+            call.pop("discovered", None)
+            hopper_edge(call, stubs)
         report = {}
         if ctx and i == MAX_SITES:
             warnings.append(f"Binary analysis limited to {MAX_SITES} grouped calls")
@@ -397,7 +406,7 @@ def analyze_sites(data, ctx=None):
                         )
             except (OSError, ValueError) as error:
                 warnings.append(f"{call['call_site']}: {error}")
-        if call.get("discovered"):
+        if from_binary:
             call["evidence"]["discovered"] = True
         # A stub’s own branch is already represented by the originating transfer.
         if call["kind"] == "stub" and call["evidence"].get("mnemonic") in ("br", "braa"):

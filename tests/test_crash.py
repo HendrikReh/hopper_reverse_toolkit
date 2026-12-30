@@ -629,6 +629,20 @@ class Untrusted(Case):
             for value in ("501501", "987654", "987655", "987656", "/Users", "/System"):
                 self.assertNotIn(value, text)
 
+    def test_paths_in_retained_text(self):
+        path = "/Users/PRIVATE_MARKER/Build/Widget"
+        header, body = bad_access(asi={"Shop": [path]})
+        thread = body["threads"][body["faultingThread"]]
+        thread.update(name=path, queue="worker " + path)
+        thread["frames"][0]["symbol"] = "run " + path
+        thread["threadState"]["x"][0].update(symbol=path, description=path)
+        header["incident_id"] = "PRIVATE_INCIDENT"
+        text = json.dumps(self.explain((header, body)), ensure_ascii=False)
+        self.assertNotIn("PRIVATE_MARKER", text)
+        self.assertNotIn("PRIVATE_INCIDENT", text)
+        self.assertIn("…/Widget", text)
+        self.assertEqual(crash.words("-[Widget render:]"), "-[Widget render:]")
+
     def test_paths_in_messages(self):
         for text, shown in (
             ("open /Users/ann/My Files/a.txt failed", "open …/a.txt failed"),

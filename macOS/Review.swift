@@ -745,20 +745,24 @@ private struct Notes: View {
             heading(
                 "Analyst note", "Private to this workspace. Left out of the HTML review and MCP tools.",
                 icon: "lock", help: .notes)
+            if let warning = model.detail?.noteWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.secondary).textSelection(.enabled)
+            }
             TextEditor(text: $model.draft).font(.body).scrollContentBackground(.hidden)
                 .frame(maxHeight: .infinity)
                 .overlay(alignment: .topLeading) {
-                    if model.draft.isEmpty {
+                    if model.canEditNote && model.draft.isEmpty {
                         Text("Record what you concluded and what is still open.").foregroundStyle(.tertiary)
                             .padding(.horizontal, 5).allowsHitTesting(false)
                     }
                 }
-                .disabled(model.browsing != nil).accessibilityLabel("Analyst note").card(padding: 10)
+                .disabled(!model.canEditNote).accessibilityLabel("Analyst note").card(padding: 10)
                 .help("Markdown. Saved with ⌘S as a separate file in the notes folder")
             HStack {
                 if let step = model.step {
                     Button("Insert Citation #\(step.ref)", action: model.insertCitation)
-                        .help("Add the selected evidence step to this note")
+                        .disabled(!model.canEditNote).help("Add the selected evidence step to this note")
                 }
                 Spacer()
                 if size > limit * 9 / 10 {
@@ -767,7 +771,7 @@ private struct Notes: View {
                 } else if model.dirty {
                     Text("Unsaved changes").foregroundStyle(.secondary)
                 }
-                Button("Save Note") { model.saveNote() }.disabled(!model.dirty || size > limit)
+                Button("Save Note") { model.saveNote() }.disabled(!model.canEditNote || !model.dirty || size > limit)
                     .buttonStyle(.borderedProminent).help("Save this note (⌘S)")
             }
         }.padding(20)

@@ -377,13 +377,17 @@ private struct Sidebar: View {
     @FocusState private var searching: Bool
 
     var body: some View {
-        let slices = model.snapshot?.slices(matching: model.query) ?? []
+        let slices = model.snapshot?.slices(matching: model.query, additional: model.searchHits) ?? []
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 SearchField(prompt: "Search reports and evidence", text: $model.query).focused($searching)
                     .help("Try an address, x1 = 9, arm64e or a mnemonic (⌘F)")
+                if model.searchingEvidence { ProgressView().controlSize(.small) }
                 HelpButton(.reports)
             }.padding(.horizontal, 12).padding(.vertical, 8)
+            if let warning = model.searchWarning {
+                Text(warning).font(.caption).padding(.horizontal, 12)
+            }
             List(
                 selection: Binding<String?>(
                     get: { model.browsing ?? model.report?.id }, set: { if let id = $0 { model.browse(id) } })
@@ -397,7 +401,7 @@ private struct Sidebar: View {
             }
             .listStyle(.sidebar)
             .overlay {
-                if slices.isEmpty && !model.query.isEmpty {
+                if slices.isEmpty && !model.query.isEmpty && !model.searchingEvidence && model.searchWarning == nil {
                     ContentUnavailableView {
                         Label("No matching reports", systemImage: "magnifyingglass")
                     } description: {
@@ -459,7 +463,7 @@ private struct ReportRow: View {
                 if let result = report.result {
                     Text(result).font(.callout.monospaced()).lineLimit(1).foregroundStyle(.secondary)
                 }
-                if !model.query.isEmpty && report.matchesOnlyEvidence(model.query) {
+                if model.searchHits.contains(report.id) || (!model.query.isEmpty && report.matchesOnlyEvidence(model.query)) {
                     Label("Match in evidence", systemImage: "list.number").font(.caption)
                         .foregroundStyle(.secondary)
                 }
