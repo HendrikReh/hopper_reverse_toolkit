@@ -1,0 +1,238 @@
+{
+  "call.json": {
+    "sha256": "c44a8b4b6733726865fef1683e7e9f71a2d24a2e9820c130ae10df6b84510b36",
+    "id": "11fe7f5e82e123da8296c904bd2cc1d3a315fd9a1ecd27b3e47ffa9a91a809bc",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x1000014c0",
+        "bytes": "0xeeffff97",
+        "instruction": "Call 0x100001478"
+      },
+      {
+        "ref": 2,
+        "address": "0x100000f24",
+        "bytes": "0x600240f9",
+        "instruction": "load 8 bytes at offset 0"
+      },
+      {
+        "ref": 3,
+        "address": "0x100000f28",
+        "bytes": "0x63010094",
+        "instruction": "bl 0x1000014b4"
+      },
+      {
+        "ref": 4,
+        "address": "0x1000014cc",
+        "bytes": "0x1f7c00f1",
+        "instruction": "Set flags from x0"
+      }
+    ],
+    "count": 32
+  },
+  "crash.json": {
+    "sha256": "2b8c98275d21189fec57f163655c1913030b3e34a6780993ba05edd13b93d56e",
+    "id": "6a7d9e545576cf2d8533d0f9944a063af4d0de89c8f508d9c0fa5c198c1d9a09",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x100000200",
+        "bytes": "0x081840b9",
+        "instruction": "ldr 4 bytes per register at [x0, +24]"
+      },
+      {
+        "ref": 2,
+        "address": "0x10000020c",
+        "bytes": "0xfdffff97",
+        "instruction": "bl 0x100000200"
+      }
+    ],
+    "count": 2
+  },
+  "decision-2.2.0.json": {
+    "sha256": "84f5a39755224bcd183e311041754ea027c160c2f6015a62f89fdc870bea8c7d",
+    "id": "0db9a2e28214deeadf8e66df5040973769e4e05d00c61e26ae5df4615c7c2b1f",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x1000014cc",
+        "bytes": "0x1f7c00f1",
+        "instruction": "cmp x0, #31"
+      },
+      {
+        "ref": 2,
+        "address": "0x1000014d0",
+        "bytes": "0x20c1889a",
+        "instruction": "csel gt \u2192 x0"
+      },
+      {
+        "ref": 3,
+        "address": "0x1000014dc",
+        "bytes": "0x21c1889a",
+        "instruction": "csel gt \u2192 x1"
+      },
+      {
+        "ref": 4,
+        "address": "0x1000014c0",
+        "bytes": "0xeeffff97",
+        "instruction": "Call 0x100001478"
+      }
+    ],
+    "count": 33
+  },
+  "decision.json": {
+    "sha256": "c68f71276e0e4c6ad42a0ebf7e598793e76ca1a290187b3bad29b52b6be5d011",
+    "id": "a9e7f685e029a94a86b372c34635f8a77d1c84ff305801c1cf007ce9e245a655",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x1000014cc",
+        "bytes": "0x1f7c00f1",
+        "instruction": "cmp x0, #31"
+      },
+      {
+        "ref": 2,
+        "address": "0x1000014d0",
+        "bytes": "0x20c1889a",
+        "instruction": "csel gt \u2192 x0"
+      },
+      {
+        "ref": 3,
+        "address": "0x1000014dc",
+        "bytes": "0x21c1889a",
+        "instruction": "csel gt \u2192 x1"
+      },
+      {
+        "ref": 4,
+        "address": "0x1000014c0",
+        "bytes": "0xeeffff97",
+        "instruction": "Call 0x100001478"
+      }
+    ],
+    "count": 33
+  },
+  "dispatch.json": {
+    "sha256": "3273fc0ab8f3275dd567743bf06779ea05ca4495a5c266950313b46befed62e6",
+    "id": "3b4e1ccd2a4b26b85c2119fea33b19cc94a12797fcdbf8b142dc97cc7703945a",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x1000011f8",
+        "bytes": "0x31093fd7",
+        "instruction": "blraa"
+      },
+      {
+        "ref": 2,
+        "address": "0x1000011f8",
+        "bytes": "0x31093fd7",
+        "instruction": "Use candidate result"
+      },
+      {
+        "ref": 3,
+        "address": "0x100000db0",
+        "bytes": "0x610240f9",
+        "instruction": "load 8 bytes at offset 0"
+      },
+      {
+        "ref": 4,
+        "address": "0x100000dbc",
+        "bytes": "0xfe000094",
+        "instruction": "bl 0x1000011b4"
+      }
+    ],
+    "count": 120
+  },
+  "object.json": {
+    "sha256": "a1ae64c0fff369569ff1abb948361159681322a20262794305c0b13d844726bf",
+    "id": "da46c94dcc5c4ebcb4bcb817cf5809cb974e77caab95fcbe1e61de34a26ae7e3",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0xd0",
+        "bytes": "0x00000094",
+        "instruction": "__TEXT,__text+0x0 \u00b7 bl _add \u00b7 BRANCH26 (undefined)"
+      },
+      {
+        "ref": 2,
+        "address": "0xdc",
+        "bytes": "0x010000000f0100000000000000000000",
+        "instruction": "_total \u00b7 __TEXT,__text+0x0"
+      },
+      {
+        "ref": 3,
+        "address": "0xec",
+        "bytes": "0x08000000010000000000000000000000",
+        "instruction": "_add \u00b7 undefined"
+      },
+      {
+        "ref": 4,
+        "address": "0x68",
+        "bytes": "0x5f5f7465787400000000000000000000",
+        "instruction": "__TEXT,__text \u00b7 4 bytes \u00b7 file +0xd0"
+      }
+    ],
+    "count": 4
+  },
+  "plain.json": {
+    "sha256": "ca84f37887104b5824bbcf877b3e4f4779532e986e4531d48fc699297b2fafa3",
+    "id": "2ece8fcd7f2b84e45ca5473b17815606b825d5fd0473a6e723d3e704bfd147a8",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x10000138c",
+        "bytes": "0x1f7c00f1",
+        "instruction": "cmp x0, #31"
+      },
+      {
+        "ref": 2,
+        "address": "0x100001390",
+        "bytes": "0x20c1889a",
+        "instruction": "csel gt \u2192 x0"
+      },
+      {
+        "ref": 3,
+        "address": "0x10000139c",
+        "bytes": "0x21c1889a",
+        "instruction": "csel gt \u2192 x1"
+      },
+      {
+        "ref": 4,
+        "address": "0x100001380",
+        "bytes": "0xf1ffff97",
+        "instruction": "Call 0x100001344"
+      }
+    ],
+    "count": 33
+  },
+  "swift.json": {
+    "sha256": "f67a36365f7195c534103cfd6c60de388e445a91dae09958dd2fa20a20d1c153",
+    "id": "a8ff986f18a8d95005e4542471cf86d4712963ad3ba901015d252f04eddc61da",
+    "refs": [
+      {
+        "ref": 1,
+        "address": "0x100001314",
+        "bytes": "0x882641a9",
+        "instruction": "ldp 8 bytes per register at [x20, +16]"
+      },
+      {
+        "ref": 2,
+        "address": "0x100001bb4",
+        "bytes": "0x0000000064fdffff2cffffff",
+        "instruction": "Stored Swift.Int field fee"
+      },
+      {
+        "ref": 3,
+        "address": "0x100008208",
+        "bytes": "0x1000000000000000",
+        "instruction": "Field offset +0x10"
+      },
+      {
+        "ref": 4,
+        "address": "0x1000082a0",
+        "bytes": "0x681a000086ae1d80",
+        "instruction": "auth-rebase \u2192 0x100001a68"
+      }
+    ],
+    "count": 31
+  }
+}

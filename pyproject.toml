@@ -1,0 +1,49 @@
+[project]
+name = "hopper-reverse-toolkit"
+version = "2.5.1"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "coverage[toml]>=7.6",
+    "hypothesis>=6",
+    "pyright>=1.1.400",
+    "pytest>=8",
+    "ruff>=0.11",
+]
+docs = ["markdown-it-py>=3"]
+mcp = ["mcp>=2.3,<3"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+include = ["src/**/*.py", "tests/phase0/**/*.py", "tools/engineering/*.py"]
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]
+
+[tool.pyright]
+include = ["src/hopper_core", "tools/engineering/docs.py"]
+pythonVersion = "3.10"
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/hopper_core", "."]
+omit = [
+    "*/.venv/*", "*/build/*", "*/tests/*", "*/tools/*",
+    "hopper_toolkit.py", "hopper_explain_*.py", "hopper_export_*.py",
+    "hopper_apply_annotations.py",
+]
+
+[tool.coverage.report]
+show_missing = false
+skip_empty = true

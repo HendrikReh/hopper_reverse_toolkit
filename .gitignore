@@ -1,8 +1,13 @@
 /.DS_Store
 __pycache__/
 /.venv-mcp/
+/.venv/
 /build/
 .ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
 
 # Beads / Dolt files (added by bd init)
 .dolt/

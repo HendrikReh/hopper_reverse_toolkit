@@ -1,0 +1,70 @@
+{
+  "tool": "hopper_object.py",
+  "kind": "object",
+  "version": "2.5.1",
+  "schema_version": 1,
+  "image": {
+    "format": "Mach-O object",
+    "architecture": "arm64",
+    "cpu_type": 16777228,
+    "cpu_subtype": 0,
+    "uuid": null,
+    "slice_size": 265,
+    "sha256": "839db2afffdbe574bac0fbf3db1d0c3d328c039474a7bfd04d2c1d0ddf63c528",
+    "slice_offset": 0,
+    "preferred_base": "0x0",
+    "image_base": "0x0"
+  },
+  "analysis_state": "offline",
+  "site": "0xd0",
+  "bytes": "00000094",
+  "summary": "1 sections \u00b7 2 symbols \u00b7 1 relocations",
+  "warnings": [
+    "Offsets are relative to the object slice. Final addresses and external targets require linking."
+  ],
+  "relocations": [
+    {
+      "source": "__TEXT,__text+0x0",
+      "type": "BRANCH26",
+      "target": "_add",
+      "binding": "undefined",
+      "pc_relative": true,
+      "address": "0xd0",
+      "bytes": "00000094",
+      "instruction": "__TEXT,__text+0x0 \u00b7 bl _add \u00b7 BRANCH26 (undefined)"
+    }
+  ],
+  "symbols": [
+    {
+      "name": "_total",
+      "location": "__TEXT,__text+0x0",
+      "external": true,
+      "address": "0xdc",
+      "bytes": "010000000f0100000000000000000000",
+      "instruction": "_total \u00b7 __TEXT,__text+0x0"
+    },
+    {
+      "name": "_add",
+      "location": "undefined",
+      "external": true,
+      "address": "0xec",
+      "bytes": "08000000010000000000000000000000",
+      "instruction": "_add \u00b7 undefined"
+    }
+  ],
+  "sections": [
+    {
+      "name": "__TEXT,__text",
+      "start": 0,
+      "size": 4,
+      "offset": 208,
+      "relocations": 1,
+      "reloff": 212,
+      "zero_fill": false,
+      "sha256": "7af502a4e4aa1c8c2735959129975166d548080bd12eb9d72b4a9f1924377c32",
+      "address": "0x68",
+      "bytes": "5f5f7465787400000000000000000000",
+      "instruction": "__TEXT,__text \u00b7 4 bytes \u00b7 file +0xd0"
+    }
+  ]
+}

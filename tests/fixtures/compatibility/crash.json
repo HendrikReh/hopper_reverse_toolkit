@@ -1,0 +1,366 @@
+{
+  "tool": "hopper_crash.py",
+  "kind": "crash",
+  "version": "2.5.1",
+  "schema_version": 1,
+  "image": {
+    "format": "Mach-O",
+    "architecture": "arm64",
+    "cpu_type": 16777228,
+    "cpu_subtype": 0,
+    "uuid": "01010101-0101-0101-0101-010101010101",
+    "sha256": "9e962b5d18f8aee929a547f61a683aaedd31588eac34a50f32f3f184d59cf52d",
+    "slice_offset": 0,
+    "slice_size": 552,
+    "preferred_base": "0x100000000",
+    "image_base": "0x100000000"
+  },
+  "analysis_state": "offline",
+  "build": "same",
+  "site": "0x100000200",
+  "bytes": "081840b9",
+  "summary": "EXC_BAD_ACCESS \u00b7 read_node + 0",
+  "warnings": [
+    "1 frame is in system libraries (libsystem_kernel.dylib). Their code is in the dyld shared cache, so there are no bytes to cite.",
+    "Recorded facts come from the crash report. The binary cannot confirm them.",
+    "The backtraces show where the process was. They do not prove the cause."
+  ],
+  "findings": [
+    {
+      "text": "The thread stopped at read_node + 0 in Shop (thread frame 0).",
+      "status": "recorded",
+      "evidence": []
+    },
+    {
+      "text": "0x100000200 ldr 4 bytes per register at [x0, +24] is the instruction at the recorded PC (thread frame 0). The function starts at 0x100000200.",
+      "status": "confirmed",
+      "evidence": [
+        {
+          "address": "0x100000200",
+          "bytes": "081840b9",
+          "instruction": "ldr 4 bytes per register at [x0, +24]"
+        }
+      ]
+    },
+    {
+      "text": "0x10000020c bl 0x100000200 is the call before the return address (thread frame 1). The function starts at 0x10000020c.",
+      "status": "confirmed",
+      "evidence": [
+        {
+          "address": "0x10000020c",
+          "bytes": "fdffff97",
+          "instruction": "bl 0x100000200"
+        }
+      ]
+    },
+    {
+      "text": "The recorded x0 = 0x0 plus 24 gives 0x18, which matches the recorded address 0x18.",
+      "status": "inferred",
+      "evidence": [
+        {
+          "address": "0x100000200",
+          "bytes": "081840b9",
+          "instruction": "ldr 4 bytes per register at [x0, +24]"
+        }
+      ]
+    },
+    {
+      "text": "x0 may hold a null pointer. The report does not show where its value came from.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "address": "0x100000200",
+          "bytes": "081840b9",
+          "instruction": "ldr 4 bytes per register at [x0, +24]"
+        }
+      ]
+    },
+    {
+      "text": "Exception: EXC_BAD_ACCESS, SIGSEGV, codes 0x1 0x18.",
+      "status": "recorded",
+      "evidence": []
+    },
+    {
+      "text": "Termination: SIGNAL, 0xb, Segmentation fault: 11.",
+      "status": "recorded",
+      "evidence": []
+    }
+  ],
+  "confirmed": [
+    {
+      "address": "0x100000200",
+      "bytes": "081840b9",
+      "instruction": "ldr 4 bytes per register at [x0, +24]",
+      "role": "pc",
+      "function": "0x100000200",
+      "frames": [
+        {
+          "backtrace": "thread",
+          "frame": 0
+        }
+      ]
+    },
+    {
+      "address": "0x10000020c",
+      "bytes": "fdffff97",
+      "instruction": "bl 0x100000200",
+      "role": "call",
+      "function": "0x10000020c",
+      "frames": [
+        {
+          "backtrace": "thread",
+          "frame": 1
+        }
+      ]
+    }
+  ],
+  "recorded": {
+    "process": "Shop",
+    "app_version": "1.2",
+    "app_build": "45",
+    "os": "macOS 27.3",
+    "os_build": "26C62",
+    "exception": {
+      "type": "EXC_BAD_ACCESS",
+      "signal": "SIGSEGV",
+      "subtype": null,
+      "codes": [
+        "0x1",
+        "0x18"
+      ]
+    },
+    "termination": {
+      "namespace": "SIGNAL",
+      "code": "0xb",
+      "indicator": "Segmentation fault: 11",
+      "reasons": []
+    },
+    "messages": [],
+    "thread": {
+      "index": 1,
+      "name": null,
+      "queue": "com.apple.main-thread"
+    },
+    "exception_backtrace": null,
+    "frames": [
+      {
+        "index": 0,
+        "image": "Shop",
+        "uuid": "01010101-0101-0101-0101-010101010101",
+        "system": false,
+        "runtime": "0x104000200",
+        "offset": "0x200",
+        "symbol": "read_node",
+        "symbol_offset": 0,
+        "exact": true
+      },
+      {
+        "index": 1,
+        "image": "Shop",
+        "uuid": "01010101-0101-0101-0101-010101010101",
+        "system": false,
+        "runtime": "0x104000210",
+        "offset": "0x210",
+        "symbol": "main",
+        "symbol_offset": 4,
+        "exact": false
+      },
+      {
+        "index": 2,
+        "image": "libsystem_kernel.dylib",
+        "uuid": "00000004-0000-0000-0000-000000000000",
+        "system": true,
+        "runtime": "0x184000040",
+        "offset": "0x40",
+        "symbol": "start",
+        "symbol_offset": 64,
+        "exact": false
+      }
+    ],
+    "registers": [
+      {
+        "name": "x0",
+        "value": "0x0"
+      },
+      {
+        "name": "x1",
+        "value": "0x1"
+      },
+      {
+        "name": "x2",
+        "value": "0x2"
+      },
+      {
+        "name": "x3",
+        "value": "0x3"
+      },
+      {
+        "name": "x4",
+        "value": "0x4"
+      },
+      {
+        "name": "x5",
+        "value": "0x5"
+      },
+      {
+        "name": "x6",
+        "value": "0x6"
+      },
+      {
+        "name": "x7",
+        "value": "0x7"
+      },
+      {
+        "name": "x8",
+        "value": "0x8"
+      },
+      {
+        "name": "x9",
+        "value": "0x9"
+      },
+      {
+        "name": "x10",
+        "value": "0xa"
+      },
+      {
+        "name": "x11",
+        "value": "0xb"
+      },
+      {
+        "name": "x12",
+        "value": "0xc"
+      },
+      {
+        "name": "x13",
+        "value": "0xd"
+      },
+      {
+        "name": "x14",
+        "value": "0xe"
+      },
+      {
+        "name": "x15",
+        "value": "0xf"
+      },
+      {
+        "name": "x16",
+        "value": "0x10"
+      },
+      {
+        "name": "x17",
+        "value": "0x11"
+      },
+      {
+        "name": "x18",
+        "value": "0x12"
+      },
+      {
+        "name": "x19",
+        "value": "0x13"
+      },
+      {
+        "name": "x20",
+        "value": "0x14"
+      },
+      {
+        "name": "x21",
+        "value": "0x15"
+      },
+      {
+        "name": "x22",
+        "value": "0x16"
+      },
+      {
+        "name": "x23",
+        "value": "0x17"
+      },
+      {
+        "name": "x24",
+        "value": "0x18"
+      },
+      {
+        "name": "x25",
+        "value": "0x19"
+      },
+      {
+        "name": "x26",
+        "value": "0x1a"
+      },
+      {
+        "name": "x27",
+        "value": "0x1b"
+      },
+      {
+        "name": "x28",
+        "value": "0x1c"
+      },
+      {
+        "name": "fp",
+        "value": "0x1000"
+      },
+      {
+        "name": "lr",
+        "value": "0x1000"
+      },
+      {
+        "name": "sp",
+        "value": "0x1000"
+      },
+      {
+        "name": "pc",
+        "value": "0x1000"
+      },
+      {
+        "name": "cpsr",
+        "value": "0x1000"
+      },
+      {
+        "name": "far",
+        "value": "0x1000"
+      },
+      {
+        "name": "esr",
+        "value": "0x1",
+        "meaning": "(Data Abort) byte read Translation fault"
+      }
+    ],
+    "bytes_at_pc": "081840b9",
+    "problems": [],
+    "images": [
+      {
+        "name": "Shop",
+        "uuid": "01010101-0101-0101-0101-010101010101",
+        "arch": "arm64",
+        "base": 4362076160,
+        "size": 1048576,
+        "main": true,
+        "system": false
+      },
+      {
+        "name": "libsystem_kernel.dylib",
+        "uuid": "00000004-0000-0000-0000-000000000000",
+        "arch": "arm64e",
+        "base": 6509559808,
+        "size": 1048576,
+        "main": false,
+        "system": true
+      }
+    ]
+  },
+  "unchecked": [
+    {
+      "image": "libsystem_kernel.dylib",
+      "reason": "No bytes to cite. The code is in the dyld shared cache.",
+      "frames": [
+        {
+          "backtrace": "thread",
+          "frame": 2
+        }
+      ]
+    }
+  ],
+  "source": {
+    "sha256": "227a86c0aa46a6626e8c44fe9a72db5e89cb0013f9d2458389eaac37feefb7bf",
+    "size": 5603
+  }
+}

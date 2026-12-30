@@ -282,6 +282,8 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 ## Development
 
+See the [contributor guide](CONTRIBUTING.md) for locked development tools, local checks and source ownership. The [Phase 0 baseline](docs/engineering/baseline.md) describes the compatibility corpus and benchmarks.
+
 The [v2.6 engineering specification](docs/engineering/specification.md), [decision register and ADRs](docs/engineering/decisions.md) and [migration roadmap](docs/engineering/roadmap.md) describe the accepted design. The instructions below apply to this checkout.
 
 Run `python3 tools/build_app.py --local` on an Apple Silicon Mac to build the app and run its native checks. Run `python3 -m unittest` from the repository root. To include the MCP transport tests, use a virtual environment with `python3 -m pip install -r requirements-mcp.txt`. The portable suite uses simulated Hopper documents. On macOS, the compiled Swift, C and C++ tests require recent Apple Command Line Tools. Run `python3 -m unittest tests.test_hopper_tools tests.test_apple tests.test_value_flow tests.test_install` for the portable suite.
