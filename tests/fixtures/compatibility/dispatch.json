@@ -1,0 +1,2503 @@
+{
+  "tool": "hopper_explain_call.py",
+  "version": "2.5.1",
+  "schema_version": 1,
+  "kind": "dispatch_investigation",
+  "call": {
+    "tool": "hopper_explain_call.py",
+    "version": "2.5.1",
+    "schema_version": 1,
+    "image": {
+      "format": "Mach-O",
+      "architecture": "arm64e",
+      "cpu_type": 16777228,
+      "cpu_subtype": 2164260866,
+      "uuid": "5B5431F2-CF02-3AED-A9D8-DC3FB835CBA5",
+      "sha256": "dbce0f2f9f61999d6677f3cfaea2c5b701c80efaa5c2e91382c0c997b1c065f8",
+      "slice_offset": 81920,
+      "slice_size": 51632,
+      "preferred_base": "0x100000000",
+      "image_base": "0x100000000"
+    },
+    "analysis_state": "offline",
+    "call_site": "0x1000011f8",
+    "offset": "0x11f8",
+    "file_offset": 86520,
+    "bytes": "31093fd7",
+    "mnemonic": "blraa",
+    "kind": "indirect",
+    "target": null,
+    "warnings": [],
+    "flow": {
+      "entry": "0x1000011b4",
+      "callers": [
+        "0x100000dbc"
+      ],
+      "scope": "direct callers",
+      "inputs": {
+        "x0": {
+          "status": "unknown",
+          "reason": "Unresolved memory load",
+          "evidence": [
+            {
+              "address": "0x100000db0",
+              "bytes": "610240f9",
+              "instruction": "load 8 bytes at offset 0"
+            },
+            {
+              "address": "0x100000dbc",
+              "bytes": "fe000094",
+              "instruction": "bl 0x1000011b4"
+            },
+            {
+              "address": "0x1000011c8",
+              "bytes": "f30301aa",
+              "instruction": "mov x19, x1"
+            },
+            {
+              "address": "0x1000011e4",
+              "bytes": "e00313aa",
+              "instruction": "mov x0, x19"
+            }
+          ],
+          "caller": "0x100000dbc"
+        },
+        "x1": {
+          "status": "unknown",
+          "reason": "Unresolved memory load",
+          "evidence": [
+            {
+              "address": "0x1000011cc",
+              "bytes": "15d841a9",
+              "instruction": "load 8 bytes at offset 24"
+            },
+            {
+              "address": "0x1000011e8",
+              "bytes": "e10315aa",
+              "instruction": "mov x1, x21"
+            }
+          ],
+          "caller": "0x100000dbc"
+        },
+        "x2": {
+          "status": "unknown",
+          "reason": "Unresolved memory load",
+          "evidence": [
+            {
+              "address": "0x1000011cc",
+              "bytes": "15d841a9",
+              "instruction": "load 8 bytes at offset 32"
+            },
+            {
+              "address": "0x1000011ec",
+              "bytes": "e20316aa",
+              "instruction": "mov x2, x22"
+            }
+          ],
+          "caller": "0x100000dbc"
+        },
+        "x9": {
+          "status": "unknown",
+          "reason": "Unresolved memory load",
+          "evidence": [
+            {
+              "address": "0x1000011e0",
+              "bytes": "098d40f8",
+              "instruction": "load 8 bytes at offset 8"
+            }
+          ],
+          "caller": "0x100000dbc"
+        }
+      },
+      "receiver_origins": [],
+      "return_use": {
+        "address": "0x1000011fc",
+        "bytes": "00040091",
+        "instruction": "add x0, x0, #1",
+        "operation": "add",
+        "immediate": 1,
+        "status": "confirmed"
+      },
+      "target_register": "x9"
+    },
+    "dispatch": {
+      "kind": "swift_protocol",
+      "runtime_target": null,
+      "candidates": [
+        {
+          "type": "StateDemo.Standard",
+          "witness_table": "0x100004028",
+          "slot_address": "0x100004030",
+          "protocol": "StateDemo.Pricing",
+          "requirement_index": 0,
+          "slot_offset": 8,
+          "implementation": "0x10000118c",
+          "confidence": "candidate",
+          "evidence": [
+            {
+              "address": "0x100000d08",
+              "bytes": "29000090",
+              "instruction": "adrp x9, 0x100004000"
+            },
+            {
+              "address": "0x100000d0c",
+              "bytes": "29e10491",
+              "instruction": "add x9, x9, #312"
+            },
+            {
+              "address": "0x100000d10",
+              "bytes": "4a000090",
+              "instruction": "adrp x10, 0x100008000"
+            },
+            {
+              "address": "0x100000d14",
+              "bytes": "4a810c91",
+              "instruction": "add x10, x10, #800"
+            },
+            {
+              "address": "0x100000d18",
+              "bytes": "49a101a9",
+              "instruction": "Store 8 bytes at offset 32"
+            },
+            {
+              "address": "0x100000d00",
+              "bytes": "28000090",
+              "instruction": "adrp x8, 0x100004000"
+            },
+            {
+              "address": "0x100000d04",
+              "bytes": "08a10091",
+              "instruction": "add x8, x8, #40"
+            },
+            {
+              "address": "0x100000db4",
+              "bytes": "40000090",
+              "instruction": "adrp x0, 0x100008000"
+            },
+            {
+              "address": "0x100000db8",
+              "bytes": "00800c91",
+              "instruction": "add x0, x0, #800"
+            },
+            {
+              "address": "0x100000dbc",
+              "bytes": "fe000094",
+              "instruction": "bl 0x1000011b4"
+            },
+            {
+              "address": "0x1000011cc",
+              "bytes": "15d841a9",
+              "instruction": "load 8 bytes at offset 32"
+            },
+            {
+              "address": "0x1000011dc",
+              "bytes": "e80316aa",
+              "instruction": "mov x8, x22"
+            },
+            {
+              "address": "0x1000011e0",
+              "bytes": "098d40f8",
+              "instruction": "Load 8 bytes at offset 8"
+            },
+            {
+              "address": "0x100004140",
+              "bytes": "ec19000086ae1580",
+              "instruction": "auth-rebase \u2192 0x1000019ec",
+              "authentication": "(div=0xAE86 ad=1 key=DA)"
+            },
+            {
+              "address": "0x100004028",
+              "bytes": "90180000ebc60d80",
+              "instruction": "auth-rebase \u2192 0x100001890",
+              "authentication": "(div=0xC6EB ad=1 key=DA)"
+            },
+            {
+              "address": "0x100001890",
+              "instruction": "StateDemo.Standard conforms to StateDemo.Pricing"
+            },
+            {
+              "address": "0x1000019e4",
+              "instruction": "Protocol requirement 0"
+            },
+            {
+              "address": "0x100004030",
+              "bytes": "8c110000b35a0980",
+              "instruction": "auth-rebase \u2192 0x10000118c",
+              "authentication": "(div=0x5AB3 ad=1 key=IA)"
+            },
+            {
+              "address": "0x10000118c",
+              "bytes": "882640a9",
+              "instruction": "Candidate implementation"
+            }
+          ],
+          "caller": "0x100000dbc"
+        },
+        {
+          "type": "StateDemo.Express",
+          "witness_table": "0x100004038",
+          "slot_address": "0x100004040",
+          "protocol": "StateDemo.Pricing",
+          "requirement_index": 0,
+          "slot_offset": 8,
+          "implementation": "0x1000011a4",
+          "confidence": "candidate",
+          "evidence": [
+            {
+              "address": "0x100000cec",
+              "bytes": "29000090",
+              "instruction": "adrp x9, 0x100004000"
+            },
+            {
+              "address": "0x100000cf0",
+              "bytes": "29e10691",
+              "instruction": "add x9, x9, #440"
+            },
+            {
+              "address": "0x100000d10",
+              "bytes": "4a000090",
+              "instruction": "adrp x10, 0x100008000"
+            },
+            {
+              "address": "0x100000d14",
+              "bytes": "4a810c91",
+              "instruction": "add x10, x10, #800"
+            },
+            {
+              "address": "0x100000d18",
+              "bytes": "49a101a9",
+              "instruction": "Store 8 bytes at offset 32"
+            },
+            {
+              "address": "0x100000ce4",
+              "bytes": "28000090",
+              "instruction": "adrp x8, 0x100004000"
+            },
+            {
+              "address": "0x100000ce8",
+              "bytes": "08e10091",
+              "instruction": "add x8, x8, #56"
+            },
+            {
+              "address": "0x100000db4",
+              "bytes": "40000090",
+              "instruction": "adrp x0, 0x100008000"
+            },
+            {
+              "address": "0x100000db8",
+              "bytes": "00800c91",
+              "instruction": "add x0, x0, #800"
+            },
+            {
+              "address": "0x100000dbc",
+              "bytes": "fe000094",
+              "instruction": "bl 0x1000011b4"
+            },
+            {
+              "address": "0x1000011cc",
+              "bytes": "15d841a9",
+              "instruction": "load 8 bytes at offset 32"
+            },
+            {
+              "address": "0x1000011dc",
+              "bytes": "e80316aa",
+              "instruction": "mov x8, x22"
+            },
+            {
+              "address": "0x1000011e0",
+              "bytes": "098d40f8",
+              "instruction": "Load 8 bytes at offset 8"
+            },
+            {
+              "address": "0x1000041c0",
+              "bytes": "081a000086ae1580",
+              "instruction": "auth-rebase \u2192 0x100001a08",
+              "authentication": "(div=0xAE86 ad=1 key=DA)"
+            },
+            {
+              "address": "0x100004038",
+              "bytes": "a0180000ebc60d80",
+              "instruction": "auth-rebase \u2192 0x1000018a0",
+              "authentication": "(div=0xC6EB ad=1 key=DA)"
+            },
+            {
+              "address": "0x1000018a0",
+              "instruction": "StateDemo.Express conforms to StateDemo.Pricing"
+            },
+            {
+              "address": "0x1000019e4",
+              "instruction": "Protocol requirement 0"
+            },
+            {
+              "address": "0x100004040",
+              "bytes": "a4110000b35a0980",
+              "instruction": "auth-rebase \u2192 0x1000011a4",
+              "authentication": "(div=0x5AB3 ad=1 key=IA)"
+            },
+            {
+              "address": "0x1000011a4",
+              "bytes": "882640a9",
+              "instruction": "Candidate implementation"
+            }
+          ],
+          "caller": "0x100000dbc"
+        }
+      ],
+      "evidence": [
+        {
+          "address": "0x100000d08",
+          "bytes": "29000090",
+          "instruction": "adrp x9, 0x100004000"
+        },
+        {
+          "address": "0x100000d0c",
+          "bytes": "29e10491",
+          "instruction": "add x9, x9, #312"
+        },
+        {
+          "address": "0x100000d10",
+          "bytes": "4a000090",
+          "instruction": "adrp x10, 0x100008000"
+        },
+        {
+          "address": "0x100000d14",
+          "bytes": "4a810c91",
+          "instruction": "add x10, x10, #800"
+        },
+        {
+          "address": "0x100000d18",
+          "bytes": "49a101a9",
+          "instruction": "Store 8 bytes at offset 32"
+        },
+        {
+          "address": "0x100000d00",
+          "bytes": "28000090",
+          "instruction": "adrp x8, 0x100004000"
+        },
+        {
+          "address": "0x100000d04",
+          "bytes": "08a10091",
+          "instruction": "add x8, x8, #40"
+        },
+        {
+          "address": "0x100000db4",
+          "bytes": "40000090",
+          "instruction": "adrp x0, 0x100008000"
+        },
+        {
+          "address": "0x100000db8",
+          "bytes": "00800c91",
+          "instruction": "add x0, x0, #800"
+        },
+        {
+          "address": "0x100000dbc",
+          "bytes": "fe000094",
+          "instruction": "bl 0x1000011b4"
+        },
+        {
+          "address": "0x1000011cc",
+          "bytes": "15d841a9",
+          "instruction": "load 8 bytes at offset 32"
+        },
+        {
+          "address": "0x1000011dc",
+          "bytes": "e80316aa",
+          "instruction": "mov x8, x22"
+        },
+        {
+          "address": "0x1000011e0",
+          "bytes": "098d40f8",
+          "instruction": "Load 8 bytes at offset 8"
+        },
+        {
+          "address": "0x100004140",
+          "bytes": "ec19000086ae1580",
+          "instruction": "auth-rebase \u2192 0x1000019ec",
+          "authentication": "(div=0xAE86 ad=1 key=DA)"
+        },
+        {
+          "address": "0x100004028",
+          "bytes": "90180000ebc60d80",
+          "instruction": "auth-rebase \u2192 0x100001890",
+          "authentication": "(div=0xC6EB ad=1 key=DA)"
+        },
+        {
+          "address": "0x100001890",
+          "instruction": "StateDemo.Standard conforms to StateDemo.Pricing"
+        },
+        {
+          "address": "0x1000019e4",
+          "instruction": "Protocol requirement 0"
+        },
+        {
+          "address": "0x100004030",
+          "bytes": "8c110000b35a0980",
+          "instruction": "auth-rebase \u2192 0x10000118c",
+          "authentication": "(div=0x5AB3 ad=1 key=IA)"
+        },
+        {
+          "address": "0x10000118c",
+          "bytes": "882640a9",
+          "instruction": "Candidate implementation"
+        },
+        {
+          "address": "0x100000cec",
+          "bytes": "29000090",
+          "instruction": "adrp x9, 0x100004000"
+        },
+        {
+          "address": "0x100000cf0",
+          "bytes": "29e10691",
+          "instruction": "add x9, x9, #440"
+        },
+        {
+          "address": "0x100000ce4",
+          "bytes": "28000090",
+          "instruction": "adrp x8, 0x100004000"
+        },
+        {
+          "address": "0x100000ce8",
+          "bytes": "08e10091",
+          "instruction": "add x8, x8, #56"
+        },
+        {
+          "address": "0x1000041c0",
+          "bytes": "081a000086ae1580",
+          "instruction": "auth-rebase \u2192 0x100001a08",
+          "authentication": "(div=0xAE86 ad=1 key=DA)"
+        },
+        {
+          "address": "0x100004038",
+          "bytes": "a0180000ebc60d80",
+          "instruction": "auth-rebase \u2192 0x1000018a0",
+          "authentication": "(div=0xC6EB ad=1 key=DA)"
+        },
+        {
+          "address": "0x1000018a0",
+          "instruction": "StateDemo.Express conforms to StateDemo.Pricing"
+        },
+        {
+          "address": "0x100004040",
+          "bytes": "a4110000b35a0980",
+          "instruction": "auth-rebase \u2192 0x1000011a4",
+          "authentication": "(div=0x5AB3 ad=1 key=IA)"
+        },
+        {
+          "address": "0x1000011a4",
+          "bytes": "882640a9",
+          "instruction": "Candidate implementation"
+        },
+        {
+          "address": "0x1000011f8",
+          "bytes": "31093fd7",
+          "instruction": "blraa"
+        }
+      ],
+      "limitations": [
+        "Static evidence only. Other callers, writes or runtime substitutions may change the destination.",
+        "Pointer authentication is not evaluated offline."
+      ],
+      "target_register": "x9",
+      "authentication": {
+        "instruction": "blraa",
+        "key": "ia",
+        "modifier": "x17"
+      },
+      "protocol": "StateDemo.Pricing",
+      "slot_offset": 8,
+      "requirement_index": 0
+    },
+    "result_flow": {
+      "alternatives": [
+        {
+          "class": "StateDemo.Standard",
+          "body": "0x10000118c",
+          "method": "0x10000118c",
+          "argument": 3,
+          "method_result": 14,
+          "value": 15,
+          "calculation": "((Standard.price(4) \u00d7 3 + Standard.fee(2)) + 1)",
+          "condition": {
+            "source": "0x100000c10",
+            "bit": 0,
+            "value": 0
+          },
+          "fields": [
+            {
+              "name": "price",
+              "owner": "StateDemo.Standard",
+              "type_kind": "struct",
+              "offset": 0,
+              "size": 8,
+              "evidence": [
+                {
+                  "address": "0x100001b64",
+                  "instruction": "Stored Swift.Int field price",
+                  "bytes": "00000000b4fdffff76ffffff"
+                },
+                {
+                  "address": "0x100004148",
+                  "instruction": "Field offset +0x0",
+                  "bytes": "00000000"
+                },
+                {
+                  "address": "0x100004140",
+                  "bytes": "ec19000086ae1580",
+                  "instruction": "auth-rebase \u2192 0x1000019ec",
+                  "authentication": "(div=0xAE86 ad=1 key=DA)"
+                },
+                {
+                  "address": "0x100004130",
+                  "bytes": "d04000003f2e1580",
+                  "instruction": "auth-rebase \u2192 0x1000040d0",
+                  "authentication": "(div=0x2E3F ad=1 key=DA)"
+                },
+                {
+                  "address": "0x100004110",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness size 0x10"
+                },
+                {
+                  "address": "0x100004118",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness stride 0x10"
+                },
+                {
+                  "address": "0x100004120",
+                  "bytes": "07000000",
+                  "instruction": "Value witness flags 0x7"
+                },
+                {
+                  "address": "0x100001210",
+                  "bytes": "308c5ff8",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001214",
+                  "bytes": "f10301aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001218",
+                  "bytes": "f1c7e5f2",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000121c",
+                  "bytes": "301ac1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001220",
+                  "bytes": "f10310aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001224",
+                  "bytes": "f147c1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001228",
+                  "bytes": "1f0211eb",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000122c",
+                  "bytes": "40000054",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001230",
+                  "bytes": "408e38d4",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001234",
+                  "bytes": "085240b9",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001238",
+                  "bytes": "c8008836",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001250",
+                  "bytes": "c0035fd6",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001158",
+                  "bytes": "88008052",
+                  "instruction": "movz w8, #0x4"
+                },
+                {
+                  "address": "0x100000bfc",
+                  "bytes": "a0a585d2",
+                  "instruction": "movz x0, #0x2d2d"
+                },
+                {
+                  "address": "0x100000c00",
+                  "bytes": "40aeaef2",
+                  "instruction": "movk x0, #0x7572, lsl #16"
+                },
+                {
+                  "address": "0x100000c04",
+                  "bytes": "600ecdf2",
+                  "instruction": "movk x0, #0x6873, lsl #32"
+                },
+                {
+                  "address": "0x100000c10",
+                  "bytes": "10010094",
+                  "instruction": "bl 0x100001050"
+                },
+                {
+                  "address": "0x100000c14",
+                  "bytes": "f40300aa",
+                  "instruction": "mov x20, x0"
+                },
+                {
+                  "address": "0x100000c20",
+                  "bytes": "88020012",
+                  "instruction": "and w8, w20, #0x1"
+                },
+                {
+                  "address": "0x100000c28",
+                  "bytes": "28830b39",
+                  "instruction": "Store 1 bytes at offset 736"
+                },
+                {
+                  "address": "0x100000c80",
+                  "bytes": "20834b39",
+                  "instruction": "Load stored bit"
+                },
+                {
+                  "address": "0x100000c84",
+                  "bytes": "31010094",
+                  "instruction": "Select aggregate from stored bit"
+                },
+                {
+                  "address": "0x100001148",
+                  "bytes": "1f000072",
+                  "instruction": "tst w0, #0x1"
+                },
+                {
+                  "address": "0x100001160",
+                  "bytes": "2111889a",
+                  "instruction": "csel ne"
+                },
+                {
+                  "address": "0x100001170",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return aggregate"
+                },
+                {
+                  "address": "0x100000c88",
+                  "bytes": "53000090",
+                  "instruction": "adrp x19, 0x100008000"
+                },
+                {
+                  "address": "0x100000c8c",
+                  "bytes": "73020c91",
+                  "instruction": "add x19, x19, #768"
+                },
+                {
+                  "address": "0x100000c90",
+                  "bytes": "600600a9",
+                  "instruction": "Store 8 bytes at offset 8"
+                },
+                {
+                  "address": "0x100000ccc",
+                  "bytes": "600640f9",
+                  "instruction": "Load conditional integer"
+                },
+                {
+                  "address": "0x100000cfc",
+                  "bytes": "73020094",
+                  "instruction": "bl 0x1000016c8"
+                },
+                {
+                  "address": "0x1000016c8",
+                  "bytes": "9bfeff17",
+                  "instruction": "Forward to initializer"
+                },
+                {
+                  "address": "0x100001134",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return unchanged x0"
+                },
+                {
+                  "address": "0x100000d10",
+                  "bytes": "4a000090",
+                  "instruction": "adrp x10, 0x100008000"
+                },
+                {
+                  "address": "0x100000d14",
+                  "bytes": "4a810c91",
+                  "instruction": "add x10, x10, #800"
+                },
+                {
+                  "address": "0x100000d1c",
+                  "bytes": "400500a9",
+                  "instruction": "Store 8 bytes at offset 0"
+                }
+              ],
+              "value": 4
+            },
+            {
+              "name": "fee",
+              "owner": "StateDemo.Standard",
+              "type_kind": "struct",
+              "offset": 8,
+              "size": 8,
+              "evidence": [
+                {
+                  "address": "0x100001b70",
+                  "instruction": "Stored Swift.Int field fee",
+                  "bytes": "00000000a8fdffff70ffffff"
+                },
+                {
+                  "address": "0x10000414c",
+                  "instruction": "Field offset +0x8",
+                  "bytes": "08000000"
+                },
+                {
+                  "address": "0x100004140",
+                  "bytes": "ec19000086ae1580",
+                  "instruction": "auth-rebase \u2192 0x1000019ec",
+                  "authentication": "(div=0xAE86 ad=1 key=DA)"
+                },
+                {
+                  "address": "0x100004130",
+                  "bytes": "d04000003f2e1580",
+                  "instruction": "auth-rebase \u2192 0x1000040d0",
+                  "authentication": "(div=0x2E3F ad=1 key=DA)"
+                },
+                {
+                  "address": "0x100004110",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness size 0x10"
+                },
+                {
+                  "address": "0x100004118",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness stride 0x10"
+                },
+                {
+                  "address": "0x100004120",
+                  "bytes": "07000000",
+                  "instruction": "Value witness flags 0x7"
+                },
+                {
+                  "address": "0x100001210",
+                  "bytes": "308c5ff8",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001214",
+                  "bytes": "f10301aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001218",
+                  "bytes": "f1c7e5f2",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000121c",
+                  "bytes": "301ac1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001220",
+                  "bytes": "f10310aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001224",
+                  "bytes": "f147c1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001228",
+                  "bytes": "1f0211eb",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000122c",
+                  "bytes": "40000054",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001230",
+                  "bytes": "408e38d4",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001234",
+                  "bytes": "085240b9",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001238",
+                  "bytes": "c8008836",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001250",
+                  "bytes": "c0035fd6",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001164",
+                  "bytes": "48008052",
+                  "instruction": "movz w8, #0x2"
+                },
+                {
+                  "address": "0x100000bfc",
+                  "bytes": "a0a585d2",
+                  "instruction": "movz x0, #0x2d2d"
+                },
+                {
+                  "address": "0x100000c00",
+                  "bytes": "40aeaef2",
+                  "instruction": "movk x0, #0x7572, lsl #16"
+                },
+                {
+                  "address": "0x100000c04",
+                  "bytes": "600ecdf2",
+                  "instruction": "movk x0, #0x6873, lsl #32"
+                },
+                {
+                  "address": "0x100000c10",
+                  "bytes": "10010094",
+                  "instruction": "bl 0x100001050"
+                },
+                {
+                  "address": "0x100000c14",
+                  "bytes": "f40300aa",
+                  "instruction": "mov x20, x0"
+                },
+                {
+                  "address": "0x100000c20",
+                  "bytes": "88020012",
+                  "instruction": "and w8, w20, #0x1"
+                },
+                {
+                  "address": "0x100000c28",
+                  "bytes": "28830b39",
+                  "instruction": "Store 1 bytes at offset 736"
+                },
+                {
+                  "address": "0x100000c80",
+                  "bytes": "20834b39",
+                  "instruction": "Load stored bit"
+                },
+                {
+                  "address": "0x100000c84",
+                  "bytes": "31010094",
+                  "instruction": "Select aggregate from stored bit"
+                },
+                {
+                  "address": "0x100001148",
+                  "bytes": "1f000072",
+                  "instruction": "tst w0, #0x1"
+                },
+                {
+                  "address": "0x10000116c",
+                  "bytes": "2211889a",
+                  "instruction": "csel ne"
+                },
+                {
+                  "address": "0x100001170",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return aggregate"
+                },
+                {
+                  "address": "0x100000c88",
+                  "bytes": "53000090",
+                  "instruction": "adrp x19, 0x100008000"
+                },
+                {
+                  "address": "0x100000c8c",
+                  "bytes": "73020c91",
+                  "instruction": "add x19, x19, #768"
+                },
+                {
+                  "address": "0x100000c94",
+                  "bytes": "620a00f9",
+                  "instruction": "Store 8 bytes at offset 16"
+                },
+                {
+                  "address": "0x100000cd0",
+                  "bytes": "55000090",
+                  "instruction": "adrp x21, 0x100008000"
+                },
+                {
+                  "address": "0x100000cf8",
+                  "bytes": "a18a41f9",
+                  "instruction": "Load conditional integer"
+                },
+                {
+                  "address": "0x100000cfc",
+                  "bytes": "73020094",
+                  "instruction": "Pass through integer initializer"
+                },
+                {
+                  "address": "0x1000016c8",
+                  "bytes": "9bfeff17",
+                  "instruction": "Forward to initializer"
+                },
+                {
+                  "address": "0x100001134",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return unchanged x1"
+                },
+                {
+                  "address": "0x100000d10",
+                  "bytes": "4a000090",
+                  "instruction": "adrp x10, 0x100008000"
+                },
+                {
+                  "address": "0x100000d14",
+                  "bytes": "4a810c91",
+                  "instruction": "add x10, x10, #800"
+                },
+                {
+                  "address": "0x100000d1c",
+                  "bytes": "400500a9",
+                  "instruction": "Store 8 bytes at offset 8"
+                }
+              ],
+              "value": 2
+            }
+          ],
+          "status": "candidate",
+          "evidence": [
+            {
+              "address": "0x100000d08",
+              "bytes": "29000090",
+              "instruction": "adrp x9, 0x100004000"
+            },
+            {
+              "address": "0x100000d0c",
+              "bytes": "29e10491",
+              "instruction": "add x9, x9, #312"
+            },
+            {
+              "address": "0x100000d10",
+              "bytes": "4a000090",
+              "instruction": "adrp x10, 0x100008000"
+            },
+            {
+              "address": "0x100000d14",
+              "bytes": "4a810c91",
+              "instruction": "add x10, x10, #800"
+            },
+            {
+              "address": "0x100000d18",
+              "bytes": "49a101a9",
+              "instruction": "Store 8 bytes at offset 32"
+            },
+            {
+              "address": "0x100000d00",
+              "bytes": "28000090",
+              "instruction": "adrp x8, 0x100004000"
+            },
+            {
+              "address": "0x100000d04",
+              "bytes": "08a10091",
+              "instruction": "add x8, x8, #40"
+            },
+            {
+              "address": "0x100000db4",
+              "bytes": "40000090",
+              "instruction": "adrp x0, 0x100008000"
+            },
+            {
+              "address": "0x100000db8",
+              "bytes": "00800c91",
+              "instruction": "add x0, x0, #800"
+            },
+            {
+              "address": "0x100000dbc",
+              "bytes": "fe000094",
+              "instruction": "bl 0x1000011b4"
+            },
+            {
+              "address": "0x1000011cc",
+              "bytes": "15d841a9",
+              "instruction": "load 8 bytes at offset 32"
+            },
+            {
+              "address": "0x1000011dc",
+              "bytes": "e80316aa",
+              "instruction": "mov x8, x22"
+            },
+            {
+              "address": "0x1000011e0",
+              "bytes": "098d40f8",
+              "instruction": "Load 8 bytes at offset 8"
+            },
+            {
+              "address": "0x100004140",
+              "bytes": "ec19000086ae1580",
+              "instruction": "auth-rebase \u2192 0x1000019ec",
+              "authentication": "(div=0xAE86 ad=1 key=DA)"
+            },
+            {
+              "address": "0x100004028",
+              "bytes": "90180000ebc60d80",
+              "instruction": "auth-rebase \u2192 0x100001890",
+              "authentication": "(div=0xC6EB ad=1 key=DA)"
+            },
+            {
+              "address": "0x100001890",
+              "instruction": "StateDemo.Standard conforms to StateDemo.Pricing"
+            },
+            {
+              "address": "0x1000019e4",
+              "instruction": "Protocol requirement 0"
+            },
+            {
+              "address": "0x100004030",
+              "bytes": "8c110000b35a0980",
+              "instruction": "auth-rebase \u2192 0x10000118c",
+              "authentication": "(div=0x5AB3 ad=1 key=IA)"
+            },
+            {
+              "address": "0x10000118c",
+              "bytes": "882640a9",
+              "instruction": "Load Standard.fee at +0x8"
+            },
+            {
+              "address": "0x100000bfc",
+              "bytes": "a0a585d2",
+              "instruction": "movz x0, #0x2d2d"
+            },
+            {
+              "address": "0x100000c00",
+              "bytes": "40aeaef2",
+              "instruction": "movk x0, #0x7572, lsl #16"
+            },
+            {
+              "address": "0x100000c04",
+              "bytes": "600ecdf2",
+              "instruction": "movk x0, #0x6873, lsl #32"
+            },
+            {
+              "address": "0x100000c10",
+              "bytes": "10010094",
+              "instruction": "bl 0x100001050"
+            },
+            {
+              "address": "0x100000c14",
+              "bytes": "f40300aa",
+              "instruction": "mov x20, x0"
+            },
+            {
+              "address": "0x100000c20",
+              "bytes": "88020012",
+              "instruction": "and w8, w20, #0x1"
+            },
+            {
+              "address": "0x100000c28",
+              "bytes": "28830b39",
+              "instruction": "Store 1 bytes at offset 736"
+            },
+            {
+              "address": "0x100000cc8",
+              "bytes": "28834b39",
+              "instruction": "Load stored bit"
+            },
+            {
+              "address": "0x100000cd4",
+              "bytes": "1f050071",
+              "instruction": "cmp w8, #1"
+            },
+            {
+              "address": "0x100000cd8",
+              "bytes": "01010054",
+              "instruction": "Bit 0 of 0x100000c10 is 0 on this path"
+            },
+            {
+              "address": "0x100000d20",
+              "bytes": "28834b39",
+              "instruction": "Load stored bit"
+            },
+            {
+              "address": "0x100000d24",
+              "bytes": "1f050071",
+              "instruction": "cmp w8, #1"
+            },
+            {
+              "address": "0x100000d28",
+              "bytes": "01010054",
+              "instruction": "Bit 0 of 0x100000c10 is 0 on this path"
+            },
+            {
+              "address": "0x100001b64",
+              "instruction": "Stored Swift.Int field price",
+              "bytes": "00000000b4fdffff76ffffff"
+            },
+            {
+              "address": "0x100004148",
+              "instruction": "Field offset +0x0",
+              "bytes": "00000000"
+            },
+            {
+              "address": "0x100004130",
+              "bytes": "d04000003f2e1580",
+              "instruction": "auth-rebase \u2192 0x1000040d0",
+              "authentication": "(div=0x2E3F ad=1 key=DA)"
+            },
+            {
+              "address": "0x100004110",
+              "bytes": "1000000000000000",
+              "instruction": "Value witness size 0x10"
+            },
+            {
+              "address": "0x100004118",
+              "bytes": "1000000000000000",
+              "instruction": "Value witness stride 0x10"
+            },
+            {
+              "address": "0x100004120",
+              "bytes": "07000000",
+              "instruction": "Value witness flags 0x7"
+            },
+            {
+              "address": "0x100001210",
+              "bytes": "308c5ff8",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001214",
+              "bytes": "f10301aa",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001218",
+              "bytes": "f1c7e5f2",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x10000121c",
+              "bytes": "301ac1da",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001220",
+              "bytes": "f10310aa",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001224",
+              "bytes": "f147c1da",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001228",
+              "bytes": "1f0211eb",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x10000122c",
+              "bytes": "40000054",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001230",
+              "bytes": "408e38d4",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001234",
+              "bytes": "085240b9",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001238",
+              "bytes": "c8008836",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001250",
+              "bytes": "c0035fd6",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001158",
+              "bytes": "88008052",
+              "instruction": "movz w8, #0x4"
+            },
+            {
+              "address": "0x100000c80",
+              "bytes": "20834b39",
+              "instruction": "Load stored bit"
+            },
+            {
+              "address": "0x100000c84",
+              "bytes": "31010094",
+              "instruction": "Select aggregate from stored bit"
+            },
+            {
+              "address": "0x100001148",
+              "bytes": "1f000072",
+              "instruction": "tst w0, #0x1"
+            },
+            {
+              "address": "0x100001160",
+              "bytes": "2111889a",
+              "instruction": "csel ne"
+            },
+            {
+              "address": "0x100001170",
+              "bytes": "c0035fd6",
+              "instruction": "Return aggregate"
+            },
+            {
+              "address": "0x100000c88",
+              "bytes": "53000090",
+              "instruction": "adrp x19, 0x100008000"
+            },
+            {
+              "address": "0x100000c8c",
+              "bytes": "73020c91",
+              "instruction": "add x19, x19, #768"
+            },
+            {
+              "address": "0x100000c90",
+              "bytes": "600600a9",
+              "instruction": "Store 8 bytes at offset 0"
+            },
+            {
+              "address": "0x100000ccc",
+              "bytes": "600640f9",
+              "instruction": "Load conditional integer"
+            },
+            {
+              "address": "0x100000cfc",
+              "bytes": "73020094",
+              "instruction": "Pass through integer initializer"
+            },
+            {
+              "address": "0x1000016c8",
+              "bytes": "9bfeff17",
+              "instruction": "Forward to initializer"
+            },
+            {
+              "address": "0x100001134",
+              "bytes": "c0035fd6",
+              "instruction": "Return unchanged x1"
+            },
+            {
+              "address": "0x100000d1c",
+              "bytes": "400500a9",
+              "instruction": "Store 8 bytes at offset 8"
+            },
+            {
+              "address": "0x10000114c",
+              "bytes": "68008052",
+              "instruction": "movz w8, #0x3"
+            },
+            {
+              "address": "0x100001154",
+              "bytes": "2011889a",
+              "instruction": "csel ne"
+            },
+            {
+              "address": "0x100000db0",
+              "bytes": "610240f9",
+              "instruction": "Load conditional integer"
+            },
+            {
+              "address": "0x1000011c8",
+              "bytes": "f30301aa",
+              "instruction": "mov x19, x1"
+            },
+            {
+              "address": "0x1000011e4",
+              "bytes": "e00313aa",
+              "instruction": "mov x0, x19"
+            },
+            {
+              "address": "0x100001b70",
+              "instruction": "Stored Swift.Int field fee",
+              "bytes": "00000000a8fdffff70ffffff"
+            },
+            {
+              "address": "0x10000414c",
+              "instruction": "Field offset +0x8",
+              "bytes": "08000000"
+            },
+            {
+              "address": "0x100001164",
+              "bytes": "48008052",
+              "instruction": "movz w8, #0x2"
+            },
+            {
+              "address": "0x10000116c",
+              "bytes": "2211889a",
+              "instruction": "csel ne"
+            },
+            {
+              "address": "0x100000c94",
+              "bytes": "620a00f9",
+              "instruction": "Store 8 bytes at offset 16"
+            },
+            {
+              "address": "0x100000cd0",
+              "bytes": "55000090",
+              "instruction": "adrp x21, 0x100008000"
+            },
+            {
+              "address": "0x100000cf8",
+              "bytes": "a18a41f9",
+              "instruction": "Load conditional integer"
+            },
+            {
+              "address": "0x100001190",
+              "bytes": "0025009b",
+              "instruction": "madd (Standard.price(4) \u00d7 3 + Standard.fee(2))"
+            },
+            {
+              "address": "0x100001194",
+              "bytes": "c0035fd6",
+              "instruction": "Return to caller"
+            },
+            {
+              "address": "0x1000011f8",
+              "bytes": "31093fd7",
+              "instruction": "Use candidate result"
+            },
+            {
+              "address": "0x1000011fc",
+              "bytes": "00040091",
+              "instruction": "add x0, x0, #1"
+            },
+            {
+              "address": "0x10000120c",
+              "bytes": "ff0f5fd6",
+              "instruction": "Wrapper returns"
+            }
+          ],
+          "caller": "0x100000dbc",
+          "call_site": "0x1000011f8"
+        },
+        {
+          "class": "StateDemo.Express",
+          "body": "0x1000011a4",
+          "method": "0x1000011a4",
+          "argument": 5,
+          "method_result": 56,
+          "value": 57,
+          "calculation": "(((Express.extraUnits(2) + 5) \u00d7 Express.price(8)) + 1)",
+          "condition": {
+            "source": "0x100000c10",
+            "bit": 0,
+            "value": 1
+          },
+          "fields": [
+            {
+              "name": "price",
+              "owner": "StateDemo.Express",
+              "type_kind": "struct",
+              "offset": 0,
+              "size": 8,
+              "evidence": [
+                {
+                  "address": "0x100001b8c",
+                  "instruction": "Stored Swift.Int field price",
+                  "bytes": "000000008cfdffff4effffff"
+                },
+                {
+                  "address": "0x1000041c8",
+                  "instruction": "Field offset +0x0",
+                  "bytes": "00000000"
+                },
+                {
+                  "address": "0x1000041c0",
+                  "bytes": "081a000086ae1580",
+                  "instruction": "auth-rebase \u2192 0x100001a08",
+                  "authentication": "(div=0xAE86 ad=1 key=DA)"
+                },
+                {
+                  "address": "0x1000041b0",
+                  "bytes": "504100003f2e1580",
+                  "instruction": "auth-rebase \u2192 0x100004150",
+                  "authentication": "(div=0x2E3F ad=1 key=DA)"
+                },
+                {
+                  "address": "0x100004190",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness size 0x10"
+                },
+                {
+                  "address": "0x100004198",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness stride 0x10"
+                },
+                {
+                  "address": "0x1000041a0",
+                  "bytes": "07000000",
+                  "instruction": "Value witness flags 0x7"
+                },
+                {
+                  "address": "0x100001210",
+                  "bytes": "308c5ff8",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001214",
+                  "bytes": "f10301aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001218",
+                  "bytes": "f1c7e5f2",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000121c",
+                  "bytes": "301ac1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001220",
+                  "bytes": "f10310aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001224",
+                  "bytes": "f147c1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001228",
+                  "bytes": "1f0211eb",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000122c",
+                  "bytes": "40000054",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001230",
+                  "bytes": "408e38d4",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001234",
+                  "bytes": "085240b9",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001238",
+                  "bytes": "c8008836",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001250",
+                  "bytes": "c0035fd6",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000115c",
+                  "bytes": "09018052",
+                  "instruction": "movz w9, #0x8"
+                },
+                {
+                  "address": "0x100000bfc",
+                  "bytes": "a0a585d2",
+                  "instruction": "movz x0, #0x2d2d"
+                },
+                {
+                  "address": "0x100000c00",
+                  "bytes": "40aeaef2",
+                  "instruction": "movk x0, #0x7572, lsl #16"
+                },
+                {
+                  "address": "0x100000c04",
+                  "bytes": "600ecdf2",
+                  "instruction": "movk x0, #0x6873, lsl #32"
+                },
+                {
+                  "address": "0x100000c10",
+                  "bytes": "10010094",
+                  "instruction": "bl 0x100001050"
+                },
+                {
+                  "address": "0x100000c14",
+                  "bytes": "f40300aa",
+                  "instruction": "mov x20, x0"
+                },
+                {
+                  "address": "0x100000c20",
+                  "bytes": "88020012",
+                  "instruction": "and w8, w20, #0x1"
+                },
+                {
+                  "address": "0x100000c28",
+                  "bytes": "28830b39",
+                  "instruction": "Store 1 bytes at offset 736"
+                },
+                {
+                  "address": "0x100000c80",
+                  "bytes": "20834b39",
+                  "instruction": "Load stored bit"
+                },
+                {
+                  "address": "0x100000c84",
+                  "bytes": "31010094",
+                  "instruction": "Select aggregate from stored bit"
+                },
+                {
+                  "address": "0x100001148",
+                  "bytes": "1f000072",
+                  "instruction": "tst w0, #0x1"
+                },
+                {
+                  "address": "0x100001160",
+                  "bytes": "2111889a",
+                  "instruction": "csel ne"
+                },
+                {
+                  "address": "0x100001170",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return aggregate"
+                },
+                {
+                  "address": "0x100000c88",
+                  "bytes": "53000090",
+                  "instruction": "adrp x19, 0x100008000"
+                },
+                {
+                  "address": "0x100000c8c",
+                  "bytes": "73020c91",
+                  "instruction": "add x19, x19, #768"
+                },
+                {
+                  "address": "0x100000c90",
+                  "bytes": "600600a9",
+                  "instruction": "Store 8 bytes at offset 8"
+                },
+                {
+                  "address": "0x100000ccc",
+                  "bytes": "600640f9",
+                  "instruction": "Load conditional integer"
+                },
+                {
+                  "address": "0x100000ce0",
+                  "bytes": "15010094",
+                  "instruction": "bl 0x100001134"
+                },
+                {
+                  "address": "0x100001134",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return unchanged x0"
+                },
+                {
+                  "address": "0x100000d10",
+                  "bytes": "4a000090",
+                  "instruction": "adrp x10, 0x100008000"
+                },
+                {
+                  "address": "0x100000d14",
+                  "bytes": "4a810c91",
+                  "instruction": "add x10, x10, #800"
+                },
+                {
+                  "address": "0x100000d1c",
+                  "bytes": "400500a9",
+                  "instruction": "Store 8 bytes at offset 0"
+                }
+              ],
+              "value": 8
+            },
+            {
+              "name": "extraUnits",
+              "owner": "StateDemo.Express",
+              "type_kind": "struct",
+              "offset": 8,
+              "size": 8,
+              "evidence": [
+                {
+                  "address": "0x100001b98",
+                  "instruction": "Stored Swift.Int field extraUnits",
+                  "bytes": "0000000080fdffff4cffffff"
+                },
+                {
+                  "address": "0x1000041cc",
+                  "instruction": "Field offset +0x8",
+                  "bytes": "08000000"
+                },
+                {
+                  "address": "0x1000041c0",
+                  "bytes": "081a000086ae1580",
+                  "instruction": "auth-rebase \u2192 0x100001a08",
+                  "authentication": "(div=0xAE86 ad=1 key=DA)"
+                },
+                {
+                  "address": "0x1000041b0",
+                  "bytes": "504100003f2e1580",
+                  "instruction": "auth-rebase \u2192 0x100004150",
+                  "authentication": "(div=0x2E3F ad=1 key=DA)"
+                },
+                {
+                  "address": "0x100004190",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness size 0x10"
+                },
+                {
+                  "address": "0x100004198",
+                  "bytes": "1000000000000000",
+                  "instruction": "Value witness stride 0x10"
+                },
+                {
+                  "address": "0x1000041a0",
+                  "bytes": "07000000",
+                  "instruction": "Value witness flags 0x7"
+                },
+                {
+                  "address": "0x100001210",
+                  "bytes": "308c5ff8",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001214",
+                  "bytes": "f10301aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001218",
+                  "bytes": "f1c7e5f2",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000121c",
+                  "bytes": "301ac1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001220",
+                  "bytes": "f10310aa",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001224",
+                  "bytes": "f147c1da",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001228",
+                  "bytes": "1f0211eb",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x10000122c",
+                  "bytes": "40000054",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001230",
+                  "bytes": "408e38d4",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001234",
+                  "bytes": "085240b9",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001238",
+                  "bytes": "c8008836",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100001250",
+                  "bytes": "c0035fd6",
+                  "instruction": "Project inline Swift value"
+                },
+                {
+                  "address": "0x100000cdc",
+                  "bytes": "41008052",
+                  "instruction": "movz w1, #0x2"
+                },
+                {
+                  "address": "0x100000ce0",
+                  "bytes": "15010094",
+                  "instruction": "Pass through integer initializer"
+                },
+                {
+                  "address": "0x100001134",
+                  "bytes": "c0035fd6",
+                  "instruction": "Return unchanged x1"
+                },
+                {
+                  "address": "0x100000d10",
+                  "bytes": "4a000090",
+                  "instruction": "adrp x10, 0x100008000"
+                },
+                {
+                  "address": "0x100000d14",
+                  "bytes": "4a810c91",
+                  "instruction": "add x10, x10, #800"
+                },
+                {
+                  "address": "0x100000d1c",
+                  "bytes": "400500a9",
+                  "instruction": "Store 8 bytes at offset 8"
+                }
+              ],
+              "value": 2
+            }
+          ],
+          "status": "candidate",
+          "evidence": [
+            {
+              "address": "0x100000cec",
+              "bytes": "29000090",
+              "instruction": "adrp x9, 0x100004000"
+            },
+            {
+              "address": "0x100000cf0",
+              "bytes": "29e10691",
+              "instruction": "add x9, x9, #440"
+            },
+            {
+              "address": "0x100000d10",
+              "bytes": "4a000090",
+              "instruction": "adrp x10, 0x100008000"
+            },
+            {
+              "address": "0x100000d14",
+              "bytes": "4a810c91",
+              "instruction": "add x10, x10, #800"
+            },
+            {
+              "address": "0x100000d18",
+              "bytes": "49a101a9",
+              "instruction": "Store 8 bytes at offset 32"
+            },
+            {
+              "address": "0x100000ce4",
+              "bytes": "28000090",
+              "instruction": "adrp x8, 0x100004000"
+            },
+            {
+              "address": "0x100000ce8",
+              "bytes": "08e10091",
+              "instruction": "add x8, x8, #56"
+            },
+            {
+              "address": "0x100000db4",
+              "bytes": "40000090",
+              "instruction": "adrp x0, 0x100008000"
+            },
+            {
+              "address": "0x100000db8",
+              "bytes": "00800c91",
+              "instruction": "add x0, x0, #800"
+            },
+            {
+              "address": "0x100000dbc",
+              "bytes": "fe000094",
+              "instruction": "bl 0x1000011b4"
+            },
+            {
+              "address": "0x1000011cc",
+              "bytes": "15d841a9",
+              "instruction": "load 8 bytes at offset 32"
+            },
+            {
+              "address": "0x1000011dc",
+              "bytes": "e80316aa",
+              "instruction": "mov x8, x22"
+            },
+            {
+              "address": "0x1000011e0",
+              "bytes": "098d40f8",
+              "instruction": "Load 8 bytes at offset 8"
+            },
+            {
+              "address": "0x1000041c0",
+              "bytes": "081a000086ae1580",
+              "instruction": "auth-rebase \u2192 0x100001a08",
+              "authentication": "(div=0xAE86 ad=1 key=DA)"
+            },
+            {
+              "address": "0x100004038",
+              "bytes": "a0180000ebc60d80",
+              "instruction": "auth-rebase \u2192 0x1000018a0",
+              "authentication": "(div=0xC6EB ad=1 key=DA)"
+            },
+            {
+              "address": "0x1000018a0",
+              "instruction": "StateDemo.Express conforms to StateDemo.Pricing"
+            },
+            {
+              "address": "0x1000019e4",
+              "instruction": "Protocol requirement 0"
+            },
+            {
+              "address": "0x100004040",
+              "bytes": "a4110000b35a0980",
+              "instruction": "auth-rebase \u2192 0x1000011a4",
+              "authentication": "(div=0x5AB3 ad=1 key=IA)"
+            },
+            {
+              "address": "0x1000011a4",
+              "bytes": "882640a9",
+              "instruction": "Load Express.price at +0x0"
+            },
+            {
+              "address": "0x100000bfc",
+              "bytes": "a0a585d2",
+              "instruction": "movz x0, #0x2d2d"
+            },
+            {
+              "address": "0x100000c00",
+              "bytes": "40aeaef2",
+              "instruction": "movk x0, #0x7572, lsl #16"
+            },
+            {
+              "address": "0x100000c04",
+              "bytes": "600ecdf2",
+              "instruction": "movk x0, #0x6873, lsl #32"
+            },
+            {
+              "address": "0x100000c10",
+              "bytes": "10010094",
+              "instruction": "bl 0x100001050"
+            },
+            {
+              "address": "0x100000c14",
+              "bytes": "f40300aa",
+              "instruction": "mov x20, x0"
+            },
+            {
+              "address": "0x100000c20",
+              "bytes": "88020012",
+              "instruction": "and w8, w20, #0x1"
+            },
+            {
+              "address": "0x100000c28",
+              "bytes": "28830b39",
+              "instruction": "Store 1 bytes at offset 736"
+            },
+            {
+              "address": "0x100000cc8",
+              "bytes": "28834b39",
+              "instruction": "Load stored bit"
+            },
+            {
+              "address": "0x100000cd4",
+              "bytes": "1f050071",
+              "instruction": "cmp w8, #1"
+            },
+            {
+              "address": "0x100000cd8",
+              "bytes": "01010054",
+              "instruction": "Bit 0 of 0x100000c10 is 1 on this path"
+            },
+            {
+              "address": "0x100000d20",
+              "bytes": "28834b39",
+              "instruction": "Load stored bit"
+            },
+            {
+              "address": "0x100000d24",
+              "bytes": "1f050071",
+              "instruction": "cmp w8, #1"
+            },
+            {
+              "address": "0x100000d28",
+              "bytes": "01010054",
+              "instruction": "Bit 0 of 0x100000c10 is 1 on this path"
+            },
+            {
+              "address": "0x100001b98",
+              "instruction": "Stored Swift.Int field extraUnits",
+              "bytes": "0000000080fdffff4cffffff"
+            },
+            {
+              "address": "0x1000041cc",
+              "instruction": "Field offset +0x8",
+              "bytes": "08000000"
+            },
+            {
+              "address": "0x1000041b0",
+              "bytes": "504100003f2e1580",
+              "instruction": "auth-rebase \u2192 0x100004150",
+              "authentication": "(div=0x2E3F ad=1 key=DA)"
+            },
+            {
+              "address": "0x100004190",
+              "bytes": "1000000000000000",
+              "instruction": "Value witness size 0x10"
+            },
+            {
+              "address": "0x100004198",
+              "bytes": "1000000000000000",
+              "instruction": "Value witness stride 0x10"
+            },
+            {
+              "address": "0x1000041a0",
+              "bytes": "07000000",
+              "instruction": "Value witness flags 0x7"
+            },
+            {
+              "address": "0x100001210",
+              "bytes": "308c5ff8",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001214",
+              "bytes": "f10301aa",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001218",
+              "bytes": "f1c7e5f2",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x10000121c",
+              "bytes": "301ac1da",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001220",
+              "bytes": "f10310aa",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001224",
+              "bytes": "f147c1da",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001228",
+              "bytes": "1f0211eb",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x10000122c",
+              "bytes": "40000054",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001230",
+              "bytes": "408e38d4",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001234",
+              "bytes": "085240b9",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001238",
+              "bytes": "c8008836",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100001250",
+              "bytes": "c0035fd6",
+              "instruction": "Project inline Swift value"
+            },
+            {
+              "address": "0x100000cdc",
+              "bytes": "41008052",
+              "instruction": "movz w1, #0x2"
+            },
+            {
+              "address": "0x100000ce0",
+              "bytes": "15010094",
+              "instruction": "bl 0x100001134"
+            },
+            {
+              "address": "0x100001134",
+              "bytes": "c0035fd6",
+              "instruction": "Return unchanged x0"
+            },
+            {
+              "address": "0x100000d1c",
+              "bytes": "400500a9",
+              "instruction": "Store 8 bytes at offset 0"
+            },
+            {
+              "address": "0x100001150",
+              "bytes": "a9008052",
+              "instruction": "movz w9, #0x5"
+            },
+            {
+              "address": "0x100000c80",
+              "bytes": "20834b39",
+              "instruction": "Load stored bit"
+            },
+            {
+              "address": "0x100000c84",
+              "bytes": "31010094",
+              "instruction": "Select aggregate from stored bit"
+            },
+            {
+              "address": "0x100001148",
+              "bytes": "1f000072",
+              "instruction": "tst w0, #0x1"
+            },
+            {
+              "address": "0x100001154",
+              "bytes": "2011889a",
+              "instruction": "csel ne"
+            },
+            {
+              "address": "0x100001170",
+              "bytes": "c0035fd6",
+              "instruction": "Return aggregate"
+            },
+            {
+              "address": "0x100000c88",
+              "bytes": "53000090",
+              "instruction": "adrp x19, 0x100008000"
+            },
+            {
+              "address": "0x100000c8c",
+              "bytes": "73020c91",
+              "instruction": "add x19, x19, #768"
+            },
+            {
+              "address": "0x100000c90",
+              "bytes": "600600a9",
+              "instruction": "Store 8 bytes at offset 8"
+            },
+            {
+              "address": "0x100000db0",
+              "bytes": "610240f9",
+              "instruction": "Load conditional integer"
+            },
+            {
+              "address": "0x1000011c8",
+              "bytes": "f30301aa",
+              "instruction": "mov x19, x1"
+            },
+            {
+              "address": "0x1000011e4",
+              "bytes": "e00313aa",
+              "instruction": "mov x0, x19"
+            },
+            {
+              "address": "0x1000011a8",
+              "bytes": "2901008b",
+              "instruction": "add (Express.extraUnits(2) + 5)"
+            },
+            {
+              "address": "0x100001b8c",
+              "instruction": "Stored Swift.Int field price",
+              "bytes": "000000008cfdffff4effffff"
+            },
+            {
+              "address": "0x1000041c8",
+              "instruction": "Field offset +0x0",
+              "bytes": "00000000"
+            },
+            {
+              "address": "0x10000115c",
+              "bytes": "09018052",
+              "instruction": "movz w9, #0x8"
+            },
+            {
+              "address": "0x100001160",
+              "bytes": "2111889a",
+              "instruction": "csel ne"
+            },
+            {
+              "address": "0x100000ccc",
+              "bytes": "600640f9",
+              "instruction": "Load conditional integer"
+            },
+            {
+              "address": "0x1000011ac",
+              "bytes": "207d089b",
+              "instruction": "mul ((Express.extraUnits(2) + 5) \u00d7 Express.price(8))"
+            },
+            {
+              "address": "0x1000011b0",
+              "bytes": "c0035fd6",
+              "instruction": "Return to caller"
+            },
+            {
+              "address": "0x1000011f8",
+              "bytes": "31093fd7",
+              "instruction": "Use candidate result"
+            },
+            {
+              "address": "0x1000011fc",
+              "bytes": "00040091",
+              "instruction": "add x0, x0, #1"
+            },
+            {
+              "address": "0x10000120c",
+              "bytes": "ff0f5fd6",
+              "instruction": "Wrapper returns"
+            }
+          ],
+          "caller": "0x100000dbc",
+          "call_site": "0x1000011f8"
+        }
+      ],
+      "uses": [
+        {
+          "address": "0x1000011fc",
+          "bytes": "00040091",
+          "instruction": "Calculate x0 from tracked input",
+          "kind": "arithmetic"
+        },
+        {
+          "address": "0x10000120c",
+          "bytes": "ff0f5fd6",
+          "instruction": "Return x0",
+          "kind": "return"
+        }
+      ],
+      "limitations": [
+        "Conditional on the implementation and incoming values. Runtime target unknown."
+      ],
+      "status": "candidate"
+    }
+  },
+  "candidate": {
+    "type": "StateDemo.Standard",
+    "witness_table": "0x100004028",
+    "slot_address": "0x100004030",
+    "protocol": "StateDemo.Pricing",
+    "requirement_index": 0,
+    "slot_offset": 8,
+    "implementation": "0x10000118c",
+    "confidence": "candidate",
+    "evidence": [
+      {
+        "address": "0x100000d08",
+        "bytes": "29000090",
+        "instruction": "adrp x9, 0x100004000"
+      },
+      {
+        "address": "0x100000d0c",
+        "bytes": "29e10491",
+        "instruction": "add x9, x9, #312"
+      },
+      {
+        "address": "0x100000d10",
+        "bytes": "4a000090",
+        "instruction": "adrp x10, 0x100008000"
+      },
+      {
+        "address": "0x100000d14",
+        "bytes": "4a810c91",
+        "instruction": "add x10, x10, #800"
+      },
+      {
+        "address": "0x100000d18",
+        "bytes": "49a101a9",
+        "instruction": "Store 8 bytes at offset 32"
+      },
+      {
+        "address": "0x100000d00",
+        "bytes": "28000090",
+        "instruction": "adrp x8, 0x100004000"
+      },
+      {
+        "address": "0x100000d04",
+        "bytes": "08a10091",
+        "instruction": "add x8, x8, #40"
+      },
+      {
+        "address": "0x100000db4",
+        "bytes": "40000090",
+        "instruction": "adrp x0, 0x100008000"
+      },
+      {
+        "address": "0x100000db8",
+        "bytes": "00800c91",
+        "instruction": "add x0, x0, #800"
+      },
+      {
+        "address": "0x100000dbc",
+        "bytes": "fe000094",
+        "instruction": "bl 0x1000011b4"
+      },
+      {
+        "address": "0x1000011cc",
+        "bytes": "15d841a9",
+        "instruction": "load 8 bytes at offset 32"
+      },
+      {
+        "address": "0x1000011dc",
+        "bytes": "e80316aa",
+        "instruction": "mov x8, x22"
+      },
+      {
+        "address": "0x1000011e0",
+        "bytes": "098d40f8",
+        "instruction": "Load 8 bytes at offset 8"
+      },
+      {
+        "address": "0x100004140",
+        "bytes": "ec19000086ae1580",
+        "instruction": "auth-rebase \u2192 0x1000019ec",
+        "authentication": "(div=0xAE86 ad=1 key=DA)"
+      },
+      {
+        "address": "0x100004028",
+        "bytes": "90180000ebc60d80",
+        "instruction": "auth-rebase \u2192 0x100001890",
+        "authentication": "(div=0xC6EB ad=1 key=DA)"
+      },
+      {
+        "address": "0x100001890",
+        "instruction": "StateDemo.Standard conforms to StateDemo.Pricing"
+      },
+      {
+        "address": "0x1000019e4",
+        "instruction": "Protocol requirement 0"
+      },
+      {
+        "address": "0x100004030",
+        "bytes": "8c110000b35a0980",
+        "instruction": "auth-rebase \u2192 0x10000118c",
+        "authentication": "(div=0x5AB3 ad=1 key=IA)"
+      },
+      {
+        "address": "0x10000118c",
+        "bytes": "882640a9",
+        "instruction": "Candidate implementation"
+      }
+    ],
+    "caller": "0x100000dbc"
+  },
+  "destination": {
+    "tool": "hopper_explain_function.py",
+    "version": "2.5.1",
+    "schema_version": 1,
+    "image": {
+      "format": "Mach-O",
+      "architecture": "arm64e",
+      "cpu_type": 16777228,
+      "cpu_subtype": 2164260866,
+      "uuid": "5B5431F2-CF02-3AED-A9D8-DC3FB835CBA5",
+      "sha256": "dbce0f2f9f61999d6677f3cfaea2c5b701c80efaa5c2e91382c0c997b1c065f8",
+      "slice_offset": 81920,
+      "slice_size": 51632,
+      "preferred_base": "0x100000000",
+      "image_base": "0x100000000"
+    },
+    "site": "0x10000118c",
+    "analysis_state": "offline",
+    "bytes": "882640a9",
+    "warnings": [
+      "Unsupported instruction at 0x100001190"
+    ],
+    "evidence": [
+      {
+        "address": "0x100001194",
+        "bytes": "c0035fd6",
+        "instruction": "return"
+      }
+    ],
+    "entry": "0x10000118c",
+    "callers": [],
+    "inputs": {
+      "x0": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x1": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x2": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x3": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x4": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x5": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x6": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      },
+      "x7": {
+        "status": "unknown",
+        "reason": "Unknown at function entry",
+        "evidence": [],
+        "caller": null
+      }
+    },
+    "calls": [],
+    "tails": [],
+    "branches": [],
+    "returns": [
+      {
+        "address": "0x100001194",
+        "result": {
+          "status": "unknown",
+          "reason": "Unsupported instruction at 0x100001190",
+          "evidence": [],
+          "caller": null
+        }
+      }
+    ],
+    "references": [],
+    "possibilities": [],
+    "coverage": "partial",
+    "imports": [],
+    "entry_bytes": "882640a9",
+    "instruction_count": 3,
+    "swift": {
+      "types": [
+        {
+          "address": "0x1000019b0",
+          "name": "StateDemo.Quote",
+          "kind": "struct",
+          "fields": [
+            {
+              "address": "0x100001b20",
+              "name": "units"
+            },
+            {
+              "address": "0x100001b2c",
+              "name": "price"
+            },
+            {
+              "address": "0x100001b38",
+              "name": "fee"
+            }
+          ]
+        },
+        {
+          "address": "0x1000019ec",
+          "name": "StateDemo.Standard",
+          "kind": "struct",
+          "fields": [
+            {
+              "address": "0x100001b64",
+              "name": "price"
+            },
+            {
+              "address": "0x100001b70",
+              "name": "fee"
+            }
+          ]
+        },
+        {
+          "address": "0x100001a08",
+          "name": "StateDemo.Express",
+          "kind": "struct",
+          "fields": [
+            {
+              "address": "0x100001b8c",
+              "name": "price"
+            },
+            {
+              "address": "0x100001b98",
+              "name": "extraUnits"
+            }
+          ]
+        },
+        {
+          "address": "0x100001a24",
+          "name": "StateDemo.Courier",
+          "kind": "class",
+          "fields": [
+            {
+              "address": "0x100001bb4",
+              "name": "fee"
+            }
+          ]
+        },
+        {
+          "address": "0x100001a68",
+          "name": "StateDemo.PriorityCourier",
+          "kind": "class",
+          "fields": [
+            {
+              "address": "0x100001bd0",
+              "name": "surcharge"
+            }
+          ]
+        },
+        {
+          "address": "0x100001ac0",
+          "name": "StateDemo.Discount",
+          "kind": "enum",
+          "fields": [
+            {
+              "address": "0x100001bec",
+              "name": "amount"
+            },
+            {
+              "address": "0x100001bf8",
+              "name": "none"
+            }
+          ]
+        }
+      ],
+      "protocols": [
+        {
+          "address": "0x1000019cc",
+          "name": "StateDemo.Pricing",
+          "requirement_count": 1
+        }
+      ],
+      "conformances": [
+        {
+          "address": "0x100001890",
+          "type_address": "0x1000019ec",
+          "type": "StateDemo.Standard",
+          "protocol_address": "0x1000019cc",
+          "protocol": "StateDemo.Pricing",
+          "witness_table": "0x100004028",
+          "witness_table_status": "candidate"
+        },
+        {
+          "address": "0x1000018a0",
+          "type_address": "0x100001a08",
+          "type": "StateDemo.Express",
+          "protocol_address": "0x1000019cc",
+          "protocol": "StateDemo.Pricing",
+          "witness_table": "0x100004038",
+          "witness_table_status": "candidate"
+        }
+      ],
+      "partial": false,
+      "warnings": []
+    },
+    "summary": "No supported behavior recovered."
+  }
+}

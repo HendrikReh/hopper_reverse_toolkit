@@ -1,0 +1,421 @@
+{
+  "tool": "hopper_explain_memory.py",
+  "version": "2.5.1",
+  "schema_version": 1,
+  "image": {
+    "format": "Mach-O",
+    "architecture": "arm64e",
+    "cpu_type": 16777228,
+    "cpu_subtype": 2164260866,
+    "uuid": "5B5431F2-CF02-3AED-A9D8-DC3FB835CBA5",
+    "sha256": "dbce0f2f9f61999d6677f3cfaea2c5b701c80efaa5c2e91382c0c997b1c065f8",
+    "slice_offset": 81920,
+    "slice_size": 51632,
+    "preferred_base": "0x100000000",
+    "image_base": "0x100000000"
+  },
+  "site": "0x100001314",
+  "analysis_state": "offline",
+  "bytes": "882641a9",
+  "warnings": [],
+  "evidence": [
+    {
+      "address": "0x100001bb4",
+      "instruction": "Stored Swift.Int field fee",
+      "bytes": "0000000064fdffff2cffffff"
+    },
+    {
+      "address": "0x100008208",
+      "instruction": "Field offset +0x10",
+      "bytes": "1000000000000000"
+    },
+    {
+      "address": "0x1000082a0",
+      "bytes": "681a000086ae1d80",
+      "instruction": "auth-rebase \u2192 0x100001a68",
+      "authentication": "(div=0xAE86 ad=1 key=DA)"
+    },
+    {
+      "address": "0x100008268",
+      "bytes": "b8810000abb50d80",
+      "instruction": "auth-rebase \u2192 0x1000081b8",
+      "authentication": "(div=0xB5AB ad=1 key=DA)"
+    },
+    {
+      "address": "0x1000081f8",
+      "bytes": "241a000086ae1d80",
+      "instruction": "auth-rebase \u2192 0x100001a24",
+      "authentication": "(div=0xAE86 ad=1 key=DA)"
+    },
+    {
+      "address": "0x100001168",
+      "bytes": "29018052",
+      "instruction": "movz w9, #0x9"
+    },
+    {
+      "address": "0x100000bfc",
+      "bytes": "a0a585d2",
+      "instruction": "movz x0, #0x2d2d"
+    },
+    {
+      "address": "0x100000c00",
+      "bytes": "40aeaef2",
+      "instruction": "movk x0, #0x7572, lsl #16"
+    },
+    {
+      "address": "0x100000c04",
+      "bytes": "600ecdf2",
+      "instruction": "movk x0, #0x6873, lsl #32"
+    },
+    {
+      "address": "0x100000c10",
+      "bytes": "10010094",
+      "instruction": "bl 0x100001050"
+    },
+    {
+      "address": "0x100000c14",
+      "bytes": "f40300aa",
+      "instruction": "mov x20, x0"
+    },
+    {
+      "address": "0x100000c20",
+      "bytes": "88020012",
+      "instruction": "and w8, w20, #0x1"
+    },
+    {
+      "address": "0x100000c28",
+      "bytes": "28830b39",
+      "instruction": "Store 1 bytes at offset 736"
+    },
+    {
+      "address": "0x100000c80",
+      "bytes": "20834b39",
+      "instruction": "Load stored bit"
+    },
+    {
+      "address": "0x100000c84",
+      "bytes": "31010094",
+      "instruction": "Select aggregate from stored bit"
+    },
+    {
+      "address": "0x100001148",
+      "bytes": "1f000072",
+      "instruction": "tst w0, #0x1"
+    },
+    {
+      "address": "0x10000116c",
+      "bytes": "2211889a",
+      "instruction": "csel ne"
+    },
+    {
+      "address": "0x100001170",
+      "bytes": "c0035fd6",
+      "instruction": "Return aggregate"
+    },
+    {
+      "address": "0x100000c88",
+      "bytes": "53000090",
+      "instruction": "adrp x19, 0x100008000"
+    },
+    {
+      "address": "0x100000c8c",
+      "bytes": "73020c91",
+      "instruction": "add x19, x19, #768"
+    },
+    {
+      "address": "0x100000c94",
+      "bytes": "620a00f9",
+      "instruction": "Store 8 bytes at offset 16"
+    },
+    {
+      "address": "0x100000cd0",
+      "bytes": "55000090",
+      "instruction": "adrp x21, 0x100008000"
+    },
+    {
+      "address": "0x100000d38",
+      "bytes": "a08a41f9",
+      "instruction": "Load conditional integer"
+    },
+    {
+      "address": "0x1000012e0",
+      "bytes": "f50300aa",
+      "instruction": "mov x21, x0"
+    },
+    {
+      "address": "0x1000012f4",
+      "bytes": "154c01a9",
+      "instruction": "Initialize field at +0x18"
+    },
+    {
+      "address": "0x100001bd0",
+      "instruction": "Stored Swift.Int field surcharge",
+      "bytes": "0000000048fdffff1fffffff"
+    },
+    {
+      "address": "0x1000082c8",
+      "instruction": "Field offset +0x18",
+      "bytes": "1800000000000000"
+    },
+    {
+      "address": "0x100000d3c",
+      "bytes": "81008052",
+      "instruction": "movz w1, #0x4"
+    },
+    {
+      "address": "0x1000012dc",
+      "bytes": "f30301aa",
+      "instruction": "mov x19, x1"
+    },
+    {
+      "address": "0x100001314",
+      "bytes": "882641a9",
+      "instruction": "ldp 8 bytes per register at [x20, +16]"
+    }
+  ],
+  "kind": "memory",
+  "mnemonic": "ldp",
+  "base": "x20",
+  "offset": 16,
+  "width": 8,
+  "registers": [
+    "x8",
+    "x9"
+  ],
+  "layout": [
+    {
+      "receiver": "StateDemo.PriorityCourier",
+      "owner": "StateDemo.Courier",
+      "offset": 16,
+      "name": "fee",
+      "type_kind": "class",
+      "inherited": true,
+      "basis": "metadata",
+      "status": "candidate"
+    },
+    {
+      "receiver": "StateDemo.PriorityCourier",
+      "owner": "StateDemo.PriorityCourier",
+      "offset": 24,
+      "name": "surcharge",
+      "type_kind": "class",
+      "inherited": false,
+      "basis": "metadata",
+      "status": "candidate"
+    }
+  ],
+  "fields": [
+    {
+      "name": "fee",
+      "owner": "StateDemo.Courier",
+      "type_kind": "class",
+      "offset": 16,
+      "size": 8,
+      "evidence": [
+        {
+          "address": "0x100001bb4",
+          "instruction": "Stored Swift.Int field fee",
+          "bytes": "0000000064fdffff2cffffff"
+        },
+        {
+          "address": "0x100008208",
+          "instruction": "Field offset +0x10",
+          "bytes": "1000000000000000"
+        },
+        {
+          "address": "0x1000082a0",
+          "bytes": "681a000086ae1d80",
+          "instruction": "auth-rebase \u2192 0x100001a68",
+          "authentication": "(div=0xAE86 ad=1 key=DA)"
+        },
+        {
+          "address": "0x100008268",
+          "bytes": "b8810000abb50d80",
+          "instruction": "auth-rebase \u2192 0x1000081b8",
+          "authentication": "(div=0xB5AB ad=1 key=DA)"
+        },
+        {
+          "address": "0x1000081f8",
+          "bytes": "241a000086ae1d80",
+          "instruction": "auth-rebase \u2192 0x100001a24",
+          "authentication": "(div=0xAE86 ad=1 key=DA)"
+        },
+        {
+          "address": "0x100001168",
+          "bytes": "29018052",
+          "instruction": "movz w9, #0x9"
+        },
+        {
+          "address": "0x100000bfc",
+          "bytes": "a0a585d2",
+          "instruction": "movz x0, #0x2d2d"
+        },
+        {
+          "address": "0x100000c00",
+          "bytes": "40aeaef2",
+          "instruction": "movk x0, #0x7572, lsl #16"
+        },
+        {
+          "address": "0x100000c04",
+          "bytes": "600ecdf2",
+          "instruction": "movk x0, #0x6873, lsl #32"
+        },
+        {
+          "address": "0x100000c10",
+          "bytes": "10010094",
+          "instruction": "bl 0x100001050"
+        },
+        {
+          "address": "0x100000c14",
+          "bytes": "f40300aa",
+          "instruction": "mov x20, x0"
+        },
+        {
+          "address": "0x100000c20",
+          "bytes": "88020012",
+          "instruction": "and w8, w20, #0x1"
+        },
+        {
+          "address": "0x100000c28",
+          "bytes": "28830b39",
+          "instruction": "Store 1 bytes at offset 736"
+        },
+        {
+          "address": "0x100000c80",
+          "bytes": "20834b39",
+          "instruction": "Load stored bit"
+        },
+        {
+          "address": "0x100000c84",
+          "bytes": "31010094",
+          "instruction": "Select aggregate from stored bit"
+        },
+        {
+          "address": "0x100001148",
+          "bytes": "1f000072",
+          "instruction": "tst w0, #0x1"
+        },
+        {
+          "address": "0x10000116c",
+          "bytes": "2211889a",
+          "instruction": "csel ne"
+        },
+        {
+          "address": "0x100001170",
+          "bytes": "c0035fd6",
+          "instruction": "Return aggregate"
+        },
+        {
+          "address": "0x100000c88",
+          "bytes": "53000090",
+          "instruction": "adrp x19, 0x100008000"
+        },
+        {
+          "address": "0x100000c8c",
+          "bytes": "73020c91",
+          "instruction": "add x19, x19, #768"
+        },
+        {
+          "address": "0x100000c94",
+          "bytes": "620a00f9",
+          "instruction": "Store 8 bytes at offset 16"
+        },
+        {
+          "address": "0x100000cd0",
+          "bytes": "55000090",
+          "instruction": "adrp x21, 0x100008000"
+        },
+        {
+          "address": "0x100000d38",
+          "bytes": "a08a41f9",
+          "instruction": "Load conditional integer"
+        },
+        {
+          "address": "0x1000012e0",
+          "bytes": "f50300aa",
+          "instruction": "mov x21, x0"
+        },
+        {
+          "address": "0x1000012f4",
+          "bytes": "154c01a9",
+          "instruction": "Initialize field at +0x10"
+        }
+      ],
+      "value": 9
+    },
+    {
+      "name": "surcharge",
+      "owner": "StateDemo.PriorityCourier",
+      "type_kind": "class",
+      "offset": 24,
+      "size": 8,
+      "evidence": [
+        {
+          "address": "0x100001bd0",
+          "instruction": "Stored Swift.Int field surcharge",
+          "bytes": "0000000048fdffff1fffffff"
+        },
+        {
+          "address": "0x1000082c8",
+          "instruction": "Field offset +0x18",
+          "bytes": "1800000000000000"
+        },
+        {
+          "address": "0x1000082a0",
+          "bytes": "681a000086ae1d80",
+          "instruction": "auth-rebase \u2192 0x100001a68",
+          "authentication": "(div=0xAE86 ad=1 key=DA)"
+        },
+        {
+          "address": "0x100008268",
+          "bytes": "b8810000abb50d80",
+          "instruction": "auth-rebase \u2192 0x1000081b8",
+          "authentication": "(div=0xB5AB ad=1 key=DA)"
+        },
+        {
+          "address": "0x1000081f8",
+          "bytes": "241a000086ae1d80",
+          "instruction": "auth-rebase \u2192 0x100001a24",
+          "authentication": "(div=0xAE86 ad=1 key=DA)"
+        },
+        {
+          "address": "0x100000d3c",
+          "bytes": "81008052",
+          "instruction": "movz w1, #0x4"
+        },
+        {
+          "address": "0x1000012dc",
+          "bytes": "f30301aa",
+          "instruction": "mov x19, x1"
+        },
+        {
+          "address": "0x1000012f4",
+          "bytes": "154c01a9",
+          "instruction": "Initialize field at +0x18"
+        }
+      ],
+      "value": 4
+    }
+  ],
+  "paths": [],
+  "status": "candidate",
+  "stores": [
+    {
+      "address": "0x100000c28",
+      "bytes": "28830b39",
+      "instruction": "Store 1 bytes at offset 736"
+    },
+    {
+      "address": "0x100000c94",
+      "bytes": "620a00f9",
+      "instruction": "Store 8 bytes at offset 16"
+    },
+    {
+      "address": "0x1000012f4",
+      "bytes": "154c01a9",
+      "instruction": "Initialize field at +0x18"
+    }
+  ],
+  "reads": [],
+  "selected_caller": null
+}

@@ -108,7 +108,19 @@ def updated_scripts():
         memory.index("def _matching_fields(") : memory.index("if HAS_HOPPER:")
     ].replace("def run_in_hopper(", "def memory_menu(")
     page = (ROOT / "_review_page.py").read_text(encoding="utf-8")
-    workspace = (ROOT / "_workspace.py").read_text(encoding="utf-8")
+    # Keep the workspace usable in the signed app and the standalone menu script.
+    workspace_path = ROOT / "_workspace.py"
+    original = workspace_path.read_text(encoding="utf-8")
+    identity_source = (ROOT / "src/hopper_core/reports.py").read_text(encoding="utf-8")
+    start = "# Shared report identity ("
+    end = "# End shared report identity."
+    workspace = (
+        original[: original.index(start)]
+        + identity_source[identity_source.index(start) : identity_source.index(end)]
+        + original[original.index(end) :]
+    )
+    if workspace != original:
+        yield workspace_path, workspace
     engine += page[page.index("_STYLE = ") :] + "\n\n"
     engine += workspace[workspace.index("# Shared workspace (") :] + "\n\n"
     engine += "# End shared toolkit engine."
