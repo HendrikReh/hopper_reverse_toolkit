@@ -59,3 +59,33 @@ PR checks cover formatting, types, architecture, portable tests, generation drif
 Build versioned tutorials, how-to guides, explanations, reference and development guides. Preserve walkthroughs, assets, previous paths and anchors or provide redirects. Evaluate Zensical against navigation, search, Mermaid, light and dark themes and strict link checks. Generate CLI and schema references, exercise examples and document provider extension, security, diagnostics, recovery and release procedures. ADRs explain why. Beads records remaining work.
 
 Produce an inventory covering source archive, standalone scripts, application, examples, release notes, checksums, release manifest and SBOM. Record commit, toolkit and generator versions, supported Hopper, Python and macOS versions, schemas, analysis and workspace formats, dependency inventory, artifact digests and signing status. Check deterministic script output and record native toolchain and signing variability. Reject mixed revisions and altered artifacts. A local dry run cannot represent unsigned artifacts as release-signed. Publication and external submission require explicit release authorization.
+
+## Local qualification procedure
+
+Run `just qualify-local` on Apple Silicon with Xcode and Python 3.13 after `just setup`. This chains the portable, compatibility, documentation, compiler, coverage, budget and native checks. `just oracle` records all compiler cells in `build/oracle.json`. The five small probes increment an in-range argument and pass it to an external sink. Apple nm and otool identify emitted entries, branch addresses and relocations independently of the object reader. A tail branch or multiple call sites can implement one source call. The StateUniversal constraints come from the tuple literals in band and the prices, units and fees in the two Swift sources. These checks cover specific observations only.
+
+`just qualification-gates` exports coverage JSON, runs `python -m tools.engineering.benchmark --repeats 5` and checks `build/qualification.jsonl` with `python -m tools.engineering.gates`. The tests inject faults into evidence identity, disclosure, comparison and publication. They reject mixed returns and quadratic report loads. One import may load each report once and digest it twice. Opening may load and digest it once. Run hosted portable checks on both supported Python endpoints. Keep signing credentials outside PR jobs.
+
+### Phase 6 development measurements
+
+These are local observations from an uncommitted tree based on `d049608`, Apple M4 Pro, Darwin 27.3, Apple clang 21 and Python 3.13.5. All 30 [compiler cells](phase-6-oracle.json) ran. Five [benchmark samples](phase-6-measurements.jsonl) per scenario include one initial run. The table shows warm milliseconds. With four warm samples the empirical 95th percentile is the maximum. Process peak RSS reached 79.7 MiB. The JSONL records input sizes, digests, CPU, peak RSS, net allocated blocks, operations and standard deviation. Absolute timings remain advisory.
+
+| Task | Median | p95 |
+|---|---:|---:|
+| Import 64 | 625 | 707 |
+| Open 256 | 1753 | 1855 |
+| Complete search forced across 256 | 1138 | 2379 |
+| Switch among 256 | 7.9 | 10.5 |
+| MCP saved read among 256 | 6.0 | 6.4 |
+
+Search exceeds the provisional 100 ms goal. The helper experiment forces every ID through fallback scanning. Measure realistic truncated subsets before changing storage. For Preview, Dispatch and State, median repeated MCP analysis went from 50.3, 126.0 and 23.8 ms with forced recomputation to 3.4, 2.3 and 4.5 ms respectively. Each session had four hits and one miss, zero evictions and 11,560–26,621 cached bytes. Boundary tests force both count and byte eviction. The session keeps up to 16 immutable serialized reports totaling at most 64 MiB. Every lookup rechecks the slice and launch scope. Generation, mapping, version, options, caller, register, disclosure and analysis budgets participate in matching. Live Hopper documents stay operation-local. Verification reproduces independently.
+
+Measured branch floors round down to whole percentages. Core 78%, services 85%, report IDs 100%, evidence 89%, validation 69%, privacy 93%, workspace 84%, CLI 94% and MCP 53%. The CLI is exercised in process as well as through the launcher. Generated copies are tested separately. The broader coverage goals above remain open. **Hold release** pending clean revision evidence, review of unmet targets, live Hopper smoke testing and verified distribution signing and notarization.
+
+### Verify release contents
+
+Use a clean checkout, Python 3.13 and Apple tooling for `just release-check-local`. To inspect an existing app ZIP, run `uv run --locked --all-groups python -B -m tools.engineering.inventory --app PATH` followed by the same command with `--verify` in place of `--app PATH`. The output is local to `build/inventory`. Preserve the directory with the corresponding CI logs, compiler matrix and benchmark evidence before rebuilding.
+
+The inventory reads source from the current Git commit. It checks the app revision, clean flag, macOS minimum, architecture, engine, license, sample workspace and signature after extraction. It compares all ten menu scripts with regenerated bytes and includes the universal relocation object, examples, release notes, manifest, SHA-256 list and a CycloneDX inventory of locked Python dependencies. The release notes begin with the commit subject and include the changelog. Review the changelog and supported versions before preparing a candidate. The generator digest identifies its exact implementation. Toolchain, signing timestamps and notarization can change native bytes. Checksums provide integrity relative to a trusted manifest.
+
+For an already signed distribution ZIP on the release Mac, supply `--release` on both commands. This requires a clean checkout, the configured team, Developer ID verification, a stapled notarization ticket and Gatekeeper assessment. The verifier never submits, signs, tags or publishes. These checks cover packaging only. A maintainer still needs to review compatibility, skipped cells, performance and a live Hopper smoke run for that same commit.

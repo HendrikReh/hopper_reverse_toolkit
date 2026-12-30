@@ -26,9 +26,18 @@ Each checkout owns its .venv, build, .coverage and test caches. Do not copy a vi
 | `just test-mcp` | Run the full MCP tests with the SDK installed on a Mac |
 | `just test-local` and `just coverage` | Full pytest discovery, optionally measuring canonical branches |
 | `just build-app-local` | Build and check an ad hoc Apple Silicon package in build/local |
+| `just docs` and `just docs-serve` | Build and inspect the handbook locally |
+| `just qualify-local` | Exercise [qualification checks](docs/engineering/qualification.md#local-qualification-procedure) on Apple Silicon |
+| `just release-check-local` | Qualify a clean checkout and verify a local ad hoc inventory without deployment |
 | `just benchmark-smoke` and `just benchmark` | Exercise the [performance corpus](docs/engineering/baseline.md) in temporary workspaces |
 
 Equivalent commands include `uv run --locked --all-groups python -m pytest -q -rsx`, `uv run --locked --all-groups pyright`, `python3 tools/sync_hopper.py` and `python3 -B tools/build_app.py --local`. Existing `python3 -m unittest` remains available. The property test skips when Hypothesis is unavailable. Use the portable subset from the [README](README.md#development) on other hosts.
+
+## Local handbook
+
+Use Python 3.11 or later for Zensical. Run `just docs` or `uv run --locked --all-groups python -m tools.engineering.site`. Open the version directory with `just docs-serve` at <http://127.0.0.1:8000/>. Python 3.10 supports `just docs-check` for source checks.
+
+The local build stages the walkthroughs from their repository paths. It generates CLI help and the report schema, runs the archived decision example, and checks links, assets and anchors before replacing the version directory. Zensical provides search, navigation, Mermaid support and light and dark palettes. Browser rendering of diagrams can depend on JavaScript availability. Use the Markdown sources for an offline reading copy. Site deployment is separate.
 
 ## Source ownership
 

@@ -6,7 +6,7 @@ import json
 import re
 import sys
 import threading
-from collections import OrderedDict
+from src.hopper_core.live_cache import LiveCache
 from dataclasses import asdict
 
 from src.hopper_core.claims import verification
@@ -78,7 +78,7 @@ class Session:
         if self.grants - {"messages", "registers", "strings"}:
             raise ValueError("Unsupported disclosure grant")
         self.paths = {}
-        self.cache = OrderedDict()
+        self.cache = LiveCache()
         for path, image in images(paths):
             key = image["sha256"]
             if self.ws.images.get(key) != image_identity(image):
@@ -121,7 +121,7 @@ class Session:
             report = self.ws.load(rid)
         else:
             count_event("hits")
-            report = self.cache[rid]
+            report = self.cache.read(rid)
         self.check_image(primary_report(report)["image"]["sha256"])
         return rid, report
 
@@ -266,24 +266,37 @@ class Session:
         caller = h._investigation_address(caller) if caller is not None else None
         if register is not None and not re.fullmatch("[wx](?:[0-9]|[12][0-9]|30)", register):
             raise ValueError("Choose x0–x30 or w0–w30")
-        with h.AnalysisContext(self.paths[image_id], image["architecture"]) as ctx:
-            if image_identity(ctx.image) != image:
-                raise ValueError("Stale image")
-            _, report, _, _ = h.inspect_site(ctx, pc, kind, caller, register, after)
-            if follow:
-                across = (
-                    report.get("across_calls", [])
-                    if register
-                    else h.follow_across_calls(ctx.flow(), pc - ctx.text.slide)
-                )
-                report["across_calls"] = across
-        rid = report_digest(report)
-        h.check_limit("report_bytes",len(json.dumps(report)),h.WorkspaceLimits.report_bytes,"Analysis exceeds budget")
+        # Offline only. A Hopper document never shares a session cache. Recheck
+        # the allowlist and current slice above, and project again on every read.
+        key = json.dumps([
+            self.ws.generation, self.profile, sorted(self.grants), image,
+            h.VERSION, h.SCHEMA_VERSION, kind, pc, caller, register, after, follow,
+            {k: v for k, v in vars(h.AnalysisBudget).items() if type(v) is int},
+            h.WorkspaceLimits.report_bytes,
+        ], sort_keys=True)
         checkpoint()
-        if not self.ws.contains(rid):
-            self.cache[rid] = report
-        if len(self.cache) > h.WorkspaceLimits.live_reports:
-            self.cache.popitem(last=False)
+        rid = self.cache.lookup(key)
+        count_event("hits" if rid else "misses")
+        if rid is not None:
+            report = self.cache.read(rid)
+        else:
+            with h.AnalysisContext(self.paths[image_id], image["architecture"]) as ctx:
+                if image_identity(ctx.image) != image:
+                    raise ValueError("Stale image")
+                _, report, _, _ = h.inspect_site(ctx, pc, kind, caller, register, after)
+                if follow:
+                    across = (
+                        report.get("across_calls", [])
+                        if register
+                        else h.follow_across_calls(ctx.flow(), pc - ctx.text.slide)
+                    )
+                    report["across_calls"] = across
+            rid = report_digest(report)
+            data = json.dumps(report, allow_nan=False).encode("ascii")
+            h.check_limit("report_bytes", len(data), h.WorkspaceLimits.report_bytes, "Analysis exceeds budget")
+            checkpoint()
+            if not self.ws.contains(rid):
+                self.cache.put(rid, key, data)
         result = {**self.present(rid, report, detail), "verification": "computed"}
         if follow:
             # The local scan may suggest arguments that a callee overwrites.

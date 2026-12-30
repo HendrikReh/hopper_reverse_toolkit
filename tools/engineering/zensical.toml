@@ -1,0 +1,25 @@
+[project]
+site_name = "Hopper Reverse Toolkit @VERSION@"
+docs_dir = "content"
+site_dir = "site"
+use_directory_urls = false
+nav = [
+  {"Home" = "README.md"},
+  {"Tutorials" = ["docs/preview-universal.md", "docs/dispatch-universal.md", "docs/state-universal.md"]},
+  {"How-to" = ["docs/hrt.md", "docs/hopper_investigations.md", "docs/hopper_mcp.md", "SECURITY.md"]},
+  {"Explanation" = ["docs/engineering/specification.md", "docs/engineering/analysis.md", "docs/engineering/workspace.md", "docs/engineering/decisions.md"]},
+  {"Reference" = ["reference.md", "docs/hopper_toolkit.md", "docs/hopper_6_2_1_python_api.md"]},
+  {"Development" = ["CONTRIBUTING.md", "docs/engineering/roadmap.md", "docs/engineering/qualification.md", "CHANGELOG.md"]},
+]
+[project.theme]
+features = ["navigation.tabs", "search.highlight"]
+[[project.theme.palette]]
+scheme = "default"
+media = "(prefers-color-scheme: light)"
+toggle.icon = "lucide/sun"
+toggle.name = "Dark mode"
+[[project.theme.palette]]
+scheme = "slate"
+media = "(prefers-color-scheme: dark)"
+toggle.icon = "lucide/moon"
+toggle.name = "Light mode"

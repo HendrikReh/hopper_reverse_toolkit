@@ -1,4 +1,4 @@
-"""Local Phase 0 benchmarks. Invoke with python -m tools.engineering.benchmark."""
+"""Local qualification benchmarks. Invoke with python -m tools.engineering.benchmark."""
 
 import argparse
 import hashlib
@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import _workspace as workspace
 import hopper_export_callgraph as graph
+import hopper_mcp
 import hopper_object
 import hopper_toolkit
 import investigations
@@ -60,12 +61,15 @@ def measure(action):
         before = resource.getrusage(resource.RUSAGE_SELF)
         cpu = time.process_time()
         start = time.perf_counter()
+        blocks = sys.getallocatedblocks()
         action()
+        net_blocks = sys.getallocatedblocks() - blocks
         wall_ms = (time.perf_counter() - start) * 1000
         cpu_ms = (time.process_time() - cpu) * 1000
         after = resource.getrusage(resource.RUSAGE_SELF)
     return {
         **counts,
+        "net_allocated_blocks": net_blocks,
         "wall_ms": round(wall_ms, 3),
         "cpu_ms": round(cpu_ms, 3),
         "process_peak_bytes": after.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
@@ -83,12 +87,13 @@ def run_case(name, data, action, repeats):
         "input_bytes": len(data),
         "first": rounds[0],
         "warm": rounds[1:],
+        "warm_stdev_ms": statistics.pstdev(warm),
         "warm_median_ms": statistics.median(warm),
         "warm_p95_ms": warm[math.ceil(0.95 * len(warm)) - 1],
     }
 
 
-def workspace_case(size, repeats):
+def workspace_case(size, repeats, *, reads=False):
     record = json.loads((ARCHIVE / "decision.json").read_bytes())
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
@@ -117,6 +122,64 @@ def workspace_case(size, repeats):
             lambda: investigations.execute({"workspace": targets[-1], "operation": "open"}),
             repeats,
         )
+
+        if reads:
+            session = hopper_mcp.Session(targets[-1], [])
+            ids = [rid for rid, _ in session.ws.records()]
+
+            def search():
+                matches = investigations.execute(
+                    {
+                        "operation": "search",
+                        "workspace": targets[-1],
+                        "searchIDs": ids,
+                        "text": "arm64e",
+                    }
+                )
+                if set(matches) != set(ids):
+                    raise ValueError("Incomplete search")
+
+            yield run_case(f"search-{size}", fixture, search, repeats)
+            selected = iter(ids * repeats)
+            yield run_case(
+                f"switch-{size}",
+                fixture,
+                lambda: investigations.execute(
+                    {"operation": "detail", "workspace": targets[-1], "report": next(selected)}
+                ),
+                repeats,
+            )
+            yield run_case(f"mcp-read-{size}", fixture, lambda: session.inspect(ids[0]), repeats)
+
+
+def reuse_cases(folder, path, offset, repeats):
+    ws = hopper_mcp.initialize(folder / path.name, [path])
+    session = hopper_mcp.Session(ws.root, [path])
+    key = next(k for k, i in ws.images.items() if i["architecture"] == "arm64e")
+    expected = None
+    for reuse in [False, True]:
+
+        def query(reuse=reuse):
+            nonlocal expected
+            if not reuse:
+                session.cache = hopper_mcp.LiveCache()
+            result = session.analyze("auto", hex(0x100000000 + offset), key)
+            if expected is not None and expected != result:
+                raise ValueError("Inconsistent warm result")
+            expected = result
+
+        session.cache = hopper_mcp.LiveCache()
+        row = run_case(
+            f"{path.name}-{'reuse' if reuse else 'recompute'}", path.read_bytes(), query, repeats
+        )
+        cache = session.cache
+        yield {
+            **row,
+            "hits": cache.hits,
+            "misses": cache.misses if reuse else repeats,
+            "peak_cached_bytes": cache.peak,
+            "evictions": cache.evictions,
+        }
 
 
 def other_cases(folder, repeats):
@@ -156,6 +219,7 @@ def other_cases(folder, repeats):
                 hopper_toolkit.inspect_site(ctx, 0x100000000 + offset)
 
         yield run_case(name, path.read_bytes(), analyze, repeats)
+        yield from reuse_cases(folder, path, offset, repeats)
 
 
 def main():
@@ -178,7 +242,15 @@ def main():
     print(
         json.dumps(
             {
-                "format": 1,
+                "format": 2,
+                "hardware": subprocess.check_output(
+                    ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
+                ).strip()
+                if sys.platform == "darwin"
+                else platform.processor(),
+                "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
+                if not git.returncode
+                else None,
                 "machine": platform.machine(),
                 "system": platform.system(),
                 "release": platform.release(),
@@ -195,7 +267,7 @@ def main():
         for case in other_cases(Path(temp), args.repeats):
             print(json.dumps(case), flush=True)
     for size in args.sizes:
-        for case in workspace_case(size, args.repeats):
+        for case in workspace_case(size, args.repeats, reads=True):
             print(json.dumps(case), flush=True)
 
 

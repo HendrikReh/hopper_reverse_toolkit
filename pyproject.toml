@@ -15,7 +15,10 @@ dev = [
     "pytest>=8",
     "ruff>=0.11",
 ]
-docs = ["markdown-it-py>=3"]
+docs = [
+    "markdown-it-py>=3",
+    "zensical>=0.1.4,<0.2 ; python_full_version >= '3.11'",
+]
 mcp = ["mcp>=2.3,<3"]
 
 [tool.ruff]
