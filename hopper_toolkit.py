@@ -29,6 +29,69 @@ FAT_FORMATS = {
 }
 
 
+# Shared domain limits (edit in src/hopper_core/limits.py).
+class DomainError(ValueError):
+    code = "invalid_request"
+    recovery = "Check the selected report and request parameters."
+
+
+class UnsupportedPattern(DomainError):
+    code = "unsupported_pattern"
+    recovery = "Select a supported operation or inspect the original evidence."
+
+
+class SliceUnavailable(UnsupportedPattern):
+    code = "slice_unavailable"
+    recovery = "Select an architecture present in the supplied image."
+
+
+class LimitExceeded(DomainError):
+    code = "limit_exceeded"
+    recovery = "Reduce the requested scope or page the response."
+
+    def __init__(self, limit: str, maximum: int, message: str):
+        super().__init__(message)
+        self.limit = limit
+        self.maximum = maximum
+
+
+class WorkspaceLimits:
+    images = 32
+    reports = 256
+    report_bytes = 8 << 20
+    workspace_bytes = 64 << 20
+    note_bytes = 64 << 10
+    response_bytes = 512 << 10
+    live_reports = 16
+    page_items = 64
+
+
+class AnalysisBudget:
+    sites = 8192
+    explanations = 128
+    candidates = 64
+    discovery_functions = 8192
+    discovery_bytes = 4 << 20
+    discovery_sites = 128
+    alternatives = 16
+
+
+def check_limit(
+    name: str, amount: int, maximum: int, message: str = "Request exceeds budget"
+) -> None:
+    if type(amount) is not int or amount < 0:
+        raise DomainError("Invalid count")
+    if amount > maximum:
+        raise LimitExceeded(name, maximum, message)
+
+
+def truncation(limit: str, maximum: int) -> dict[str, str | int]:
+    return {"reason": "limit_exceeded", "coverage": "truncated", "limit": limit, "maximum": maximum}
+
+
+# End shared domain limits.
+
+
 def slice_ranges(file):
     size = file.seek(0, 2)
     file.seek(0)
@@ -113,7 +176,7 @@ def select_image(path, arch=None, segment=None):
                 raise ValueError("A __TEXT mapping and build UUID are required")
             matches.append((start, length, cpu, subtype, name, preferred, identifier, header))
         if len(matches) != 1:
-            raise ValueError(
+            raise SliceUnavailable(
                 "Expected one matching Mach-O slice. Check the document or select --arch"
             )
         start, length, cpu, subtype, name, preferred, identifier, header = matches[0]
@@ -3989,13 +4052,34 @@ def _calculate_result(
     return row
 
 
-def _result_identity(candidate):
+# Shared candidate identity (edit in src/hopper_core/identity.py).
+def _result_identity(candidate: dict[str, Any]) -> dict[str, Any]:
     """Distinguish destinations within one site's dispatch mechanism."""
-    return {key: candidate[key] for key in (
-        "implementation", "entry", "caller", "type", "declaring_type", "method_index",
-        "protocol", "requirement_index", "witness_table", "slot_address", "slot_offset",
-        "context", "capture_values", "signing",
-    ) if key in candidate}
+    return {
+        key: candidate[key]
+        for key in (
+            "implementation",
+            "entry",
+            "caller",
+            "receiver",
+            "type",
+            "declaring_type",
+            "method_index",
+            "protocol",
+            "requirement_index",
+            "witness_table",
+            "slot_address",
+            "slot_offset",
+            "selector",
+            "context",
+            "capture_values",
+            "signing",
+        )
+        if key in candidate
+    }
+
+
+# End shared candidate identity.
 
 
 def _matches_result(row, candidate):
@@ -4172,7 +4256,8 @@ def analyze_result(ctx, site, report, caller):
         for row in _result_paths(ctx, flow, site, report, selected, limits):
             row.setdefault("call_site", report["call_site"])
             if row not in alternatives:
-                if len(alternatives) >= 16:
+                if len(alternatives) >= AnalysisBudget.alternatives:
+                    result["truncations"] = [truncation("alternatives", AnalysisBudget.alternatives)]
                     raise TraceLimit("Result alternative limit")
                 alternatives.append(row)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
@@ -4614,19 +4699,81 @@ def call_dialog(report):
 
 
 # Shared investigation record (edit in _investigation.py, then run tools/sync_hopper.py).
-_INVESTIGATION_LIMIT = 8 << 20
+# Shared schema reader (edit in src/hopper_core/compat.py).
+REPORT_LIMIT = WorkspaceLimits.report_bytes
 
 
-def _investigation_header(record, tool="hopper_explain_call.py"):
+def require_record(value: object) -> dict[str, Any]:
+    from typing import cast
+
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON record")  # noqa: TRY004 - wire format error
+    return cast(dict[str, Any], value)
+
+
+def validate_header(value: object, tool: str = "hopper_explain_call.py") -> None:
+    record = require_record(value)
     if (
-        not isinstance(record, dict)
-        or record.get("tool") != tool
+        record.get("tool") != tool
         or type(record.get("schema_version")) is not int
-        or record["schema_version"] != SCHEMA_VERSION
+        or record["schema_version"] != 1
         or not isinstance(record.get("version"), str)
         or not re.fullmatch(r"\d+\.\d+\.\d+", record["version"])
     ):
-        raise ValueError("Expected a versioned Explain This Call investigation")
+        raise ValueError("Expected a versioned Explain This Call investigation (schema 1)")
+
+
+def compatibility_fields(
+    old: dict[str, Any], new: dict[str, Any], key: str, version: str
+) -> set[str]:
+    """Only allow missing fields added after the saved producer version."""
+    ignore: set[str] = set()
+    if "schema_version" in new:
+        ignore.update(("version", "analysis_state", "hopper", "previous", "target_name"))
+        if str(old.get("version")).startswith("1.10."):
+            ignore.update({"result_flow", "selected_caller"} - old.keys())
+    if key == "result_flow" and version.startswith(("1.10.", "1.11.")):
+        ignore.update({"callee_results", "replay_limit"} - old.keys())
+    if version.startswith(("1.", "2.0.")):
+        if "schema_version" in new:
+            ignore.update({"layout", "capture", "representation"} - old.keys())
+        if "owner" in new and "offset" in new:
+            ignore.update({"type_kind"} - old.keys())
+    return ignore
+
+
+def parse_payload(raw: bytes) -> Any:
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError("Duplicate JSON key in investigation")
+        return record
+
+    def integer(token: str) -> int:
+        if len(token) > 32:
+            raise ValueError("Oversized integer in investigation")
+        return int(token)
+
+    def invalid_number(token: str) -> int:
+        raise ValueError("Expected an integer in investigation")
+
+    check_limit("report_bytes", len(raw), REPORT_LIMIT, "Investigation exceeds 8 MiB")
+    try:
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=unique,
+            parse_int=integer,
+            parse_constant=invalid_number,
+            parse_float=invalid_number,
+        )
+    except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("Invalid investigation JSON") from error
+
+
+# End shared schema reader.
+
+_investigation_header = validate_header
+_INVESTIGATION_LIMIT = REPORT_LIMIT
 
 
 def make_investigation(report, candidate=None, destination=None):
@@ -5712,38 +5859,12 @@ def describe_function(report):
 def _read_record(path):
     import stat
 
-    def unique(pairs):
-        record = dict(pairs)
-        if len(record) != len(pairs):
-            raise ValueError("Duplicate JSON key in investigation")
-        return record
-
-    def integer(token):
-        if len(token) > 32:
-            raise ValueError("Oversized integer in investigation")
-        return int(token)
-
-    def invalid_number(token):
-        raise ValueError("Expected an integer in investigation")
-
     path = Path(path)
     if not stat.S_ISREG(path.stat().st_mode):
         raise ValueError("Select an investigation JSON file")
     with path.open("rb") as stream:
         raw = stream.read(_INVESTIGATION_LIMIT + 1)
-    if len(raw) > _INVESTIGATION_LIMIT:
-        raise ValueError("Investigation exceeds 8 MiB")
-    try:
-        data = json.loads(
-            raw.decode("utf-8"),
-            object_pairs_hook=unique,
-            parse_int=integer,
-            parse_constant=invalid_number,
-            parse_float=invalid_number,
-        )
-    except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ValueError("Invalid investigation JSON") from error
-    return data
+    return parse_payload(raw)
 
 
 def _read_investigation(path):
@@ -5815,24 +5936,9 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
         if type(old) is not type(new):
             return False
         if isinstance(new, dict):
-            ignore = set()
-            if "schema_version" in new:
-                ignore.update(
-                    ("version", "analysis_state", "hopper", "previous", "target_name")
-                )
-                # 1.10 predates result_flow and the explicit caller field.
-                if not isinstance(old.get("version"), str):
-                    return False
-                if old["version"].startswith("1.10."):
-                    ignore.update({"result_flow", "selected_caller"} - old.keys())
-            if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
-                ignore.update({"callee_results","replay_limit"} - old.keys())
-            if saved.get("version","").startswith(("1.","2.0.")):
-                if "schema_version" in new:
-                    # Rich layout and tag evidence was added in 2.1.
-                    ignore.update({"layout","capture","representation"} - old.keys())
-                if "owner" in new and "offset" in new:
-                    ignore.update({"type_kind"} - old.keys())
+            if "schema_version" in new and not isinstance(old.get("version"), str):
+                return False
+            ignore = compatibility_fields(old, new, key, saved.get("version", ""))
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:
@@ -6632,6 +6738,194 @@ def checked_id(value: object) -> str:
 # End shared report identity.
 
 
+# Shared disclosure (edit in src/hopper_core/disclosure.py).
+_WIRE_KEYS = """
+across_calls address alternatives analysis_state analysis_version app_build app_version arch
+architecture argument argument_sources assumptions authentication backtrace base basis binding
+bit body branch branch_site branches budgets build bytes bytes_at_pc calculation call
+call_site callee_results caller callers calls candidate candidate_identity candidates capture
+capture_values class class_address class_name_address code codes condition confidence
+confirmed conformances constant context coverage cpu_subtype cpu_type declaring_type
+description destination dispatch display_class effects empty_tag entry entry_bytes evidence
+exact exception exception_backtrace expression external false fields file_offset findings flow
+format frame frames function guards image image_base images immediate implementation import
+import_slot imports index inherited inputs instruction instruction_count key kind layout
+library limit limitations location main mask maximum method method_index method_result
+mnemonic modifier modifier_value name namespace offset operation options origin os os_build
+outcome outcomes outer_calculation outer_limit outer_result outputs owner partial paths
+payload pc_relative position possibilities preferred_base problems process protocol
+protocol_address protocols provider reads reason receiver receiver_origins recorded references
+register relocations reloff replay_limit representation requirement_count requirement_index
+result result_flow return_use returns role runtime runtime_success runtime_target
+schema_version scope section sections selected_caller selection selector selector_address
+selector_ref sha256 signal signing site size slice_offset slice_size slot_address slot_offset source
+start status stores stub summary swift symbol symbol_offset symbols system tag tail_target
+tails taken target target_register termination text thread tool true truncations type
+type_address type_kind types unchecked uses uuid value version warnings width witness_table
+witness_table_status zero_fill
+"""
+_PUBLIC_FIELDS = frozenset(_WIRE_KEYS.split())
+_SENSITIVE = {
+    "input_text": "strings",
+    "candidate_label": "strings",
+    "string": "strings",
+    "strings": "strings",
+    "text_candidate": "strings",
+    "messages": "messages",
+    "message": "messages",
+    "indicator": "messages",
+    "reasons": "messages",
+    "subtype": "messages",
+    "queue": "messages",
+    "registers": "registers",
+}
+_PRIVATE = frozenset(
+    ("notes", "note", "private_note", "raw_crash", "raw", "path", "filename", "hopper")
+)
+_PATH_TEXT = re.compile(r"(?:^|[\s=\"'(:])(?:~?/[^/\s]|[A-Za-z]:[\\/]|file://)")
+
+
+def project(
+    record: dict[str, Any], channel: str, grants: frozenset[str] = frozenset()
+) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Return a view and field classes omitted. Never use a projection for verification."""
+    from typing import cast
+
+    if channel == "local":
+        return record, ()
+    if channel not in ("html", "mcp", "prompt"):
+        raise ValueError("Invalid disclosure channel")
+    omitted: set[str] = set()
+    protected: set[str] = set()
+    overflow = False
+
+    def remember(value: Any) -> None:
+        nonlocal overflow
+        if overflow:
+            return
+        if isinstance(value, dict):
+            for v in cast(dict[str, Any], value).values():
+                remember(v)
+        elif isinstance(value, list):
+            for v in cast(list[Any], value):
+                remember(v)
+        elif isinstance(value, str) and value:
+            if len(protected) >= 128 or len(value) > 4096:
+                overflow = True
+            else:
+                protected.add(value)
+
+    def visit(value: Any, parent: str = "") -> Any:
+        if isinstance(value, list):
+            return [visit(v, parent) for v in cast(list[Any], value)]
+        if not isinstance(value, dict):
+            if isinstance(value, str) and _PATH_TEXT.search(value):
+                omitted.add("paths")
+                return "[withheld]"
+            return value
+        result: dict[str, Any] = {}
+        for key, child in cast(dict[str, Any], value).items():
+            category = _SENSITIVE.get(key)
+            if (
+                key == "registers"
+                and isinstance(child, list)
+                and all(
+                    isinstance(reg, str) and re.fullmatch(r"[xw](?:[0-9]|[12][0-9]|30)", reg)
+                    for reg in cast(list[Any], child)
+                )
+            ):
+                result[key] = child.copy()
+                continue
+            if parent == "thread" and key == "name":
+                category = "messages"
+            if category and category not in grants:
+                omitted.add(category)
+                remember(child)
+                if key == "messages":
+                    result[key] = []
+                if key == "subtype":
+                    result[key] = None
+            elif key in _PRIVATE or (
+                not category
+                and key not in _PUBLIC_FIELDS
+                and not re.fullmatch(r"[xw](?:[0-9]|[12][0-9]|30)", key)
+            ):
+                omitted.add("private" if key in _PRIVATE else "unknown")
+                remember(child)
+            else:
+                result[key] = visit(child, key)
+        return result
+
+    view: dict[str, Any] = visit(record)
+    if record.get("kind") == "crash" and ("registers" not in grants or "messages" not in grants):
+        # Legacy summaries and fault calculations can quote raw registers indirectly.
+        trace: dict[str, Any] = view["recorded"].get("exception_backtrace") or {}
+        symbols: list[str] = [f.get("symbol") for f in trace.get("frames", []) if f.get("symbol")]
+        view["summary"] = "Crash report"
+        view["warnings"] = ["Sensitive crash details withheld. Review the original locally."]
+        for finding in view["findings"]:
+            status = finding["status"]
+            if status == "confirmed":
+                finding["text"] = " ".join(s["instruction"] for s in finding["evidence"])
+            elif status == "recorded" and symbols:
+                finding["text"] = "Exception thrown from " + symbols[0]
+                if len(symbols) > 1:
+                    finding["text"] += ". Other recorded frames include " + ", ".join(symbols[1:8])
+                symbols = []
+            else:
+                finding["text"] = "Crash details withheld. Review locally."
+        omitted.add("derived_crash_text")
+
+    # Free text can repeat a denied value under an otherwise permitted key.
+    # Limit work when many distinct secrets are present, failing closed on excess.
+    if protected or overflow:
+        numbers = {v for v in protected if re.fullmatch(r"0x[0-9a-fA-F]+", v)}
+        labels = protected - numbers
+
+        def repeats_secret(text: str) -> bool:
+            return (
+                text in protected
+                or any(v in text for v in labels if len(v) >= 4)
+                or any(v in labels for v in re.findall(r"\b\w{1,3}\b", text))
+                or any(v in numbers for v in re.findall(r"\b0x[0-9a-fA-F]+\b", text))
+            )
+
+        def scrub(value: Any, key: str = "") -> Any:
+            if isinstance(value, list):
+                return [scrub(v, key) for v in cast(list[Any], value)]
+            if isinstance(value, dict):
+                return {k: scrub(v, k) for k, v in cast(dict[str, Any], value).items()}
+            if (
+                isinstance(value, str)
+                and key
+                not in (
+                    "sha256",
+                    "uuid",
+                    "version",
+                    "tool",
+                    "kind",
+                    "format",
+                    "architecture",
+                    "status",
+                    "bytes",
+                    "address",
+                    "site",
+                    "call_site",
+                    "image_base",
+                    "preferred_base",
+                )
+                and (overflow or repeats_secret(value))
+            ):
+                return "[withheld]"
+            return value
+
+        view = scrub(view)
+    return view, tuple(sorted(omitted))
+
+
+# End shared disclosure.
+
+
 # Schema 1 producers wrote these proof groups in presentation order. Keep
 # arrays in order and break ties between other fields by name, never insertion.
 _PROOF_ORDER = {
@@ -6688,7 +6982,7 @@ class Workspace:
     def create(cls, root, images, reports=()):
         root = Path(root)
         identities = {image["sha256"]: image_identity(image) for image in images}
-        if not 1 <= len(identities) <= 32:
+        if not 1 <= len(identities) <= WorkspaceLimits.images:
             raise ValueError("Register 1–32 Apple Silicon slices")
         plan = cls._plan(identities, reports, {}, 0)
         root.mkdir(mode=0o700)
@@ -6709,7 +7003,7 @@ class Workspace:
         if not isinstance(manifest, dict) or manifest.get("format") != _WORKSPACE_VERSION:
             raise ValueError("Expected a Hopper workspace manifest")
         self.images = manifest.get("images")
-        if not isinstance(self.images, dict) or not 1 <= len(self.images) <= 32:
+        if not isinstance(self.images, dict) or not 1 <= len(self.images) <= WorkspaceLimits.images:
             raise ValueError("Invalid image registry")
         for key, image in self.images.items():
             if (
@@ -6776,8 +7070,8 @@ class Workspace:
                 continue
             total += self.file(path.name, "reports").stat().st_size
             ids.append(checked_id(path.stem))
-            if len(ids) > 256 or total > 64 << 20:
-                raise ValueError("Select at most 256 records and 64 MiB per workspace")
+            check_limit("reports", len(ids), WorkspaceLimits.reports, "Select at most 256 records")
+            check_limit("workspace_bytes", total, WorkspaceLimits.workspace_bytes, "Select at most 64 MiB per workspace")
         for rid in sorted(ids):
             yield rid, self.load(rid)
 
@@ -6805,11 +7099,10 @@ class Workspace:
             if rid in existing or rid in additions:
                 continue
             size = len(json.dumps(report, indent=2, allow_nan=False).encode()) + 1
-            if size > 8 << 20:
-                raise ValueError("Report exceeds 8 MiB")
+            check_limit("report_bytes", size, WorkspaceLimits.report_bytes, "Report exceeds 8 MiB")
             total += size
-            if len(existing) + len(additions) >= 256 or total > 64 << 20:
-                raise ValueError("Workspace is full")
+            check_limit("reports", len(existing) + len(additions) + 1, WorkspaceLimits.reports, "Workspace is full")
+            check_limit("workspace_bytes", total, WorkspaceLimits.workspace_bytes, "Workspace is full")
             additions[rid] = report
         records = {**existing, **additions}
         proofs = {rid: list(evidence(records[rid])) for rid in dict.fromkeys(ids)}
@@ -6834,9 +7127,13 @@ class Workspace:
         if ids:
             write_json(self.file("selection.json"), {"report_id": ids[-1]})
 
+    def preview_export(self):
+        """Generate the exact external view without changing the saved workspace."""
+        return self._render_index(self.records())
+
     def index(self, page=None):
         if page is None:
-            page = self._render_index(self.records())
+            page = self.preview_export()
         with atomic_output(self.file("index.html")) as out:
             out.write(page)
 
@@ -6844,7 +7141,8 @@ class Workspace:
     def _render_index(records, proofs=None):
         cards = []
         for rid, record in records:
-            r = primary_report(record)
+            view, omitted = project(record, "html")
+            r = primary_report(view)
             flow = r.get("result_flow", {})
             kind = r.get("kind") or r["tool"].removeprefix("hopper_explain_").removesuffix(".py")
             observations = [
@@ -6872,7 +7170,9 @@ class Workspace:
                 "unresolved": [*r.get("warnings", []), *flow.get("limitations", [])],
                 "sha256": r["image"]["sha256"],
             }
-            steps = proofs[rid] if proofs and rid in proofs else list(evidence(record))
+            if omitted:
+                row["unresolved"].append("Withheld " + ", ".join(omitted))
+            steps = proofs[rid] if not omitted and proofs and rid in proofs else list(evidence(view))
             cards.append(card(row, steps, len(cards) + 1))
         return render_page(cards)
 

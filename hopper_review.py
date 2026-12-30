@@ -14,7 +14,10 @@ from xml.etree import ElementTree as ET
 import hopper_crash as crashes
 import hopper_object as objects
 from _review_page import card, render_page
-from _workspace import evidence, primary_report
+from _workspace import evidence, primary_report, project, report_digest
+from src.hopper_core.codec import read_report
+from src.hopper_core.comparison import comparability
+from src.hopper_core.limits import WorkspaceLimits
 from hopper_explain_call import (
     AnalysisContext,
     _check_investigation_evidence,
@@ -22,7 +25,6 @@ from hopper_explain_call import (
     _image_mapping,
     _investigation_address,
     _investigation_header,
-    _read_record,
     atomic_output,
     branch_report,
     check_outputs,
@@ -43,7 +45,7 @@ TOOLS["hopper_crash.py"] = "crash"
 
 
 def read(path, *, preserve=False):
-    data = _read_record(path)
+    data = read_report(Path(path)).record()
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("tool"), str)
@@ -196,7 +198,7 @@ def records(inputs, *, preserve=False):
                 continue
             seen.add(resolved)
             total += file.stat().st_size
-            if len(seen) > 256 or total > 64 << 20:
+            if len(seen) > WorkspaceLimits.reports or total > WorkspaceLimits.workspace_bytes:
                 raise ValueError("Select at most 256 records and 64 MiB per review")
             try:
                 yield file, read(file, preserve=preserve)
@@ -504,6 +506,7 @@ def compare(before, after):
         return [json.loads(k) for k in sorted(delta.elements())]
 
     a, b = index(before), index(after)
+    assessment = comparability(before, after, bool(ambiguous))
     return {
         "before": site(before),
         "after": site(after),
@@ -516,7 +519,9 @@ def compare(before, after):
             else {}
         ),
         "relocated": site(before) != site(after),
-        "changed": a != b or bool(ambiguous),
+        "changed": a != b or assessment["review_required"],
+        "observations_changed": a != b,
+        "comparability": assessment,
         "added": unpack(b - a),
         "removed": unpack(a - b),
     }
@@ -604,11 +609,14 @@ def verify(binary, inputs):
 def page(inputs, output=None):
     """Render a portable review. No filenames or saved values enter the script."""
     cards = []
-    for path, report in records(inputs):
+    for path, record in records(inputs, preserve=True):
         if output is not None:
             check_outputs(path, output)
-        row = describe_record(path, report)
-        cards.append(card(row, list(evidence(report)), len(cards) + 1))
+        view, omitted = project(record, "html")
+        row = describe_record(report_digest(record), primary_report(view))
+        if omitted:
+            row["unresolved"].append("Withheld " + ", ".join(omitted))
+        cards.append(card(row, list(evidence(view)), len(cards) + 1))
     return render_page(cards)
 
 

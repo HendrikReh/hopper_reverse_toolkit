@@ -65,6 +65,7 @@ struct Report: Decodable, Identifiable, Sendable {
         let address = isObject ? "slice file offset \(step.address)" : step.address
         return
             "Hopper report \(id) · \(arch) \(location) · evidence #\(step.ref) · \(address) \(step.instruction) [\(step.bytes)]"
+            + (step.evidence_id.map { " · evidence ID " + $0 } ?? "")
     }
 
     var prompt: String {
@@ -79,7 +80,7 @@ struct Report: Decodable, Identifiable, Sendable {
             (\(arch), \(location)). Use hrt_inspect with that report_id and detail "evidence". \
             If it is missing, stop and check the workspace. Explain the findings and limitations. \
             \(instruction) Cite each claim with the report ID, evidence step and address. \
-            Use hrt_get_evidence and hrt_search for supporting instructions and related reports. \
+            Use hrt_get_evidence for supporting instructions. Stay within the authorized report scope. \
             Distinguish saved candidates from verified behavior.
             """
     }
@@ -88,6 +89,7 @@ struct Report: Decodable, Identifiable, Sendable {
 struct Step: Decodable, Identifiable, Sendable {
     let ref: Int
     let address, bytes, instruction: String
+    let evidence_id: String?
     var id: Int { ref }
 }
 
@@ -502,7 +504,7 @@ actor Engine {
         }.value
     }
 
-    nonisolated func setup(for folder: URL, claude: Bool) -> String {
+    nonisolated func setup(for folder: URL, reportID: String, claude: Bool) -> String {
         guard let python else { return "Python 3.10 or later is required." }
         let env = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Hopper Investigations/mcp-env")
@@ -513,7 +515,7 @@ actor Engine {
         return """
             \(shellQuote(python)) -m venv \(shellQuote(env.path)) &&
             \(py) -m pip install -r \(sdk) &&
-            \(add) hopper-rt -- \(py) -E -s -B \(server) serve \(shellQuote(folder.path)) --saved-only
+            \(add) hopper-rt -- \(py) -E -s -B \(server) serve \(shellQuote(folder.path)) --report \(shellQuote(reportID))
             """
     }
 }

@@ -37,6 +37,7 @@ def main() -> None:
     parser = MarkdownIt()
     sources = [
         ROOT / "README.md",
+        ROOT / "SECURITY.md",
         ROOT / "CONTRIBUTING.md",
         ROOT / "tests/fixtures/compatibility/README.md",
         *sorted((ROOT / "docs").rglob("*.md")),

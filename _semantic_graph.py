@@ -5,9 +5,18 @@ from __future__ import annotations
 from _hopper_utils import identifier, links
 from hopper_explain_call import STUB_SECTIONS, TraceLimit, indirect_call, reachable
 
-MAX_SITES = 8192
-MAX_EXPLANATIONS = 128
-MAX_METHODS = 64
+from src.hopper_core.limits import AnalysisBudget, truncation
+
+MAX_SITES = AnalysisBudget.sites
+MAX_EXPLANATIONS = AnalysisBudget.explanations
+MAX_METHODS = AnalysisBudget.candidates
+
+
+def exhausted(data, name, maximum):
+    limits = data.setdefault("truncations", [])
+    item = truncation(name, maximum)
+    if item not in limits:
+        limits.append(item)
 
 DISPATCH_ROLES = {
     "swift_protocol": "protocol witness",
@@ -293,10 +302,13 @@ def discover_calls(data, ctx, slide):
     """Hopper can omit calls with no xrefs. Require both a verified start and a reported block."""
     known = {e["call_site"] for e in data["calls"] if e.get("call_site")}
     warnings = data.setdefault("warnings", [])
-    budget = 4 << 20
+    budget = AnalysisBudget.discovery_bytes
     count = 0
     for i, func in enumerate(data["functions"]):
-        if i >= MAX_SITES or budget <= 0 or count >= MAX_EXPLANATIONS:
+        if i >= AnalysisBudget.discovery_functions or budget <= 0 or count >= AnalysisBudget.discovery_sites:
+            name = ("discovery_functions" if i >= AnalysisBudget.discovery_functions else
+                    "discovery_bytes" if budget <= 0 else "discovery_sites")
+            exhausted(data, name, getattr(AnalysisBudget, name))
             warnings.append("Additional indirect call discovery reached its scan limit")
             return
         blocks = func.get("basic_blocks")
@@ -312,6 +324,7 @@ def discover_calls(data, ctx, slide):
             words = flow.words(entry)
             budget -= 4 * len(words)
             if budget < 0:
+                exhausted(data, "discovery_bytes", AnalysisBudget.discovery_bytes)
                 warnings.append("Additional indirect call discovery reached its byte limit")
                 return
             spans = [
@@ -325,7 +338,8 @@ def discover_calls(data, ctx, slide):
                 site = hex(pc + slide)
                 if site in known or not any(a <= pc and pc + 4 <= b for a, b in spans):
                     continue
-                if count >= MAX_EXPLANATIONS:
+                if count >= AnalysisBudget.discovery_sites:
+                    exhausted(data, "discovery_sites", AnalysisBudget.discovery_sites)
                     warnings.append("Additional indirect call discovery reached its site limit")
                     return
                 known.add(site)
@@ -363,6 +377,7 @@ def analyze_sites(data, ctx=None):
     warnings = data.setdefault("warnings", [])
     explanations = 0
     data.pop("discovered_calls", None)
+    data.pop("truncations", None)
     discovered = []
     if ctx:
         discovered = list(discover_calls(data, ctx, slide))
@@ -376,6 +391,7 @@ def analyze_sites(data, ctx=None):
             hopper_edge(call, stubs)
         report = {}
         if ctx and i == MAX_SITES:
+            exhausted(data, "sites", MAX_SITES)
             warnings.append(f"Binary analysis limited to {MAX_SITES} grouped calls")
         if ctx and i < MAX_SITES and call.get("call_site"):
             try:
@@ -397,10 +413,12 @@ def analyze_sites(data, ctx=None):
                             )
                             > MAX_METHODS
                         ):
+                            exhausted(data, "candidates", MAX_METHODS)
                             warnings.append(
                                 f"Candidate list limited to {MAX_METHODS} at {call['call_site']}"
                             )
                     elif explanations == MAX_EXPLANATIONS + 1:
+                        exhausted(data, "explanations", MAX_EXPLANATIONS)
                         warnings.append(
                             f"Stub and register analysis limited to {MAX_EXPLANATIONS} calls"
                         )

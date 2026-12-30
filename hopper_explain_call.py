@@ -28,6 +28,69 @@ FAT_FORMATS = {
 }
 
 
+# Shared domain limits (edit in src/hopper_core/limits.py).
+class DomainError(ValueError):
+    code = "invalid_request"
+    recovery = "Check the selected report and request parameters."
+
+
+class UnsupportedPattern(DomainError):
+    code = "unsupported_pattern"
+    recovery = "Select a supported operation or inspect the original evidence."
+
+
+class SliceUnavailable(UnsupportedPattern):
+    code = "slice_unavailable"
+    recovery = "Select an architecture present in the supplied image."
+
+
+class LimitExceeded(DomainError):
+    code = "limit_exceeded"
+    recovery = "Reduce the requested scope or page the response."
+
+    def __init__(self, limit: str, maximum: int, message: str):
+        super().__init__(message)
+        self.limit = limit
+        self.maximum = maximum
+
+
+class WorkspaceLimits:
+    images = 32
+    reports = 256
+    report_bytes = 8 << 20
+    workspace_bytes = 64 << 20
+    note_bytes = 64 << 10
+    response_bytes = 512 << 10
+    live_reports = 16
+    page_items = 64
+
+
+class AnalysisBudget:
+    sites = 8192
+    explanations = 128
+    candidates = 64
+    discovery_functions = 8192
+    discovery_bytes = 4 << 20
+    discovery_sites = 128
+    alternatives = 16
+
+
+def check_limit(
+    name: str, amount: int, maximum: int, message: str = "Request exceeds budget"
+) -> None:
+    if type(amount) is not int or amount < 0:
+        raise DomainError("Invalid count")
+    if amount > maximum:
+        raise LimitExceeded(name, maximum, message)
+
+
+def truncation(limit: str, maximum: int) -> dict[str, str | int]:
+    return {"reason": "limit_exceeded", "coverage": "truncated", "limit": limit, "maximum": maximum}
+
+
+# End shared domain limits.
+
+
 def slice_ranges(file):
     size = file.seek(0, 2)
     file.seek(0)
@@ -112,7 +175,7 @@ def select_image(path, arch=None, segment=None):
                 raise ValueError("A __TEXT mapping and build UUID are required")
             matches.append((start, length, cpu, subtype, name, preferred, identifier, header))
         if len(matches) != 1:
-            raise ValueError(
+            raise SliceUnavailable(
                 "Expected one matching Mach-O slice. Check the document or select --arch"
             )
         start, length, cpu, subtype, name, preferred, identifier, header = matches[0]
@@ -3988,13 +4051,34 @@ def _calculate_result(
     return row
 
 
-def _result_identity(candidate):
+# Shared candidate identity (edit in src/hopper_core/identity.py).
+def _result_identity(candidate: dict[str, Any]) -> dict[str, Any]:
     """Distinguish destinations within one site's dispatch mechanism."""
-    return {key: candidate[key] for key in (
-        "implementation", "entry", "caller", "type", "declaring_type", "method_index",
-        "protocol", "requirement_index", "witness_table", "slot_address", "slot_offset",
-        "context", "capture_values", "signing",
-    ) if key in candidate}
+    return {
+        key: candidate[key]
+        for key in (
+            "implementation",
+            "entry",
+            "caller",
+            "receiver",
+            "type",
+            "declaring_type",
+            "method_index",
+            "protocol",
+            "requirement_index",
+            "witness_table",
+            "slot_address",
+            "slot_offset",
+            "selector",
+            "context",
+            "capture_values",
+            "signing",
+        )
+        if key in candidate
+    }
+
+
+# End shared candidate identity.
 
 
 def _matches_result(row, candidate):
@@ -4171,7 +4255,8 @@ def analyze_result(ctx, site, report, caller):
         for row in _result_paths(ctx, flow, site, report, selected, limits):
             row.setdefault("call_site", report["call_site"])
             if row not in alternatives:
-                if len(alternatives) >= 16:
+                if len(alternatives) >= AnalysisBudget.alternatives:
+                    result["truncations"] = [truncation("alternatives", AnalysisBudget.alternatives)]
                     raise TraceLimit("Result alternative limit")
                 alternatives.append(row)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
@@ -4613,19 +4698,81 @@ def call_dialog(report):
 
 
 # Shared investigation record (edit in _investigation.py, then run tools/sync_hopper.py).
-_INVESTIGATION_LIMIT = 8 << 20
+# Shared schema reader (edit in src/hopper_core/compat.py).
+REPORT_LIMIT = WorkspaceLimits.report_bytes
 
 
-def _investigation_header(record, tool="hopper_explain_call.py"):
+def require_record(value: object) -> dict[str, Any]:
+    from typing import cast
+
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON record")  # noqa: TRY004 - wire format error
+    return cast(dict[str, Any], value)
+
+
+def validate_header(value: object, tool: str = "hopper_explain_call.py") -> None:
+    record = require_record(value)
     if (
-        not isinstance(record, dict)
-        or record.get("tool") != tool
+        record.get("tool") != tool
         or type(record.get("schema_version")) is not int
-        or record["schema_version"] != SCHEMA_VERSION
+        or record["schema_version"] != 1
         or not isinstance(record.get("version"), str)
         or not re.fullmatch(r"\d+\.\d+\.\d+", record["version"])
     ):
-        raise ValueError("Expected a versioned Explain This Call investigation")
+        raise ValueError("Expected a versioned Explain This Call investigation (schema 1)")
+
+
+def compatibility_fields(
+    old: dict[str, Any], new: dict[str, Any], key: str, version: str
+) -> set[str]:
+    """Only allow missing fields added after the saved producer version."""
+    ignore: set[str] = set()
+    if "schema_version" in new:
+        ignore.update(("version", "analysis_state", "hopper", "previous", "target_name"))
+        if str(old.get("version")).startswith("1.10."):
+            ignore.update({"result_flow", "selected_caller"} - old.keys())
+    if key == "result_flow" and version.startswith(("1.10.", "1.11.")):
+        ignore.update({"callee_results", "replay_limit"} - old.keys())
+    if version.startswith(("1.", "2.0.")):
+        if "schema_version" in new:
+            ignore.update({"layout", "capture", "representation"} - old.keys())
+        if "owner" in new and "offset" in new:
+            ignore.update({"type_kind"} - old.keys())
+    return ignore
+
+
+def parse_payload(raw: bytes) -> Any:
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError("Duplicate JSON key in investigation")
+        return record
+
+    def integer(token: str) -> int:
+        if len(token) > 32:
+            raise ValueError("Oversized integer in investigation")
+        return int(token)
+
+    def invalid_number(token: str) -> int:
+        raise ValueError("Expected an integer in investigation")
+
+    check_limit("report_bytes", len(raw), REPORT_LIMIT, "Investigation exceeds 8 MiB")
+    try:
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=unique,
+            parse_int=integer,
+            parse_constant=invalid_number,
+            parse_float=invalid_number,
+        )
+    except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("Invalid investigation JSON") from error
+
+
+# End shared schema reader.
+
+_investigation_header = validate_header
+_INVESTIGATION_LIMIT = REPORT_LIMIT
 
 
 def make_investigation(report, candidate=None, destination=None):
@@ -5711,38 +5858,12 @@ def describe_function(report):
 def _read_record(path):
     import stat
 
-    def unique(pairs):
-        record = dict(pairs)
-        if len(record) != len(pairs):
-            raise ValueError("Duplicate JSON key in investigation")
-        return record
-
-    def integer(token):
-        if len(token) > 32:
-            raise ValueError("Oversized integer in investigation")
-        return int(token)
-
-    def invalid_number(token):
-        raise ValueError("Expected an integer in investigation")
-
     path = Path(path)
     if not stat.S_ISREG(path.stat().st_mode):
         raise ValueError("Select an investigation JSON file")
     with path.open("rb") as stream:
         raw = stream.read(_INVESTIGATION_LIMIT + 1)
-    if len(raw) > _INVESTIGATION_LIMIT:
-        raise ValueError("Investigation exceeds 8 MiB")
-    try:
-        data = json.loads(
-            raw.decode("utf-8"),
-            object_pairs_hook=unique,
-            parse_int=integer,
-            parse_constant=invalid_number,
-            parse_float=invalid_number,
-        )
-    except (RecursionError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ValueError("Invalid investigation JSON") from error
-    return data
+    return parse_payload(raw)
 
 
 def _read_investigation(path):
@@ -5814,24 +5935,9 @@ def _check_investigation_evidence(saved, fresh, slide, file_delta, field="call")
         if type(old) is not type(new):
             return False
         if isinstance(new, dict):
-            ignore = set()
-            if "schema_version" in new:
-                ignore.update(
-                    ("version", "analysis_state", "hopper", "previous", "target_name")
-                )
-                # 1.10 predates result_flow and the explicit caller field.
-                if not isinstance(old.get("version"), str):
-                    return False
-                if old["version"].startswith("1.10."):
-                    ignore.update({"result_flow", "selected_caller"} - old.keys())
-            if key=="result_flow" and saved.get("version","").startswith(("1.10.","1.11.")):
-                ignore.update({"callee_results","replay_limit"} - old.keys())
-            if saved.get("version","").startswith(("1.","2.0.")):
-                if "schema_version" in new:
-                    # Rich layout and tag evidence was added in 2.1.
-                    ignore.update({"layout","capture","representation"} - old.keys())
-                if "owner" in new and "offset" in new:
-                    ignore.update({"type_kind"} - old.keys())
+            if "schema_version" in new and not isinstance(old.get("version"), str):
+                return False
+            ignore = compatibility_fields(old, new, key, saved.get("version", ""))
             if old.keys() - ignore != new.keys() - ignore:
                 return False
             for name in new.keys() - ignore:

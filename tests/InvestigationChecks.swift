@@ -235,7 +235,10 @@ struct InvestigationChecks {
                 "0x100000f28", "0x100000f30", "0x100000f38", "0x1000014c0", "0x1000014cc",
             ])
         precondition(snapshot.slices(matching: "no_such_site").isEmpty)
+        let setup = engine.setup(for: folder, reportID: report.id, claude: false)
+        precondition(setup.contains("--report") && setup.contains(report.id) && !setup.contains("--saved-only"))
         let cite = report.citation(detail.steps[1])
+        precondition(cite.contains(detail.steps[1].evidence_id!))
         precondition(cite.contains(report.id) && cite.contains("#2") && cite.contains("0x1000014d0"))
         precondition(report.prompt.contains(report.id) && report.prompt.contains("hrt_get_context"))
         precondition(shellQuote("a b'c") == "'a b'\\''c'")

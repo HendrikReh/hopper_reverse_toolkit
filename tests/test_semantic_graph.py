@@ -251,6 +251,9 @@ class SemanticGraphTests(unittest.TestCase):
                         "basic_blocks": [{"start": "0x10", "end": "0x14"}]}]}
                 logical = list(analyze_sites(data, ctx))
                 self.assertEqual(len(data["calls"]), count)
+                if count >= 8192:
+                    self.assertIn({"limit": "sites", "maximum": 8192, "coverage": "truncated",
+                                   "reason": "limit_exceeded"}, data["truncations"])
                 self.assertEqual(logical[0]["evidence"]["source"], "Hopper")
                 self.assertNotIn("discovered", logical[0]["evidence"])
                 for site in (data["discovered_calls"][0], logical[-1]):
