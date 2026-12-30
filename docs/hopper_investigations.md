@@ -6,6 +6,8 @@ Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the t
 
 ## Install the Mac app
 
+This guide covers 2.6.0 (unreleased). To try the version 2 workspace features, [build the app from this checkout](#build-and-launch).
+
 [Download Hopper Investigations 2.5.1](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.5.1/Hopper-Investigations-2.5.1-arm64.zip) for Apple Silicon, macOS 14 or later and Python 3.10+. The app is signed with Developer ID and notarized by Apple. [Check the SHA-256 checksum](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.5.1/SHA256SUMS.txt), unzip the archive and move **Hopper Investigations.app** to `/Applications`.
 
 ## Build and launch

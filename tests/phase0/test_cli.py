@@ -10,7 +10,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from _apple import VERSION
 from adapters.cli import commands
+from src.hopper_core.reports import report_digest
 from tests.phase0.test_baseline import ARCHIVE, ROOT, STATE
 
 
@@ -42,7 +44,7 @@ class Launcher(unittest.TestCase):
             self.assertEqual(len(result["steps"]), 33)
 
     def test_groups_and_failures(self):
-        self.assertIn("hrt ", run("hrt", "--version").stdout)
+        self.assertEqual(run("hrt", "--version").stdout.strip(), f"hrt {VERSION}")
         self.assertIn("serve", run("hrt", "mcp", "--help").stdout)
         self.assertIn("flowchart", run("hrt", "graph", ARCHIVE / "decision.json").stdout)
         for args in (["inspect", "PRIVATE_PATH", "0"], ["explain", "PRIVATE_KIND", "foo", "-1"]):
@@ -108,10 +110,13 @@ class InProcess(unittest.TestCase):
             self.invoke("explain", "value", STATE, "0", code=2)
             saved = root / "live.json"
             args = [STATE, "0x1000014cc", "--arch", "arm64e"]
-            self.assertEqual(
-                json.loads(self.invoke("inspect", *args, "--format", "json", "--out-json", saved)),
-                source,
+            # Schema 1 includes the producer version in the report digest.
+            expected = {**json.loads(report.read_bytes()), "version": VERSION}
+            inspected = json.loads(
+                self.invoke("inspect", *args, "--format", "json", "--out-json", saved)
             )
+            self.assertEqual(json.loads(saved.read_bytes()), expected)
+            self.assertEqual(inspected, {**source, "report_id": report_digest(expected)})
             self.assertTrue(self.invoke("explain", "decision", *args))
             self.assertEqual(
                 json.loads(self.invoke("report", "verify", saved, "--binary", STATE))["status"],

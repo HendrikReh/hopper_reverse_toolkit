@@ -7,11 +7,35 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import export_graphml
+import generate_c4_architecture
+import generate_mermaid
+import json_to_mermaid_architecture
+from _apple import VERSION
 from tools.install_hopper import SCRIPTS
 from tools.sync_hopper import PROGRAMS, ROOT, build
 
 
 class Distribution(unittest.TestCase):
+    def test_producer_versions(self):
+        if sys.version_info >= (3, 11):
+            import tomllib
+
+            project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+            packages = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+            locked = [p["version"] for p in packages if p["name"] == project["name"]]
+            self.assertEqual(project["version"], VERSION)
+            self.assertEqual(locked, [VERSION])
+
+        for module in (
+            export_graphml,
+            generate_c4_architecture,
+            generate_mermaid,
+            json_to_mermaid_architecture,
+        ):
+            with self.subTest(producer=module.__name__):
+                self.assertEqual(module.VERSION, VERSION)
+
     def test_clean_builds_and_menu_entries(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -34,7 +58,7 @@ class Distribution(unittest.TestCase):
                     self.assertFalse((root / filename).exists())
                     # No path, package, MCP SDK, or application checkout on sys.path.
                     result = subprocess.run(
-                        [sys.executable, "-I", "-B", "-S", "-c", MENU],
+                        [sys.executable, "-I", "-B", "-S", "-c", MENU, VERSION],
                         cwd=root,
                         input=content,
                         text=True,
@@ -62,5 +86,6 @@ except RuntimeError as err:
     if str(err)!="No active Hopper document.":
         raise
 assert Document.calls and scope['HAS_HOPPER']
+assert scope['VERSION'] == sys.argv[1]
 assert '__file__' not in scope
 """
