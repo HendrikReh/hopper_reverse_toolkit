@@ -40,7 +40,8 @@ jobs:
           python3 -B -S hopper_toolkit.py --help
 
   apple:
-    runs-on: macos-15
+    # The stripped Swift fixture checks depend on compiler and linker output.
+    runs-on: macos-26
     timeout-minutes: 35
     env:
       UV_PYTHON: "3.13"
@@ -54,7 +55,8 @@ jobs:
       - name: Check native prerequisites
         run: |
           test "$(uname -m)" = arm64
-          xcrun --find swiftc
+          xcodebuild -version
+          xcrun swiftc --version
           xcrun --find dyld_info
           python -m pip install uv==0.10.11 rust-just==1.43.1
           just setup
