@@ -3,7 +3,6 @@
 import re
 from typing import Any
 
-# Shared disclosure (edit in src/hopper_core/disclosure.py).
 _WIRE_KEYS = """
 across_calls address alternatives analysis_state analysis_version app_build app_version arch
 architecture argument argument_sources assumptions authentication backtrace base basis binding
@@ -186,9 +185,6 @@ def project(
 
         view = scrub(view)
     return view, tuple(sorted(omitted))
-
-
-# End shared disclosure.
 
 
 def diagnostic(event: str, counts: dict[str, Any]) -> dict[str, Any]:

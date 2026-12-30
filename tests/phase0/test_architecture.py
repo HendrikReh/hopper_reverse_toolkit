@@ -23,9 +23,9 @@ LEGACY = {
     "enrich_hopper_exports": "hopper_explain_call hopper_export_callgraph hopper_export_rust_analysis",
     "hopper_crash": "hopper_explain_call",
     "hopper_object": "hopper_explain_call",
-    "hopper_review": "hopper_crash hopper_explain_call hopper_explain_memory hopper_explain_value hopper_object hopper_toolkit",
-    "hopper_mcp": "hopper_crash hopper_object hopper_review hopper_toolkit",
-    "investigations": "hopper_crash hopper_explain_call hopper_mcp hopper_object hopper_review",
+    "_services": "hopper_crash hopper_explain_call hopper_explain_memory hopper_explain_value hopper_object hopper_toolkit",
+    "hopper_mcp": "hopper_object hopper_toolkit",
+    "investigations": "hopper_crash hopper_explain_call",
 }
 
 

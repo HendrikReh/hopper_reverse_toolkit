@@ -1,6 +1,6 @@
 # Contributing to Hopper
 
-The [engineering specification](docs/engineering/specification.md) describes the target architecture. This guide describes the working Phase 0 tools. Find work with `bd ready --label hrt-engineering --type task` and inspect the issue before claiming it. Keep current task state in Beads.
+The [engineering specification](docs/engineering/specification.md) describes the target architecture. This guide describes the current development tools. Find work with `bd ready --label hrt-engineering --type task` and inspect the issue before claiming it. Keep current task state in Beads.
 
 ## Reproducing the environment
 
@@ -18,9 +18,9 @@ Each checkout owns its .venv, build, .coverage and test caches. Do not copy a vi
 
 | Recipe | Purpose |
 |---|---|
-| `just check-local` | Ruff lint and format checks, Pyright, local Markdown targets, generated sections and portable tests |
+| `just check-local` | Ruff lint and format checks, Pyright, local Markdown targets, generated scripts and portable tests |
 | `just format` | Fix and format new modules, engineering tools and Phase 0 tests only |
-| `just generate` and `just check-generated` | Update embedded copies with tools/sync_hopper.py and check for drift |
+| `just generate` and `just check-generated` | Build all ten scripts with tools/sync_hopper.py and check for drift |
 | `just test-architecture` | Check dependency direction, cycles and schema 1 identity without site packages |
 | `just test-compatibility` | Read [frozen fixtures](tests/fixtures/compatibility/README.md) using the standard library |
 | `just test-mcp` | Run the full MCP tests with the SDK installed on a Mac |
@@ -30,17 +30,24 @@ Each checkout owns its .venv, build, .coverage and test caches. Do not copy a vi
 
 Equivalent commands include `uv run --locked --all-groups python -m pytest -q -rsx`, `uv run --locked --all-groups pyright`, `python3 tools/sync_hopper.py` and `python3 -B tools/build_app.py --local`. Existing `python3 -m unittest` remains available. The property test skips when Hypothesis is unavailable. Use the portable subset from the [README](README.md#development) on other hosts.
 
-## Ownership during extraction
+## Source ownership
 
-| Current source | Responsibility and destination |
+| Source | Responsibility |
 |---|---|
-| src/hopper_core/reports.py | Canonical schema 1 ID validation and digest encoding. The generator embeds this section in _workspace.py and then hopper_toolkit.py. |
-| _apple.py and hopper_explain_call.py | Image selection and instruction semantics moving to binary and architecture modules |
-| _expressions.py, _scenarios.py, _result_flow.py and _dispatch.py | Expression, correlated outcome and dispatch analysis moving to providers |
-| _investigation.py and _workspace.py | Historical readers and workspace operations moving to report and persistence modules |
-| hopper_review.py and hopper_mcp.py | Shared operations moving to services. CLI and transport entry points remain adapters. |
-| investigations.py and macOS/ | Private bridge and native presentation. The bridge's dependency on MCP is recorded as legacy debt. |
-| tools/sync_hopper.py | Build-time composition. Never edit generated copies of the report contract. |
+| `src/hopper_core/` | Versioned readers, report IDs, claim and evidence contracts, disclosure, limits, provider registry and shared presentation |
+| `src/hopper_core/binary.py` and `architectures/arm64.py` | Instruction spans, branch targets, memory operations and register effects |
+| `src/hopper_core/analysis/` | Correlated outcomes, memory lifetimes, function summaries and context-specific reuse |
+| `_apple.py`, `_dispatch.py` and `_swift_metadata.py` | Image selection, Apple tools, dispatch and metadata |
+| `_expressions.py`, `_scenarios.py`, `_swift_layout.py` and `_result_flow.py` | Bounded evaluation, replay, Swift fields and return calculations |
+| `_investigation.py` and `_workspace.py` | Investigation verification and local persistence |
+| `_services.py` | Shared bindings for the review CLI, MCP server and native bridge |
+| `adapters/hopper/` | Host bindings, trace execution, selection and analysis views, menu actions and exporter helpers |
+| `adapters/hopper/entries/` | Ten launchers with their original CLI and menu behavior |
+| `tools/sync_hopper.py` | Ordered source manifest and complete standalone builds |
+
+Each generated file lists the source modules it embeds. Edit those modules and regenerate the entire file. The generator removes module docstrings and local imports supplied by the bundle. Keep import-time dependencies explicit and put the entry point last. Run `python3 tools/sync_hopper.py --out build/scripts` to stage a clean build and add `--check` to detect missing or changed files. The [installer](tools/install_hopper.py) retains the menu filenames and backs up changed scripts during an explicit upgrade.
+
+The [registry](src/hopper_core/providers.py) maps built-in kinds to schema readers, input types and operations. When extending it, add the source binding in `_services.py` and exercise validation, unsupported requests, disclosure and evidence ordering. A workspace supplies data only. Keep its path off the module search path.
 
 Core code imports the standard library and other core modules only. Keep report contracts independent of persistence and adapters independent of each other. The AST check follows static imports including local and relative imports. It rejects cycles and compares legacy dependencies with an exact set. Delete an allowance when the corresponding import disappears. A new exemption requires architectural review. Dynamic imports require manual inspection.
 
@@ -50,6 +57,6 @@ To revise a consequential decision, add a numbered record in [docs/decisions](do
 
 The portable CI job runs Python 3.10 and 3.13 on Linux. The Apple job requires arm64, Swift, Clang and dyld_info from the Apple command line tools. It runs the complete test suite including real MCP transport, measures branches and builds the local app. Both jobs use read-only repository permissions. Ad hoc packaging needs no distribution credentials. Release signing, notarization and publication are outside the PR workflow.
 
-Ruff checks the new core, Phase 0 tests and engineering scripts. Pyright checks the core and Markdown checker in strict mode with a Python 3.10 target. Migrate additional files into this baseline as ownership moves. Coverage excludes tests, tooling and the ten mixed generated script files. This omits canonical logic still in those scripts. Report it as partial coverage during extraction. The proposed targets in [qualification](docs/engineering/qualification.md) remain advisory until measured.
+Ruff checks the new core, Phase 0 tests and engineering scripts. Pyright checks the core and Markdown checker in strict mode with a Python 3.10 target. Migrate additional files into this baseline as ownership moves. Coverage excludes tests, tooling and the ten generated script files. Execution inside embedded copies does not count toward coverage of the canonical source modules. The proposed targets in [qualification](docs/engineering/qualification.md) remain advisory until measured.
 
 The three Phase 0 reproductions now run as ordinary regressions. Never refresh the historical files to make a regression pass.

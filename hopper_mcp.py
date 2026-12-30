@@ -8,14 +8,15 @@ import threading
 from collections import OrderedDict
 from dataclasses import asdict
 
-from src.hopper_core.claims import coverage, origin, unknown, verification
-from src.hopper_core.evidence import Kind, citations, finding_graph
+from src.hopper_core.claims import verification
+from src.hopper_core.evidence import Kind, finding_graph
 from pathlib import Path
 from typing import Any, Literal
 
-import hopper_crash as crashes
 import hopper_object as objects
-import hopper_review as review
+import _services as review
+from _services import images, initialize, steps, cited_steps, summarize, observations, explain_claims
+from src.hopper_core.providers import Operation, for_report, resolve, UnsupportedOperation
 import hopper_toolkit as h
 from _workspace import (
     Workspace,
@@ -28,73 +29,6 @@ from _workspace import (
 
 Detail = Literal["summary", "evidence", "full"]
 Reply = dict[str, Any]
-
-
-def images(paths):
-    for path in paths:
-        relocatable = objects.identities(path)
-        if relocatable:
-            for image in relocatable.values():
-                yield path, image
-            continue
-        found = False
-        for arch in ("arm64", "arm64e"):
-            try:
-                image, _ = h.select_image(path, arch)
-            except h.SliceUnavailable:
-                continue
-            found = True
-            yield path, image
-        if not found:
-            raise ValueError("Select an arm64 or arm64e image")
-
-
-def initialize(root, paths, extra_reports=()):
-    items = list(images(paths))
-    h.check_limit("images",len(items),h.WorkspaceLimits.images,"Register at most 32 Apple Silicon slices")
-    reports = [
-        objects.inventory(path, image)
-        for path, image in items
-        if image["format"] == objects.FORMAT
-    ]
-    return Workspace.create(root, [image for _, image in items], [*reports, *extra_reports])
-
-
-def steps(report):
-    # Cite the selected comparison and all of its effects before the longer
-    # producer trace. References keep the same numbering across detail levels.
-    rows = list(review.evidence(report))
-    report = primary_report(report)
-    site = review.site(report)
-    focus = [
-        site,
-        *(s["address"] for s in report.get("effects", [])),
-        *(s["address"] for s in report.get("across_calls", [])),
-    ]
-    priority = {a: i for i, a in reversed(list(enumerate(focus)))}
-    rows.sort(key=lambda row: priority.get(row[0], len(focus)))
-    # Without a site, a crash report has no bytes to cite.
-    if site and not any(addr == site for addr, _, _ in rows):
-        rows.insert(0, (site, report["bytes"], report.get("mnemonic") or "Selected instruction"))
-    return [
-        {"ref": i, "address": a, "bytes": "0x" + b, "instruction": op}
-        for i, (a, b, op) in enumerate(rows, 1)
-    ]
-
-
-def cited_steps(record):
-    return citations(primary_report(record), steps(record))
-
-
-def explain_claims(report, findings):
-    for finding in findings:
-        finding["origin"] = origin(finding["status"]).value
-        if finding["status"] == "unknown":
-            finding["unknown"] = asdict(unknown(
-                "missing_input" if not finding["refs"] else "unresolved",
-                (finding["text"],), tuple(finding["refs"]), review.site(report) or None,
-            ))
-    return coverage(report).value
 
 
 def page(items, offset, limit, key):
@@ -111,93 +45,6 @@ def page(items, offset, limit, key):
         "total": len(items),
         "next_offset": end if end < len(items) else None,
     }
-
-
-def observations(report):
-    dispatch = report.get("dispatch")
-    if dispatch:
-        yield "Runtime target unknown", {**dispatch, "status": "unknown"}
-        for choice in dispatch["candidates"]:
-            yield (
-                choice.get("type", "Implementation")
-                + " → "
-                + str(choice.get("implementation", "?")),
-                {"status": "candidate", **choice},
-            )
-    yield from review.facts(report)
-    for reg, row in sorted(report.get("flow", {}).get("inputs", {}).items()):
-        yield f"{reg} = {row.get('value', row.get('reason', '?'))}", row
-
-
-def summarize(report, proof):
-    if report.get("kind") == "object":
-        # Paired relocations can describe the same file offset. Cite the
-        # precise record rather than looking it up by address alone.
-        findings = [{"text": report["summary"], "status": "confirmed", "refs": []}]
-        findings.extend(
-            {"text": row["instruction"][:320], "status": "confirmed", "refs": [row["ref"]]}
-            for row in proof[:19]
-        )
-        limits = list(review.limits(report))
-        if len(proof) > 19:
-            limits.append("Summary truncated. Page through the remaining evidence.")
-        return findings, limits
-    if report.get("kind") == "crash":
-        # Facts recorded by macOS have no bytes in the binary, so they cite no step.
-        cited = {(s["address"], s["instruction"]): s["ref"] for s in proof}
-        findings = [
-            {
-                "text": row["text"][:640],
-                "status": row["status"],
-                "refs": [cited[e["address"], e["instruction"]] for e in row["evidence"]],
-            }
-            for row in report["findings"][:20]
-        ]
-        limits = list(review.limits(report))
-        if len(report["findings"]) > 20:
-            limits.append("Summary truncated. Request full detail.")
-        return findings, limits
-    site = review.site(report)
-    by_address = {}
-    for s in proof:
-        by_address.setdefault(s["address"], s["ref"])
-    findings = []
-    limitations = list(review.limits(report))
-    limitations.extend(report.get("dispatch", {}).get("limitations", []))
-    for label, row in observations(report):
-        if len(findings) == 20:
-            limitations.append("Summary truncated. Request full detail.")
-            break
-        status = row.get("status", "candidate")
-        if status not in ("confirmed", "candidate", "inferred", "unknown"):
-            status = "unknown"
-        refs = list(
-            dict.fromkeys(
-                by_address[e["address"]]
-                for e in row.get("evidence", [])
-                if e.get("address") in by_address
-            )
-        )
-        limitations.extend(row.get("assumptions", []))
-        findings.append(
-            {
-                "text": str(label)[:320],
-                "status": status,
-                "refs": list(dict.fromkeys([by_address[site], *sorted(refs)[:3], *refs[-3:]]))[:7],
-                **{k: row[k] for k in ("outputs", "outcome", "guards", "assumptions") if k in row},
-            }
-        )
-    if not findings:
-        findings = [
-            {
-                "text": report.get("expression")
-                or report.get("mnemonic")
-                or "Unresolved selection",
-                "status": "unknown",
-                "refs": [by_address[site]],
-            }
-        ]
-    return findings, list(dict.fromkeys(limitations))[:20]
 
 
 class Session:
@@ -283,7 +130,7 @@ class Session:
             "arch": image["architecture"],
             "image_base": image["image_base"],
             "preferred_base": image["preferred_base"],
-            "kind": "decision" if report.get("kind") == "decision" else review.TOOLS[report["tool"]],
+            "kind": for_report(report, Operation.SUMMARIZE).kind,
             **({"address_space": "slice file offsets"} if image["format"] == objects.FORMAT else {}),
             **({"crash_build": report["build"]} if report.get("kind") == "crash" else {}),
             "verification": "computed" if rid in self.cache else "saved",
@@ -390,6 +237,8 @@ class Session:
             raise ValueError("Live analysis requires an explicit --binary")
         if image["format"] == objects.FORMAT:
             raise ValueError("Address analysis requires a linked image. Inspect the saved object report.")
+        if kind != "auto" and isinstance(resolve(kind, Operation.ANALYZE, source="register_site" if kind == "value" else "site"), UnsupportedOperation):
+            raise h.UnsupportedPattern("Unknown analysis kind")
         pc = h._investigation_address(address)
         caller = h._investigation_address(caller) if caller is not None else None
         if register is not None and not re.fullmatch("[wx](?:[0-9]|[12][0-9]|30)", register):
@@ -440,17 +289,11 @@ class Session:
         key = report["image"]["sha256"]
         if key not in self.paths:
             raise ValueError("Verification requires --binary")
-        if report.get("kind") == "object":
-            objects.verify(self.paths[key], report)
-        elif report.get("kind") == "crash":
-            result = crashes.verify(self.paths[key], report)
-            return {**self.header(rid, report), "verification": result["status"], **result,
-                    "checks": asdict(verification(result["status"], integrity=True))}
-        else:
-            with review.AnalysisContext(self.paths[key], report["image"]["architecture"]) as ctx:
-                review.verify_one(ctx, record, report)
-        return {**self.header(rid, report), "verification": "verified", "status": "verified",
-                "checks": asdict(verification("verified", integrity=True))}
+        result = review.verify_record(record, self.paths[key], strict=True)
+        status = result["status"]
+        return {**self.header(rid, report), "verification": status, "status": status,
+                **(result if report.get("kind") == "crash" else {}),
+                "checks": asdict(verification(status, integrity=True))}
 
     def evidence(self, report_id=None, offset=0, limit=16, legacy_ref=None,
                  address=None, original_bytes=None, instruction=None, evidence_id=None):

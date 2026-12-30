@@ -1,6 +1,5 @@
 """Static Swift descriptor reader shared with the standalone Hopper script."""
 
-# Shared Swift metadata (edit in _swift_metadata.py, then run tools/sync_hopper.py).
 _SWIFT_DESCRIPTORS = {"__const", "__constg_swiftt"}
 _SWIFT_KINDS = {16: "class", 17: "struct", 18: "enum"}
 
@@ -198,6 +197,3 @@ def swift_metadata(text):
         "partial": bool(reader.warnings),
         "warnings": reader.warnings,
     }
-
-
-# End shared Swift metadata.

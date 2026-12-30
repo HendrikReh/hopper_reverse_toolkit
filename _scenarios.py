@@ -3,6 +3,12 @@
 from _dispatch import _unique_steps
 from _expressions import _Expressions, _result_body
 from hopper_explain_call import (
+    AnalysisBudget,
+    Storage,
+    global_span,
+    Definition,
+    OutcomeJoin,
+    joint_value,
     Registers,
     TraceLimit,
     branch_edges,
@@ -17,7 +23,6 @@ from hopper_explain_call import (
 )
 
 
-# Shared scenarios (edit in _scenarios.py, then run tools/sync_hopper.py).
 class _ForkBit(Exception):
     """Split only when the program actually masks an unknown producer."""
 
@@ -26,9 +31,11 @@ class _Replay(Registers):
     def __init__(self, flow, choices, depth=0):
         super().__init__(flow)
         self.choices = choices
-        self.cells = {}
+        self.storage = Storage()
         self.vectors = {}
         self.depth = depth
+        self.context = ()
+        self.sequence = 0
         self.cost = [768]
         self.crossed = False
         self.paths = []
@@ -38,13 +45,16 @@ class _Replay(Registers):
     def memory(self, pc, w, base, reg, offset, size):
         pointer = self.read(base)
         if base == 31 or pointer.get("kind") != "address":
+            if base != 31 and not w >> 22 & 1:
+                self.storage.opaque_call()
+                self.crossed = True
             return super().memory(pc, w, base, reg, offset, size)
         addr = pointer["value"] + offset
         load = w >> 22 & 1
         label = ("Load" if load else "Store") + f" {size} bytes at {addr:#x}"
         step = self.flow.step(pc, w, label)
         if load:
-            v = self.cells.get((addr, size), unknown("No matching store"))
+            v = self.storage.load(global_span(addr, size), candidate=True) or unknown("No matching store")
             if reg != 31:
                 self.regs[reg] = {
                     **v,
@@ -60,31 +70,23 @@ class _Replay(Registers):
                 }
             )
         else:
-            self.invalidate(addr, size)
             v = self.read(reg)
+            stored = None
             if "value" in v:
-                self.cells[addr, size] = {
-                    **numeric(
-                        v["value"],
-                        size * 8,
-                        _unique_steps(pointer["evidence"], v["evidence"], [step]),
-                        "candidate",
-                    )
-                }
-
-    def invalidate(self, addr, size):
-        self.cells = {
-            (p, n): v for (p, n), v in self.cells.items() if p + n <= addr or p >= addr + size
-        }
+                stored = numeric(v["value"], size * 8,
+                    _unique_steps(pointer["evidence"], v["evidence"], [step]), "candidate")
+            self.storage.write(global_span(addr, size), pc, stored)
 
     def call(self, pc, w):
         args = {k: v for k, v in self.regs.items() if k < 8}
         super().call(pc, w)
         self.vectors.clear()
         self.outputs = {}
-        self.regs[0]["producer"] = self.flow.text.display(pc)
+        self.sequence += 1
+        self.regs[0]["producer"] = Definition(self.flow.text.display(pc), self.context, self.sequence)
         if w >> 26 != 37 or self.depth >= 3:
             self.crossed = True
+            self.storage.opaque_call()
             return
         target = branch_target(pc, w)
         try:
@@ -94,13 +96,14 @@ class _Replay(Registers):
             if not ops:
                 raise TraceLimit("No return definition")
             child = _Replay(self.flow, self.choices, self.depth + 1)
+            child.context = (*self.context, pc, self.sequence)
             child.cost = self.cost
-            child.cells = self.cells.copy()
+            child.storage = self.storage.copy()
             child.regs = args.copy()
             for loc, op in ops:
                 child.execute(loc, op, loc + 4)
             self.crossed |= child.crossed
-            self.cells = child.cells
+            self.storage = child.storage
             self.loaded.extend(child.loaded)
             start = self.flow.step(pc, w, "Call " + self.flow.text.display(target))
             finish = self.flow.step(end, ret, "Return")
@@ -113,6 +116,7 @@ class _Replay(Registers):
                 if not r or any(u["kind"] != "argument" for u in follow_uses(self.flow, pc, r)):
                     self.outputs["x" + str(r)] = self.regs[r]
         except TraceLimit:
+            self.storage.opaque_call()
             self.crossed = True
 
     def bit(self, v):
@@ -177,19 +181,22 @@ class _Replay(Registers):
                     self.vectors[dst] = [
                         (
                             {**v, "evidence": _unique_steps(v["evidence"], p["evidence"], [event])}
-                            if (v := self.cells.get((addr + d, 8)))
+                            if (v := self.storage.load(global_span(addr + d, 8), candidate=True))
                             else None
                         )
                         for d in (0, 8)
                     ]
                 else:
-                    self.invalidate(addr, 16)
+                    self.storage.write(global_span(addr, 16), pc)
                     for i, v in enumerate(self.vectors.get(dst, [])):
                         if v:
-                            self.cells[addr + 8 * i, 8] = {
+                            self.storage.write(global_span(addr + 8 * i, 8), pc, {
                                 **v,
                                 "evidence": _unique_steps(v["evidence"], p["evidence"], [event]),
-                            }
+                            })
+            elif not w >> 22 & 1:
+                self.storage.opaque_call()
+                self.crossed = True
             return
         if result_operation(w):
             m = _Expressions(self.flow)
@@ -238,7 +245,7 @@ class _Replay(Registers):
         return words[site]
 
 
-def _scenarios(flow, site, caller=None, purpose="call"):
+def _scenarios(flow, site, caller=None, purpose="call", join=None):
     entry = flow.entry(site)
     sources = flow.callers(entry, caller) or [None]
     for source in sources:
@@ -246,6 +253,7 @@ def _scenarios(flow, site, caller=None, purpose="call"):
         while pending:
             choices = pending.pop()
             machine = _Replay(flow, choices)
+            machine.context = () if source is None else (source,)
             try:
                 if source is not None:
                     op = machine.advance(source)
@@ -262,47 +270,46 @@ def _scenarios(flow, site, caller=None, purpose="call"):
                     raise TraceLimit("More than two independent flag producers")
                 for bit in (1, 0):
                     pending.append({**choices, key: (bit, label)})
-            except TraceLimit:
-                if not choices:
+            except TraceLimit as error:
+                if join is None:
                     raise
+                join.unresolved(str(error))
 
 
 def _scenario_row(machine, outputs, extra=()):
     proof = _unique_steps(*(v["evidence"] for v in outputs.values()), extra)
     sites = {s["address"] for s in proof}
+    value = joint_value(outputs, machine.choices, sites, machine.crossed)
     guards = []
-    for source, (value, label) in machine.choices.items():
-        if source in sites:
-            item = {"source": source, "bit": 0, "value": value}
-            if label:
-                item["candidate_label"] = label
-            guards.append(item)
+    for key, bit, selected in value.guards:
+        item = {"source": key.site, "bit": bit, "value": selected}
+        label = machine.choices[key][1]
+        if label:
+            item["candidate_label"] = label
+        guards.append(item)
     return {
-        "outputs": {k: v["value"] for k, v in outputs.items()},
+        "outputs": {k: v for k,v,_ in value.outputs},
         "guards": guards,
         "evidence": proof,
         "caller": machine.caller,
         "status": "candidate",
-        "assumptions": ["Stored values may change across opaque calls or aliases"]
-        if machine.crossed
-        else [],
+        "assumptions": list(value.assumptions),
     }
 
 
-def _callee_results(flow, site, selected):
-    rows = []
-    for m in _scenarios(flow, site, selected):
+def _callee_results(flow, site, selected, join=None):
+    if join is None:
+        join = OutcomeJoin(AnalysisBudget.alternatives)
+    for m in _scenarios(flow, site, selected, join=join):
         if "x0" in m.outputs:
-            row = _scenario_row(m, m.outputs)
-            if row not in rows:
-                rows.append(row)
-    return rows
+            if not join.add(_scenario_row(m, m.outputs), reachable=m.feasible):
+                break
+        elif m.crossed:
+            join.unresolved("Opaque callee result")
+    return join.rows
 
 
 def _format_path(row):
     inputs = ", ".join(f"{g['source']} bit {g['bit']} = {g['value']}" for g in row["guards"])
     outputs = ", ".join(f"{k} = {v}" for k, v in row["outputs"].items())
     return (inputs + " → " if inputs else "") + outputs + " [candidate]"
-
-
-# End shared scenarios.
