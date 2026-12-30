@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.6.0 (unreleased)
+
+- Use [`hrt`](docs/hrt.md) to inspect an address, verify a report or diagnose a workspace. The ten Hopper menu scripts still run independently.
+- Version 1 workspaces open read-only. [Preview migration and verify a backup](docs/hopper_investigations.md#migrate-or-recover-a-workspace) before creating a separate version 2 workspace. Migration preserves saved report IDs. A fresh analysis includes the new producer version and gets a new ID even when the findings match.
+- [Pin MCP access to a reviewed report](docs/hopper_mcp.md#choose-the-sharing-boundary) with `--report`. Extracted strings, crash messages and raw register values require explicit grants when starting the server.
+- Search checks verified workspace records beyond the displayed preview. Large workspaces can still take time to search. Use workspace verification to investigate missing or damaged records.
+
 ## v2.5.1
 
 [Released 2026-12-29](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.5.1)

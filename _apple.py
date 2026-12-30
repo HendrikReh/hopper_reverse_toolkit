@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from src.hopper_core.limits import AnalysisBudget, DomainError, LimitExceeded, SliceUnavailable, UnsupportedPattern, WorkspaceLimits, check_limit, truncation
 
-VERSION = "2.5.1"
+VERSION = "2.6.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {

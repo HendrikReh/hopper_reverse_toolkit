@@ -21,6 +21,8 @@
 
 ## Quick start
 
+The downloads below are the published **v2.5.1** release. This checkout and its guides cover **2.6.0 (unreleased)**. Use the checkout for the new CLI and [workspace migration](docs/hopper_investigations.md#migrate-or-recover-a-workspace).
+
 | Choose a download | What you get |
 |---|---|
 | [Mac app for Apple Silicon](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.5.1/Hopper-Investigations-2.5.1-arm64.zip) | Native workspace and six bundled StateUniversal reports. Requires macOS 14+ and Python 3.10+. |
@@ -218,29 +220,29 @@ The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments
 
 | File | Version | Purpose |
 |---|---:|---|
-| `macOS/` and `tools/build_app.py` | 2.5.1 | Build the native Hopper Investigations app and run its Swift checks |
-| `investigations.py` | 2.5.1 | Connect the app to the local workspace and review tools |
-| `hopper_crash.py` | 2.5.1 | Match an Apple crash report to the same build and cite the instructions behind it |
-| `hopper_object.py` | 2.5.1 | Read sections, symbols and relocations in Apple Silicon object slices |
-| `hopper_toolkit.py` | 2.5.1 | Choose an explainer for the selected instruction |
-| `hopper_explain_memory.py` | 2.5.1 | Inspect integer loads, stores and candidate field layouts |
-| `hopper_mcp.py` | 2.5.1 | Manage local workspaces and serve twelve read-only MCP tools |
-| `hopper_review.py` | 2.5.1 | Review saved evidence offline |
-| `hopper_explain_function.py` | 2.5.1 | Explain a function, its calls and possible return values |
-| `hopper_explain_branch.py` | 2.5.1 | Explain a branch or conditional selection |
-| `hopper_explain_value.py` | 2.5.1 | Trace a register before or after an instruction and recover possible text |
-| `hopper_explain_call.py` | 2.5.1 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
-| `hopper_export_metadata.py` | 2.5.1 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
-| `hopper_export_callgraph.py` | 2.5.1 | Export a procedure call graph with call-site and call-type metadata |
-| `hopper_export_rust_analysis.py` | 2.5.1 | Export Rust-oriented function data with demangling, signatures, and call metadata |
-| `hopper_apply_annotations.py` | 2.5.1 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
-| `enrich_hopper_exports.py` | 2.5.1 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
+| `macOS/` and `tools/build_app.py` | 2.6.0 | Build the native Hopper Investigations app and run its Swift checks |
+| `investigations.py` | 2.6.0 | Connect the app to the local workspace and review tools |
+| `hopper_crash.py` | 2.6.0 | Match an Apple crash report to the same build and cite the instructions behind it |
+| `hopper_object.py` | 2.6.0 | Read sections, symbols and relocations in Apple Silicon object slices |
+| `hopper_toolkit.py` | 2.6.0 | Choose an explainer for the selected instruction |
+| `hopper_explain_memory.py` | 2.6.0 | Inspect integer loads, stores and candidate field layouts |
+| `hopper_mcp.py` | 2.6.0 | Manage local workspaces and serve twelve read-only MCP tools |
+| `hopper_review.py` | 2.6.0 | Review saved evidence offline |
+| `hopper_explain_function.py` | 2.6.0 | Explain a function, its calls and possible return values |
+| `hopper_explain_branch.py` | 2.6.0 | Explain a branch or conditional selection |
+| `hopper_explain_value.py` | 2.6.0 | Trace a register before or after an instruction and recover possible text |
+| `hopper_explain_call.py` | 2.6.0 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_export_metadata.py` | 2.6.0 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
+| `hopper_export_callgraph.py` | 2.6.0 | Export a procedure call graph with call-site and call-type metadata |
+| `hopper_export_rust_analysis.py` | 2.6.0 | Export Rust-oriented function data with demangling, signatures, and call metadata |
+| `hopper_apply_annotations.py` | 2.6.0 | Apply labels, comments, tags, colors, and bookmarks back into the current Hopper document |
+| `enrich_hopper_exports.py` | 2.6.0 | Merge Hopper exports into enriched JSON while preserving richer call metadata |
 | `docs/hopper_6_2_1_python_api.md` | n/a | Practical plus reference guide for Hopper 6.2.1 Python scripting |
-| `export_graphml.py` | 2.5.1 | Convert `*.callgraph.json` into GraphML |
-| `generate_mermaid.py` | 2.5.1 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
-| `json_to_mermaid_architecture.py` | 2.5.1 | Synthesize a higher-level Mermaid architecture diagram |
-| `generate_c4_architecture.py` | 2.5.1 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
-| `prompt_pack/` | 2.5.1 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
+| `export_graphml.py` | 2.6.0 | Convert `*.callgraph.json` into GraphML |
+| `generate_mermaid.py` | 2.6.0 | Generate subsystem, hotspot, and callflow Mermaid diagrams |
+| `json_to_mermaid_architecture.py` | 2.6.0 | Synthesize a higher-level Mermaid architecture diagram |
+| `generate_c4_architecture.py` | 2.6.0 | Generate C4-style Mermaid and PlantUML diagrams from enriched JSON |
+| `prompt_pack/` | 2.6.0 | Reusable prompts for architecture reconstruction, security triage, flow mapping, and annotation generation |
 | `CHANGELOG.md` | n/a | Bundle history |
 | `README.md` | n/a | This document |
 

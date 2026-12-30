@@ -86,7 +86,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-VERSION = "2.5.1"
+VERSION = "2.6.0"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {
