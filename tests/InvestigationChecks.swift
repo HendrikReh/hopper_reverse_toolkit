@@ -390,6 +390,12 @@ struct InvestigationChecks {
         await idle(search)
         let late = inventory.steps.first { $0.instruction.contains("_example_symbol_1499") }!
         precondition(imported.searchTruncated == true && !imported.matches("_example_symbol_1499"))
+        let complete = try await objects.searchEvidence("_EXAMPLE_symbol_1499 arm64")
+        precondition(complete.hits == [imported.id] && complete.missing.isEmpty)
+        let otherSlice = try await objects.searchEvidence("_example_symbol_1499 arm64e")
+        precondition(otherSlice.hits.isEmpty && otherSlice.missing.isEmpty)
+        let unicode = try await objects.searchEvidence("_example_symbol_1499 ß")
+        precondition(unicode.missing == [imported.id])
         search.query = "unknown_stale_query"
         search.query = "_example_symbol_1499"
         while search.searchingEvidence { try await Task.sleep(for: .milliseconds(10)) }

@@ -90,5 +90,9 @@ test-architecture:
 benchmark *args:
     {{run}} python -m tools.engineering.benchmark {{args}}
 
+search-study-local:
+    mkdir -p build
+    {{run}} python -m tools.engineering.search_study > build/search-study.jsonl
+
 benchmark-smoke:
     {{run}} python -m tools.engineering.benchmark --sizes 4 --repeats 2

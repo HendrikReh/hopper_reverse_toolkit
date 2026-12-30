@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import hopper_object
 import investigations as app
@@ -31,11 +32,26 @@ class BenchmarkTests(unittest.TestCase):
             self.assertTrue(row["searchTruncated"])
             self.assertNotIn("_example_symbol_1499", row["keywords"])
             self.assertLessEqual(len(row["keywords"]), 32768)
+            self.assertIn("_example_symbol_1499", row["completeSearch"])
+            with patch.object(app, "SEARCH_SUPPLEMENT_BYTES", 0):
+                bounded = app.execute({"operation": "open", "workspace": root})
+            self.assertNotIn("completeSearch", bounded["reports"][0])
+            self.assertTrue(bounded["reports"][0]["searchTruncated"])
             rid = row["id"]
             steps = app.execute({"operation": "detail", "workspace": root, "report": rid})["steps"]
             last = next(s for s in steps if "_example_symbol_1499" in s["instruction"])
             (root / "notes" / (rid + ".md")).write_text("only_in_note")
             req = {"operation": "search", "workspace": root, "searchIDs": [rid]}
+            stale = {**req, "generation": "0" * 64, "text": last["address"]}
+            with self.assertRaisesRegex(ValueError, "Workspace changed"):
+                app.execute(stale)
+            req["generation"] = snapshot["generation"]
+            self.assertNotIn(
+                "only_in_note",
+                app.execute({"operation": "open", "workspace": root})["reports"][0][
+                    "completeSearch"
+                ],
+            )
             for term in ("_EXAMPLE_symbol_1499 arm64", last["address"]):
                 self.assertEqual(app.execute({**req, "text": term}), [rid])
             for term in ("only_in_note", "arm64e _example_symbol_1499"):

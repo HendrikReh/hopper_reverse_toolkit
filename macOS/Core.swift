@@ -8,6 +8,35 @@ struct Snapshot: Decodable, Sendable {
     var generation: String?
     var disclosure: String?
 
+    /// Search only the extra evidence from this local generation, off the UI actor.
+    func searchEvidence(_ query: String) async throws -> (hits: Set<String>, missing: [String]) {
+        var hits = Set<String>()
+        var missing: [String] = []
+        let terms = query.lowercased().split(whereSeparator: \.isWhitespace).map {
+            (term: String($0), bytes: Data($0.utf8))
+        }
+        // Python casefolding agrees with lowercasing for ASCII. Keep the helper
+        // authoritative for other queries and for text outside the byte budget.
+        let local = query.utf8.count <= 256 && query.utf8.allSatisfy { $0 < 128 }
+        for row in reports where row.searchTruncated == true {
+            try Task.checkCancellation()
+            if local, let text = row.completeSearch {
+                // Literal UTF-8 search preserves the helper's substring semantics
+                // without a localized Unicode comparison over each long inventory.
+                let bytes = Data(text.utf8)
+                if terms.allSatisfy({ needle in
+                    if needle.term == "arm64" || needle.term == "arm64e" {
+                        return row.arch == needle.term
+                    }
+                    return bytes.range(of: needle.bytes) != nil
+                }) { hits.insert(row.id) }
+            } else if !row.matches(query) {
+                missing.append(row.id)
+            }
+        }
+        return (hits, missing)
+    }
+
     func comparisons(for report: Report) -> [Report] {
         let peers = reports.filter { $0.id != report.id && $0.kind == report.kind }
         return peers.filter { $0.arch != report.arch } + peers.filter { $0.arch == report.arch }
@@ -38,6 +67,7 @@ struct Report: Decodable, Identifiable, Sendable {
     let count: Int
     var hasNote: Bool
     let searchTruncated: Bool?
+    let completeSearch: String?
 
     func matches(_ text: String) -> Bool {
         matches(text, in: [id, title, headline, preview, site, kind, arch, image, keywords])
@@ -371,12 +401,13 @@ struct Request: Encodable, Sendable {
     let report, other, binary, note, previous, text: String?
     let save, create: Bool
     let paths, binaries, searchIDs: [String]?
+    let generation: String?
 
     init(
         _ operation: String, _ folder: URL, _ report: String? = nil, other: String? = nil,
         save: Bool = false, binary: URL? = nil, note: String? = nil, previous: String? = nil,
         paths: [URL]? = nil, binaries: [URL]? = nil, text: String? = nil, create: Bool = false,
-        searchIDs: [String]? = nil
+        searchIDs: [String]? = nil, generation: String? = nil
     ) {
         self.operation = operation
         self.workspace = folder.path
@@ -391,6 +422,7 @@ struct Request: Encodable, Sendable {
         self.text = text
         self.create = create
         self.searchIDs = searchIDs
+        self.generation = generation
     }
 }
 

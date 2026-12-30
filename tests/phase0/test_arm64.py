@@ -6,7 +6,14 @@ from types import SimpleNamespace
 import hopper_explain_call as call
 import hopper_explain_value as value
 import hopper_toolkit
-from src.hopper_core.architectures.arm64 import branch_edges, decode_arm64
+from src.hopper_core.architectures.arm64 import (
+    branch_edges,
+    branch_mnemonic,
+    decode_arm64,
+    logical_mask,
+    memory_access,
+    register_operation,
+)
 from src.hopper_core.binary import instruction_words
 
 
@@ -37,6 +44,63 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(
             (opaque.control, opaque.flags, opaque.memory), ("unknown", "invalidate", "unknown")
         )
+
+    def test_local_control_flow(self):
+        for word, mnemonic, edges in [
+            (0x14000002, None, (0x108,)),  # B +8
+            (0x17FFFFFF, None, (0xFC,)),  # B -4
+            (0x54000041, "b.ne", (0x104, 0x108)),
+            (0x34000040, "cbz", (0x104, 0x108)),
+            (0x37000040, "tbnz", (0x104, 0x108)),
+            (0x9A820020, "csel", (0x104,)),
+            (0xD503201F, None, (0x104,)),
+            (0xD4000001, None, ()),
+        ]:
+            with self.subTest(word=hex(word)):
+                self.assertEqual(branch_mnemonic(word), mnemonic)
+                self.assertEqual(branch_edges(0x100, word), edges)
+        for pc, word in ((-4, 0), (2, 0), (4, True), (4, 1 << 32)):
+            with self.assertRaises(ValueError):
+                decode_arm64(pc, word)
+
+    def test_mask_and_memory_boundaries(self):
+        self.assertEqual(logical_mask(0x12001C20, 32), 0xFF)
+        self.assertEqual(logical_mask(0x92011C20, 64), 0x8000007F8000007F)
+        for word in (0x1200FC20, 0x12007C20, 0x12400020):
+            self.assertIsNone(logical_mask(word, 32))
+        self.assertEqual(memory_access(0xF9400820), ("ldr", 1, 16, 8, (0,)))
+        self.assertEqual(memory_access(0xF81F8020), ("str", 1, -8, 8, (0,)))
+        self.assertEqual(memory_access(0xF8408420), ("ldr", 1, 0, 8, (0,)))
+        # Non-temporal pair, duplicate load targets, and base/writeback overlap.
+        for word in (0xA8000440, 0xA9400040, 0xF8408400):
+            self.assertIsNone(memory_access(word))
+
+    def test_integer_effects(self):
+        for word, name, control, flags in [
+            (0x94000001, "bl", "call", "invalidate"),
+            (0xD63F0200, "blr", "call", "invalidate"),
+            (0x14000001, "b", "jump", "preserve"),
+            (0x54000041, "b.cond", "conditional", "read"),
+            (0x34000040, "cbz", "conditional", "preserve"),
+            (0xD503201F, "nop", "next", "preserve"),
+            (0xAA0203E0, "mov", "next", "preserve"),
+            (0x90000000, "adrp", "next", "preserve"),
+            (0xEB02003F, "cmp", "next", "write"),
+            (0x12001C20, "and", "next", "preserve"),
+            (0xD3401C20, "bitfield", "next", "preserve"),
+            (0x2B020020, "adds", "next", "write"),
+            (0x9B027C20, "mul", "next", "preserve"),
+            (0x9B020C20, "madd", "next", "preserve"),
+            (0x8A220020, "bic", "next", "preserve"),
+            (0x8B020020, "add", "next", "preserve"),
+        ]:
+            with self.subTest(word=hex(word)):
+                op = decode_arm64(0, word)
+                self.assertEqual((op.name, op.control, op.flags), (name, control, flags))
+        self.assertEqual(decode_arm64(0, 0x9B020C20).reads, (1, 2, 3))
+        self.assertEqual(register_operation(0x9B027C20), "mul")
+        self.assertEqual(register_operation(0x8B020020), "add")
+        self.assertIsNone(register_operation(0xD503201F))
 
     def test_call_scope(self):
         self.assertEqual(decode_arm64(0, 0xD73F0A11).name, "unknown")
