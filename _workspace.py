@@ -589,14 +589,7 @@ class Workspace:
             raise ValueError("Workspace changed during publication. Reopen and verify.")
         # Publish only bounded operation receipts, atomically with membership.
         budget = current_budget()
-        receipts = (previous or {}).get("operations", {})
-        if not isinstance(receipts, dict) or len(receipts) > 32:
-            raise ValueError("Invalid operation history")
-        receipts = {
-            key: checked_id(value)
-            for key, value in receipts.items()
-            if re.fullmatch("[0-9a-f]{32}", key)
-        }
+        receipts = self._receipts(previous or {})
         if budget is not None:
             if budget.identifier in receipts:
                 raise ValueError("Request already committed. Check its outcome.")
@@ -634,11 +627,22 @@ class Workspace:
         except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
             self.warning = "Committed. Refresh failed. Rebuild the workspace index."
 
+    @staticmethod
+    def _receipts(manifest):
+        receipts = manifest.get("operations", {})
+        if not isinstance(receipts, dict) or len(receipts) > 32:
+            raise ValueError("Invalid operation history")
+        return {
+            key: checked_id(value)
+            for key, value in receipts.items()
+            if re.fullmatch("[0-9a-f]{32}", key)
+        }
+
     def outcome(self, identifier):
         if not re.fullmatch("[0-9a-f]{32}", identifier):
             raise ValueError("Invalid request identifier")
         with self.pin():
-            receipts = self._manifest().get("operations", {})
+            receipts = self._receipts(self._manifest())
             generation = receipts.get(identifier)
             if generation is None:
                 return {"status": "unknown"}

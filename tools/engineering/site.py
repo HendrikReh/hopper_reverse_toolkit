@@ -125,7 +125,11 @@ def stage(dest):
         subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True).split("\0")
     )
     tracked.update(
-        {"docs/engineering/phase-6-measurements.jsonl", "docs/engineering/phase-6-oracle.json"}
+        {
+            "docs/engineering/phase-6-measurements.jsonl",
+            "docs/engineering/phase-6-oracle.json",
+            "docs/engineering/search-study.jsonl",
+        }
     )
     for src in sources:
         out = dest / src.relative_to(ROOT)

@@ -121,7 +121,7 @@ Return to the arm64e decision and select **Compare**. Choose the arm64 decision 
 
 Use **Notes** and **Save Note** (⌘S) for a separate Markdown note of up to 64 KiB per report. **Insert Citation** adds the selected evidence step. Older reports could number steps differently after JSON reformatting. Check the original address, bytes and instruction in Evidence. If they do not identify a unique step, keep the old citation marked ambiguous. The app offers to save an unsaved note before you leave its report. If another editor changed it on disk, copy the draft before reloading. The app refuses to overwrite a conflicting note. If a note is unreadable, oversized or invalid UTF-8, the report opens with editing disabled. Preserve the original and restore a readable note before reopening.
 
-Sidebar search checks a short preview first, then searches the remaining evidence in large reports. Wait for the search indicator to disappear. File offsets, instruction text, bytes and reference numbers are searchable. Notes stay outside the search.
+Sidebar search checks the preview and any additional evidence held in the local snapshot. When a report exceeds the in-memory search budget or a query requires Unicode case folding, the helper reads the remaining evidence. If the workspace changed during that search, reopen it to refresh the results. Wait for the search indicator to disappear. File offsets, instruction text, bytes and reference numbers are searchable. Notes stay outside the search.
 
 ```text
 investigation/

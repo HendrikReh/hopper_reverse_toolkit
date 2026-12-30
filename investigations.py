@@ -27,6 +27,8 @@ from src.hopper_core.diagnostics import LocalLog
 
 NOTE_LIMIT = WorkspaceLimits.note_bytes
 RESPONSE_LIMIT = 32 << 20
+# The normal previews can consume 16 MiB. Keep space for headers and the envelope.
+SEARCH_SUPPLEMENT_BYTES = 6 << 20
 
 
 class ImageMismatch(DomainError):
@@ -177,6 +179,11 @@ def search_text(info, proof):
     return " ".join(dict.fromkeys(terms))
 
 
+def search_fields(rid, info, title, summary, full):
+    return " ".join([rid, info["title"], info["kind"], info["site"] or "", info["sha256"],
+                     info["arch"], title, summary, full]).casefold()
+
+
 def search_reports(ws, ids, query):
     """Scan only truncated previews. Return at most one ID per report, never notes."""
     if not isinstance(ids, list) or len(ids) > 256 or not isinstance(query, str) or len(query) > 256:
@@ -189,9 +196,8 @@ def search_reports(ws, ids, query):
         report = primary_report(record)
         info = review.describe_record(rid, report)
         proof = review.steps(record)
-        text = " ".join([rid, info["title"], info["kind"], info["site"] or "", info["sha256"],
-                         info["arch"], headline(report, info, proof), preview(report, proof),
-                         search_text(info, proof)]).casefold()
+        text = search_fields(rid, info, headline(report, info, proof), preview(report, proof),
+                             search_text(info, proof))
         if all((term == info["arch"] if term in ("arm64", "arm64e") else term in text)
                for term in terms):
             hits.append(rid)
@@ -205,6 +211,7 @@ def snapshot(ws, refresh=False):
 
 def _snapshot(ws, refresh):
     rows, cards = [], []
+    remaining = SEARCH_SUPPLEMENT_BYTES
     generation = ws.generation
     issues = []
     warnings = [ws.warning] if ws.warning else []
@@ -251,6 +258,15 @@ def _snapshot(ws, refresh):
                 "hasNote": has_note,
             }
         )
+        # Only the native local snapshot sees this transient index. Reuse the
+        # already verified record. Keep the helper fallback for oversized sets.
+        row = rows[-1]
+        if row["searchTruncated"] and len(full) <= remaining:
+            content = search_fields(rid, info, row["headline"], row["preview"], full)
+            size = len(json.dumps({"completeSearch": content}))
+            if size <= remaining:
+                row["completeSearch"] = content
+                remaining -= size
     if selected and not any(r["id"] == selected for r in rows):
         selected = None
     if issues:
@@ -366,6 +382,8 @@ def execute(req):
         return ws.outcome(req["previous"])
     if op == "search":
         with ws.pin():
+            if req.get("generation") is not None and checked_id(req["generation"]) != ws.generation:
+                raise ValueError("Workspace changed. Reopen before searching.")
             return search_reports(ws, req["searchIDs"], req["text"])
     if op == "open":
         return snapshot(ws, refresh=True)

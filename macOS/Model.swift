@@ -164,17 +164,22 @@ final class Model: ObservableObject {
         searchHits = []
         searchWarning = nil
         searchingEvidence = false
-        guard let folder, !query.isEmpty else { return }
-        let ids = reports.filter { $0.searchTruncated == true && !$0.matches(query) }.map { $0.id }
-        guard !ids.isEmpty else { return }
+        guard let folder, let snapshot, !query.isEmpty,
+              snapshot.reports.contains(where: { $0.searchTruncated == true }) else { return }
         searchingEvidence = true
         searchTask = Task { [weak self, engine, query] in
             do {
-                try await Task.sleep(for: .milliseconds(200))
-                let matches: [String] = try await engine.run(
-                    Request("search", folder, text: query, searchIDs: ids))
-                guard !Task.isCancelled else { return }
-                self?.searchHits = Set(matches)
+                let plan = try await snapshot.searchEvidence(query)
+                try Task.checkCancellation()
+                self?.searchHits = plan.hits
+                if !plan.missing.isEmpty {
+                    try await Task.sleep(for: .milliseconds(200))
+                    let matches: [String] = try await engine.run(
+                        Request("search", folder, text: query, searchIDs: plan.missing,
+                                generation: snapshot.generation))
+                    try Task.checkCancellation()
+                    self?.searchHits.formUnion(matches)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.searchWarning = "Partial results. " + error.localizedDescription

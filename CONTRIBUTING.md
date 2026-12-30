@@ -29,6 +29,7 @@ Each checkout owns its .venv, build, .coverage and test caches. Do not copy a vi
 | `just docs` and `just docs-serve` | Build and inspect the handbook locally |
 | `just qualify-local` | Exercise [qualification checks](docs/engineering/qualification.md#local-qualification-procedure) on Apple Silicon |
 | `just release-check-local` | Qualify a clean checkout and verify a local ad hoc inventory without deployment |
+| `just search-study-local` | Measure native late matches, verified JSON fallback and the disposable [SQLite comparison](docs/decisions/0004-workspace.md#complete-sidebar-search) on macOS |
 | `just benchmark-smoke` and `just benchmark` | Exercise the [performance corpus](docs/engineering/baseline.md) in temporary workspaces |
 
 Equivalent commands include `uv run --locked --all-groups python -m pytest -q -rsx`, `uv run --locked --all-groups pyright`, `python3 tools/sync_hopper.py` and `python3 -B tools/build_app.py --local`. Existing `python3 -m unittest` remains available. The property test skips when Hypothesis is unavailable. Use the portable subset from the [README](README.md#development) on other hosts.
