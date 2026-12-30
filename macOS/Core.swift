@@ -111,7 +111,20 @@ struct Guard: Decodable, Sendable {
     var explanation: String { "On this path, bit \(bit) of the value produced at \(source) is \(value)." }
 }
 
+struct UnknownFinding: Decodable, Sendable {
+    let reason, next_evidence: String
+    let last_fact: String?
+}
+
+struct ExportPreview: Decodable, Identifiable, Sendable {
+    let html, digest, generation: String
+    var id: String { digest }
+}
+
 struct Finding: Decodable, Sendable {
+    let origin: String?
+    let assumptions: [String]?
+    let unknown: UnknownFinding?
     let text, status: String
     let refs: [Int]
     let outputs: [String: Decimal]?
@@ -261,6 +274,7 @@ struct Crash: Decodable, Sendable {
 }
 
 struct Detail: Decodable, Sendable {
+    let coverage: String
     let id, version, base, preferred, origin, note: String
     let noteWarning: String?
     let uuid: String?
@@ -310,6 +324,11 @@ struct Difference: Decodable, Sendable {
 }
 
 struct Comparison: Decodable, Sendable {
+    struct Comparability: Decodable, Sendable {
+        let differences, unknown: [String]
+        let attribution: String
+    }
+    let comparability: Comparability
     let before, after: String
     var warning: String?
     let changed, relocated, sameSlice: Bool
@@ -317,7 +336,7 @@ struct Comparison: Decodable, Sendable {
     let ambiguous, shared, architectures: [String]
 
     enum CodingKeys: String, CodingKey {
-        case before, after, warning, changed, relocated, added, removed, ambiguous, shared, architectures
+        case before, after, warning, comparability, changed, relocated, added, removed, ambiguous, shared, architectures
         case sameSlice = "same_slice"
     }
 
@@ -434,8 +453,90 @@ func shellQuote(_ text: String) -> String {
     "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
 
-// Serialize reads and writes off the main actor. Only the toolkit bundled with
-// this app can be executed. Workspace contents are data on stdin.
+private struct Envelope: Encodable {
+    let version = 1
+    let id: String
+    let deadline_ms: Int64
+    let request: Request
+}
+
+private struct Response<T: Decodable>: Decodable {
+    let version: Int
+    let id: String
+    let result: T?
+    let error: String?
+}
+
+private struct Capabilities: Decodable {
+    let versions: [Int]
+    let requestBytes, responseBytes: Int
+}
+
+/// Cancellation and the deadline watchdog can interrupt a blocked pipe read.
+private final class Helper: @unchecked Sendable {
+    private let process = Process()
+    private let lock = NSLock()
+    private var stopped = false
+
+    func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        stopped = true
+        if process.isRunning {
+            process.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(250)) { [self] in
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
+        }
+    }
+
+    private func launch() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped else { throw CancellationError() }
+        try process.run()
+    }
+
+    func exchange(python: String, home: URL, input: Data, timeout: TimeInterval) throws -> Data {
+        let stdin = Pipe()
+        let stdout = Pipe()
+        process.executableURL = URL(fileURLWithPath: python)
+        process.currentDirectoryURL = home
+        var arguments = ["-I", "-B", "-S", home.appendingPathComponent("investigations.py").path]
+        if UserDefaults.standard.bool(forKey: "localDiagnostics") {
+            let directory = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/Hopper Investigations/Diagnostics")
+            arguments += ["--diagnostics", directory.path]
+        }
+        process.arguments = arguments
+        process.standardInput = stdin
+        process.standardOutput = stdout
+        process.standardError = FileHandle.nullDevice
+        let watchdog = DispatchWorkItem { [weak self] in self?.stop() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
+        defer { watchdog.cancel() }
+        try launch()
+        defer {
+            if process.isRunning { stop() }
+            process.waitUntilExit()
+        }
+        try stdin.fileHandleForWriting.write(contentsOf: input)
+        try stdin.fileHandleForWriting.close()
+        var data = Data()
+        while let block = try stdout.fileHandleForReading.read(upToCount: 65536), !block.isEmpty {
+            guard data.count + block.count <= (32 << 20) + 1 else {
+                throw EngineError(error: "The local helper exceeded the response limit.")
+            }
+            data.append(block)
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw EngineError(error: "The helper stopped. Reopen the investigation before retrying a save.")
+        }
+        return data
+    }
+}
+
 actor Engine {
     let sample, home: URL
     let python: String?
@@ -452,40 +553,88 @@ actor Engine {
             .first(where: FileManager.default.isExecutableFile)
     }
 
-    func run<T: Decodable & Sendable>(_ request: Request) throws -> T {
+    private var active = false
+    private var waiting = 0
+    private var negotiated = false
+
+    func run<T: Decodable & Sendable>(_ request: Request, timeout: TimeInterval = 45) async throws -> T {
         try Task.checkCancellation()
         guard let python else {
-            throw EngineError(
-                error: "Install Python 3.10 or later using Homebrew or python.org, then reopen the app.")
+            throw EngineError(error: "Install Python 3.10 or later using Homebrew or python.org, then reopen the app.")
         }
-        let input = try JSONEncoder().encode(request)
+        guard waiting < 8, timeout > 0, timeout <= 120 else {
+            throw EngineError(error: "The helper queue is full or the deadline is invalid.")
+        }
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        waiting += 1
+        defer { waiting -= 1 }
+        while active {
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                throw EngineError(error: "The request expired while waiting. Retry when the helper is free.")
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try Task.checkCancellation()
+        active = true
+        defer { active = false }
+        if !negotiated {
+            let hello: Capabilities = try await send(Request("hello", home), python, deadline)
+            guard hello.versions.contains(1), hello.requestBytes == 1 << 20, hello.responseBytes == 32 << 20 else {
+                throw EngineError(error: "Install a matching version of the app and helper.")
+            }
+            negotiated = true
+        }
+        return try await send(request, python, deadline)
+    }
+
+    private func send<T: Decodable & Sendable>(_ request: Request, _ python: String, _ deadline: TimeInterval) async throws -> T {
+        try Task.checkCancellation()
+        let id = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { throw EngineError(error: "The request expired. Reopen before retrying.") }
+        let end = Int64((Date().timeIntervalSince1970 + remaining) * 1000)
+        let input = try JSONEncoder().encode(Envelope(id: id, deadline_ms: end, request: request))
         guard input.count <= 1 << 20 else {
-            throw EngineError(
-                error: request.text == nil
-                    ? "Select fewer files at once."
-                    : "The pasted report is too long. Save it as a file and choose that instead.")
+            throw EngineError(error: request.text == nil
+                ? "Select fewer files at once."
+                : "The pasted report is too long. Save it as a file and choose that instead.")
         }
-        let process = Process()
-        let stdin = Pipe()
-        let stdout = Pipe()
-        process.executableURL = URL(fileURLWithPath: python)
-        process.currentDirectoryURL = home
-        process.arguments = ["-I", "-B", "-S", home.appendingPathComponent("investigations.py").path]
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        try stdin.fileHandleForWriting.write(contentsOf: input)
-        try stdin.fileHandleForWriting.close()
-        // Drain stdout before waiting. A long evidence trace may exceed pipe capacity.
-        let data = try stdout.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        let decoder = JSONDecoder()
-        if let failure = try? decoder.decode(EngineError.self, from: data) { throw failure }
-        guard process.terminationStatus == 0 else {
-            throw EngineError(error: "The local helper failed. Check Python 3.10+ and the app installation.")
+        let helper = Helper()
+        let directory = home
+        let data: Data
+        do {
+            data = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        continuation.resume(with: Result {
+                            try helper.exchange(python: python, home: directory, input: input, timeout: remaining)
+                        })
+                    }
+                }
+            } onCancel: { helper.stop() }
+        } catch {
+            if ["import", "create", "select", "crash"].contains(request.operation) || request.save {
+                if let receipt: Status = try? await outcome(for: request, id: id, python: python),
+                   receipt.status == "committed" {
+                    throw EngineError(error: "Saved. Reopen the investigation to refresh the view.")
+                }
+            }
+            throw EngineError(error: "The helper stopped. Check the investigation and preserve any draft before retrying.")
         }
-        return try decoder.decode(T.self, from: data)
+        guard let reply = try? JSONDecoder().decode(Response<T>.self, from: data),
+              reply.id == id, reply.version == 1 else {
+            throw EngineError(error: "Unexpected helper response. Reopen the investigation before retrying.")
+        }
+        if let message = reply.error { throw EngineError(error: message) }
+        guard let result = reply.result else { throw EngineError(error: "The helper returned no result.") }
+        return result
+    }
+
+    private func outcome(for request: Request, id: String, python: String) async throws -> Status {
+        let check = Request("outcome", URL(fileURLWithPath: request.workspace), previous: id)
+        return try await Task.detached {
+            try await self.send(check, python, ProcessInfo.processInfo.systemUptime + 3)
+        }.value
     }
 
     /// Ask outside the actor, so a long analysis does not hold up the answer.
@@ -519,7 +668,7 @@ actor Engine {
         return """
             \(shellQuote(python)) -m venv \(shellQuote(env.path)) &&
             \(py) -m pip install -r \(sdk) &&
-            \(add) hopper-rt -- \(py) -E -s -B \(server) serve \(shellQuote(folder.path)) --report \(shellQuote(reportID))
+            \(add) hopper-rt -- \(py) -E -s -B \(server) serve \(shellQuote(folder.path)) --profile selection --report \(shellQuote(reportID))
             """
     }
 }

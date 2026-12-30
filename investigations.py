@@ -6,6 +6,7 @@ own engine directory (or this source checkout), never a workspace.
 
 import json
 import sys
+import time
 from pathlib import Path
 
 if __name__ == "__main__":
@@ -19,10 +20,23 @@ from _services import verify_record as verify
 from _workspace import Workspace, checked_id, primary_report
 from src.hopper_core.workspace import durable_write
 
-from src.hopper_core.limits import WorkspaceLimits
+from src.hopper_core.limits import DomainError, WorkspaceLimits
+from src.hopper_core.operations import RequestBudget, DeadlineExceeded, operation_scope, checkpoint
+from src.hopper_core.compat import parse_payload
+from src.hopper_core.diagnostics import LocalLog
 
 NOTE_LIMIT = WorkspaceLimits.note_bytes
 RESPONSE_LIMIT = 32 << 20
+
+
+class ImageMismatch(DomainError):
+    code = "workspace.image_mismatch"
+    recovery = "This binary is not registered. Save the crash report in a new investigation."
+
+
+class NoteConflict(DomainError):
+    code = "workspace.note_conflict"
+    recovery = "This note changed on disk. Copy your draft before reloading."
 
 
 def read_note(path):
@@ -42,7 +56,8 @@ def save_note(ws, rid, text, previous):
         ws.load(rid)
         path = ws.file(rid + ".md", "notes")
         if read_note(path) != previous:
-            raise ValueError("This note changed on disk. Copy your draft before reloading.")
+            raise NoteConflict(NoteConflict.recovery)
+        checkpoint()
         durable_write(path, text.encode())
 
 
@@ -169,6 +184,7 @@ def search_reports(ws, ids, query):
     terms = query.casefold().split()
     hits = []
     for rid in dict.fromkeys(ids):
+        checkpoint()
         record = ws.load(checked_id(rid))
         report = primary_report(record)
         info = review.describe_record(rid, report)
@@ -339,13 +355,15 @@ def execute(req):
         ws = Workspace(folder)
         for item in reports:
             if item["image"]["sha256"] not in ws.images:
-                raise ValueError(
+                raise ImageMismatch(
                     "Image mismatch. This program is not registered in the open investigation. "
                     "Save the report in a new investigation."
                 )
         ws.share_many(reports)
         return snapshot(ws)
     ws = Workspace(folder)
+    if op == "outcome":
+        return ws.outcome(req["previous"])
     if op == "search":
         with ws.pin():
             return search_reports(ws, req["searchIDs"], req["text"])
@@ -354,8 +372,10 @@ def execute(req):
     if op == "import":
         ws.share_many(item for _, item in review.records(req["paths"], preserve=True))
         return snapshot(ws)
+    if op == "preview":
+        return ws.preview()
     if op == "export":
-        ws.index()
+        ws.index(req.get("previous"))
         return {"status": "exported"}
     with ws.pin():
         return _report_operation(ws, op, req)
@@ -404,6 +424,7 @@ def _report_operation(ws, op, req):
             "origin": report.get("analysis_state", "unknown"),
             "steps": proof,
             "coverage": review.explain_claims(report, findings),
+            "checks": asdict(verification("unverified",integrity=True)),
             "findings": findings,
             "limitations": limitations,
             "note": note,
@@ -421,12 +442,74 @@ def _report_operation(ws, op, req):
     raise ValueError("Unknown investigation command")
 
 
+def dispatch(envelope, diagnostics=None):
+    """The old, unwrapped shape is reserved for existing local callers."""
+    if not isinstance(envelope, dict):
+        raise ValueError("Invalid request")
+    if "operation" in envelope and not {"version", "id", "request", "deadline_ms"} & envelope.keys():
+        return execute(envelope)
+    if type(envelope.get("version")) is not int or envelope["version"] != 1:
+        return {"error": "Unsupported bridge version. Reinstall the matching app and helper.",
+                "code": "unsupported_protocol", "versions": [1]}
+    if set(envelope) != {"version", "id", "deadline_ms", "request"}:
+        raise ValueError("Invalid envelope")
+    deadline = envelope["deadline_ms"]
+    item = envelope["request"]
+    if type(deadline) is not int or not isinstance(item, dict) or not isinstance(envelope["id"], str):
+        raise ValueError("Invalid envelope")
+    remaining = (deadline - time.time_ns() // 1_000_000) / 1000
+    if remaining <= 0:
+        raise DeadlineExceeded("Request expired")
+    budget = RequestBudget(remaining, envelope["id"])
+    reply = {"version":1, "id":budget.identifier}
+    event = "failure"
+    with operation_scope(budget):
+        try:
+            if item.get("operation") == "hello":
+                result = {"versions":[1], "requestBytes":1<<20, "responseBytes":RESPONSE_LIMIT}
+            else:
+                result = execute(item)
+            checkpoint()
+            op = item.get("operation")
+            if op == "hello":
+                event = "restart"
+            elif op in ("open","import","compare","verify","export"):
+                event = op
+            else:
+                event = "bridge"
+            if isinstance(result,dict) and isinstance(result.get("reports"),list):
+                budget.counts["reports"] = len(result["reports"])
+            return {**reply, "result": result, "committed":budget.committed}
+        except (ValueError, OSError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError) as exc:
+            if isinstance(exc, DeadlineExceeded):
+                event = "timeout"
+            if budget.committed:
+                return {**reply,"error":"Committed. Reopen the investigation to refresh.",
+                        "code":"committed_refresh","committed":budget.committed}
+            if isinstance(exc,DomainError):
+                return {**reply,"error":exc.recovery,"code":exc.code}
+            if item.get("operation") == "export":
+                return {**reply, "error":"Check permissions and review the current export again.",
+                        "code":"workspace.export_changed"}
+            if item.get("operation") == "crash":
+                return {**reply,"error":"Select the complete Apple crash report and a matching binary.",
+                        "code":"crash.invalid_input"}
+            return {**reply,"error":"Check the workspace, SHA-256 report ID and input permissions. Preserve any draft before reloading.",
+                    "code":"invalid_request"}
+        finally:
+            if diagnostics:
+                diagnostics.append(event,budget)
+
+
 def main():
     try:
         raw = sys.stdin.buffer.read((1 << 20) + 1)
         if len(raw) > 1 << 20:
             raise ValueError("Request exceeds 1 MiB")
-        output = json.dumps(execute(json.loads(raw)), allow_nan=False)
+        log = None
+        if len(sys.argv)==3 and sys.argv[1]=="--diagnostics":
+            log = LocalLog(Path(sys.argv[2]))
+        output = json.dumps(dispatch(parse_payload(raw), log), allow_nan=False)
         if len(output) > RESPONSE_LIMIT:
             raise ValueError("This view exceeds the display budget")
     except (
@@ -439,7 +522,7 @@ def main():
         RecursionError,
         OverflowError,
     ) as error:
-        output = json.dumps({"error": str(error)[:500] or "Invalid workspace data"})
+        output = json.dumps({"error": "Check request size, format and deadline.", "code":getattr(error, "code", "invalid_request")})
     print(output)
 
 

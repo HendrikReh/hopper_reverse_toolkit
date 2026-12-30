@@ -146,6 +146,7 @@ final class Model: ObservableObject {
     @Published var focus: Field?
     @Published var folder: URL?
     @Published var snapshot: Snapshot?
+    @Published var exportPreview: ExportPreview?
     @Published var detail: Detail?
     @Published var tab: Section = .findings {
         didSet { follow() }
@@ -334,6 +335,12 @@ final class Model: ObservableObject {
         failure = message
     }
 
+    private var activeTask: Task<Void, Never>?
+
+    func cancelOperation() {
+        activeTask?.cancel()
+    }
+
     private func perform(
         _ activity: Activity, done: ((Bool) -> Void)? = nil,
         _ action: @escaping @MainActor () async throws -> Void
@@ -347,7 +354,7 @@ final class Model: ObservableObject {
             try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { progress = activity.progress }
         }
-        Task {
+        activeTask = Task {
             var finished = true
             do { try await action() } catch {
                 finished = false
@@ -356,6 +363,7 @@ final class Model: ObservableObject {
                 failure = error.localizedDescription
             }
             delay.cancel()
+            activeTask = nil
             progress = nil
             busy = false
             done?(finished)
@@ -394,6 +402,7 @@ final class Model: ObservableObject {
             checked = nil
         }
         guard !busy, failure == nil else { return }
+        guard exportPreview == nil else { return }
         if pending == nil, let folder, selection != Stamp(folder.appendingPathComponent("manifest.json")) {
             pending = folder
         }
@@ -533,7 +542,15 @@ final class Model: ObservableObject {
     func exportHTML() {
         guard let folder else { return }
         perform(.export) { [self] in
-            let _: Status = try await engine.run(Request("export", folder))
+            exportPreview = try await engine.run(Request("preview", folder))
+        }
+    }
+
+    func approveHTML(_ preview: ExportPreview) {
+        guard let folder, preview.id == exportPreview?.id else { return }
+        exportPreview = nil
+        perform(.export) { [self] in
+            let _: Status = try await engine.run(Request("export", folder, previous: preview.digest))
             reveal("index.html")
         }
     }

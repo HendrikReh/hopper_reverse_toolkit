@@ -197,8 +197,55 @@ struct InvestigationChecks {
         precondition(busy == idle, "The report moved while busy: \(String(describing: busy))")
     }
 
+    static func checkDeadlines() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let home = root.appendingPathComponent("Engine")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = """
+        import json, sys, time
+        from pathlib import Path
+        wire = json.load(sys.stdin)
+        op = wire['request']['operation']
+        result = {'status': 'ready'}
+        if op == 'hello':
+            result = {'versions':[1], 'requestBytes':1<<20, 'responseBytes':32<<20}
+        elif op == 'hung':
+            Path('started').touch()
+            time.sleep(20)
+        elif op == 'queued':
+            Path('unexpected').touch()
+        print(json.dumps({'version':1, 'id':wire['id'], 'result':result}))
+        """
+        try fixture.write(to: home.appendingPathComponent("investigations.py"), atomically: true, encoding: .utf8)
+        let engine = Engine(resources: root)
+        let _: Status = try await engine.run(Request("ready", root))
+        let active = Task<Status, Error> { try await engine.run(Request("hung", root), timeout: 5) }
+        for _ in 0..<150 {
+            if FileManager.default.fileExists(atPath: home.appendingPathComponent("started").path) { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        precondition(FileManager.default.fileExists(atPath: home.appendingPathComponent("started").path))
+        let queued = Task<Status, Error> { try await engine.run(Request("queued", root)) }
+        try await Task.sleep(for: .milliseconds(70))
+        queued.cancel()
+        active.cancel()
+        do { _ = try await queued.value; fatalError("Cancelled request started") } catch {}
+        do { _ = try await active.value; fatalError("Cancelled request completed") } catch {}
+        precondition(!FileManager.default.fileExists(atPath: home.appendingPathComponent("unexpected").path))
+        let start = ProcessInfo.processInfo.systemUptime
+        do {
+            let _: Status = try await engine.run(Request("hung", root), timeout: 0.4)
+            fatalError("Hung helper completed")
+        } catch {}
+        precondition(ProcessInfo.processInfo.systemUptime - start < 5)
+        let after: Status = try await engine.run(Request("ready", root))
+        precondition(after.status == "ready")
+    }
+
     @MainActor
     static func main() async throws {
+        try await checkDeadlines()
         checkGuidance()
         checkFolding()
         let engine = Engine(resources: URL(fileURLWithPath: CommandLine.arguments[1]))
@@ -208,6 +255,11 @@ struct InvestigationChecks {
         defer { try? FileManager.default.removeItem(at: folder) }
         let snapshot: Snapshot = try await engine.run(Request("open", folder))
         let report = snapshot.reports.first { $0.id == snapshot.selected }!
+        let page: ExportPreview = try await engine.run(Request("preview", folder))
+        precondition(page.generation == snapshot.generation && page.html.contains(report.id))
+        let _: Status = try await engine.run(Request("export", folder, previous: page.digest))
+        let exported = try String(contentsOf: folder.appendingPathComponent("index.html"), encoding: .utf8)
+        precondition(exported == page.html)
         precondition(snapshot.imageCount == 2 && snapshot.reports.count == 6)
         precondition(report.matches("ARM64e 14cc") && report.matches("x1 = 9"))
         precondition(!report.matches("arm64e no_such_site") && !report.matches("arm64"))

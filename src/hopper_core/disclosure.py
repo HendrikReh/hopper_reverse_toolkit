@@ -188,15 +188,43 @@ def project(
 
 
 def diagnostic(event: str, counts: dict[str, Any]) -> dict[str, Any]:
-    if event not in {"open", "import", "compare", "verify", "export", "cancel", "restart"}:
+    if event not in {
+        "open",
+        "import",
+        "compare",
+        "verify",
+        "export",
+        "cancel",
+        "restart",
+        "mcp",
+        "bridge",
+        "cli",
+        "failure",
+        "timeout",
+        "busy",
+    }:
         raise ValueError("Unknown event")
     return {
         "event": event,
         **{
             k: v
             for k, v in counts.items()
-            if k in {"duration_ms", "reports", "generation", "hits", "misses", "restarts"}
+            if k
+            in {
+                "duration_ms",
+                "reports",
+                "generation",
+                "hits",
+                "misses",
+                "restarts",
+                "locks",
+                "lock_waits",
+                "failures",
+                "cancelled",
+                "timeouts",
+                "commits",
+            }
             and type(v) is int
-            and v >= 0
+            and 0 <= v < 1 << 53
         },
     }

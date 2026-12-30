@@ -3,6 +3,9 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import os
+import hashlib
+from src.hopper_core.presentation import explain_claims, ordered_steps, summary_rows
+from src.hopper_core.operations import checkpoint, current_budget
 from src.hopper_core.workspace import durable_write, local_writer, sync_directory
 from src.hopper_core.compat import parse_payload
 import json
@@ -101,6 +104,78 @@ def primary_report(record):
             raise ValueError("Invalid investigation envelope")
         return record["call"]
     return record
+
+
+def facts(report):
+    """Emit one path at a time. Never combine unrelated alternatives."""
+    if report.get("kind") == "crash":
+        for row in report["findings"]:
+            yield row["text"], row
+        return
+    if report.get("kind") == "object":
+        yield report["summary"], {"status": "confirmed"}
+        for row in report["relocations"] + report["symbols"] + report["sections"]:
+            yield row["instruction"], {"status": "confirmed", "evidence": [row]}
+        return
+    flow = report.get("result_flow", {})
+    for row in flow.get("alternatives", []):
+        yield f"{row['class']} → {row['value']}", row
+    for row in [*flow.get("callee_results", []), *report.get("paths", [])]:
+        yield _format_path(row), row
+    for f in report.get("fields", []):
+        yield f"{f['owner']}.{f['name']} = {f['value']}", f
+    if "representation" in report:
+        yield report["representation"]["description"], report["representation"]
+    if "capture" in report:
+        capture = report["capture"]
+        yield (
+            f"Possible capture +{capture['offset']} read by {capture['body']}. Runtime target unknown.",
+            capture,
+        )
+    if "register" in report and "result" in report:
+        value = report["result"]
+        yield f"{report['register']} = {value.get('value', '?')}", value
+    for step in report.get("across_calls", flow.get("uses", [])):
+        yield step["instruction"], {"evidence": [step], "status": "inferred"}
+    if report.get("summary"):
+        yield report["summary"], report
+    if report.get("origin") and report.get("kind") == "authentication":
+        yield (
+            "Unsigned origin " + report["origin"],
+            {"status": "candidate", "evidence": report["evidence"]},
+        )
+    if report.get("condition") and not report.get("paths"):
+        yield str(report["condition"]), report
+
+
+def limits(report):
+    return list(
+        dict.fromkeys(
+            [
+                *report.get("warnings", []),
+                *report.get("result_flow", {}).get("limitations", []),
+                *([report["result"]["reason"]] if report.get("result", {}).get("reason") else []),
+            ]
+        )
+    )
+
+
+def projected_steps(source, projected):
+    """Retain original reference numbers even when disclosure removes a row."""
+    original, unique = {}, {}
+    for step in source:
+        key = step["address"], step["bytes"]
+        original[key, step["instruction"]] = step
+        unique[key] = None if key in unique else step
+    result = []
+    for step in projected:
+        key = step["address"], step["bytes"]
+        instruction = step["instruction"]
+        saved = unique.get(key) if instruction == "[withheld]" else original.get((key, instruction))
+        if saved is None:
+            raise ValueError("Cannot safely resolve a filtered citation")
+        result.append({**saved, "instruction": instruction})
+    return result
 
 
 class Workspace:
@@ -361,6 +436,7 @@ class Workspace:
     def _records(self, state, issues):
         total = 0
         for rid in sorted(state["reports"]):
+            checkpoint()
             token = self._pinned.set(state)
             try:
                 size = self.file(rid + ".json", "reports").stat().st_size
@@ -397,6 +473,7 @@ class Workspace:
         ids, incoming = [], {}
         total = 0
         for record in reports:
+            checkpoint()
             raw = cls._encode(record)
             check_limit(
                 "report_bytes", len(raw), WorkspaceLimits.report_bytes, "Report exceeds 8 MiB"
@@ -479,6 +556,7 @@ class Workspace:
         manifest = self.file("manifest.json")
         self.file("index.html")
         for rid, record in additions.items():
+            checkpoint()
             self._immutable("reports", rid, record)
             self._immutable("evidence", rid, proofs[rid])
         if additions:
@@ -509,6 +587,23 @@ class Workspace:
             or previous.get("generation") != report_digest(starting)
         ):
             raise ValueError("Workspace changed during publication. Reopen and verify.")
+        # Publish only bounded operation receipts, atomically with membership.
+        budget = current_budget()
+        receipts = (previous or {}).get("operations", {})
+        if not isinstance(receipts, dict) or len(receipts) > 32:
+            raise ValueError("Invalid operation history")
+        receipts = {
+            key: checked_id(value)
+            for key, value in receipts.items()
+            if re.fullmatch("[0-9a-f]{32}", key)
+        }
+        if budget is not None:
+            if budget.identifier in receipts:
+                raise ValueError("Request already committed. Check its outcome.")
+            receipts[budget.identifier] = generation
+        if receipts:
+            pointer["operations"] = dict(list(receipts.items())[-32:])
+        checkpoint()
         # Explicit reselection also signals an open app browsing a different report.
         # Replace the pointer, while reusing the immutable generation.
         if previous != pointer or reselect:
@@ -532,18 +627,46 @@ class Workspace:
                 self.warning = (
                     "Committed. Could not confirm directory durability. Reopen and verify."
                 )
+        if budget is not None:
+            budget.committed = generation
         try:
             self._write_index(self._render_index(sorted(records.items()), generation))
         except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError):
             self.warning = "Committed. Refresh failed. Rebuild the workspace index."
 
+    def outcome(self, identifier):
+        if not re.fullmatch("[0-9a-f]{32}", identifier):
+            raise ValueError("Invalid request identifier")
+        with self.pin():
+            receipts = self._manifest().get("operations", {})
+            generation = receipts.get(identifier)
+            if generation is None:
+                return {"status": "unknown"}
+            digest = checked_id(generation)
+            saved = _read_record(self.file(digest + ".json", "generations"))
+            if report_digest(saved) != digest or saved.get("workspace") != self.workspace_id:
+                raise ValueError("Invalid publication receipt")
+            return {"status": "committed", "generation": digest}
+
     def preview_export(self):
         with self.pin():
             return self._render_index(self.records(), self.generation)
 
-    def index(self):
+    def preview(self):
+        with self.pin():
+            html = self.preview_export()
+            return {
+                "html": html,
+                "generation": self.generation,
+                "digest": hashlib.sha256(html.encode()).hexdigest(),
+            }
+
+    def index(self, expected=None):
         with self.writer():
-            self._write_index(self.preview_export())
+            preview = self.preview()
+            if expected is not None and checked_id(expected) != preview["digest"]:
+                raise ValueError("Export changed. Review the current preview before sharing.")
+            self._write_index(preview["html"])
 
     def _write_index(self, page):
         durable_write(self.file("index.html"), page.encode())
@@ -572,14 +695,23 @@ class Workspace:
     def index_card(rid, record, number):
         view, omitted = project(record, "html")
         r = primary_report(view)
-        flow = r.get("result_flow", {})
         kind = r.get("kind") or r["tool"].removeprefix("hopper_explain_").removesuffix(".py")
-        observations = [
-            _format_path(p) for p in [*r.get("paths", []), *flow.get("callee_results", [])]
-        ]
-        observations.extend(f"{f['owner']}.{f['name']} = {f['value']}" for f in r.get("fields", []))
-        observations.extend(f"{a['class']} → {a['value']}" for a in flow.get("alternatives", []))
-        observations.extend(f"{f['status']}: {f['text']}" for f in r.get("findings", []))
+        proof = ordered_steps(r, evidence(view))
+        if omitted:
+            proof = projected_steps(ordered_steps(primary_report(record), evidence(record)), proof)
+        findings, warnings = summary_rows(r, proof, facts(r), limits(r))
+        scope = explain_claims(r, findings)
+        observations = []
+        for finding in findings:
+            refs = " ".join("#" + str(ref) for ref in finding["refs"])
+            # Keep the crash review's historical recorded/confirmed status labels.
+            label = (f"{finding['status']}: " if kind == "crash" else f"{finding['origin']} · ")
+            observations.append(f"{label}{finding['text']} {refs}".strip())
+            for assumption in finding.get("assumptions", ()):
+                observations.append(f"Assumption · {assumption}")
+            if "unknown" in finding:
+                detail = finding["unknown"]
+                warnings.append(f"{detail['reason']} · {detail['next_evidence']}")
         row = {
             "file": rid,
             "kind": kind,
@@ -592,9 +724,17 @@ class Workspace:
             or r.get("mnemonic")
             or kind,
             "observations": observations,
-            "unresolved": [*r.get("warnings", []), *flow.get("limitations", [])],
+            "coverage": scope,
+            "unresolved": list(warnings),
             "sha256": r["image"]["sha256"],
         }
         if omitted:
             row["unresolved"].append("Withheld " + ", ".join(omitted))
-        return card(row, list(evidence(view)), number)
+        return card(
+            row,
+            [
+                (f"#{step['ref']} · {step['address']}", step["bytes"], step["instruction"])
+                for step in proof
+            ],
+            number,
+        )

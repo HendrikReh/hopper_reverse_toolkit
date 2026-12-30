@@ -14,6 +14,7 @@ HOST = (*BASE, ADAPTER + "host", ADAPTER + "json_output")
 EXPORT = (*HOST, ADAPTER + "export_helpers")
 FLOW = (
     *HOST,
+    CORE + "operations",
     CORE + "binary",
     CORE + "architectures/arm64",
     CORE + "analysis/outcomes",
@@ -54,6 +55,7 @@ PROGRAMS = {
         ADAPTER + "memory",
         CORE + "reports",
         CORE + "disclosure",
+        CORE + "presentation",
         "_review_page",
         CORE + "workspace",
         "_workspace",

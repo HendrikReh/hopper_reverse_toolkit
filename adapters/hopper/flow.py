@@ -1,3 +1,5 @@
+from src.hopper_core.operations import checkpoint
+
 STUB_SECTIONS = {"__stubs", "__auth_stubs", "__objc_stubs"}
 
 
@@ -304,6 +306,7 @@ class Flow:
         pending = [(site, ())]
         paths = []
         while pending:
+            checkpoint()
             pc, suffix = pending.pop()
             self.budget -= 1
             if self.budget < 0 or len(suffix) > MAX_STEPS or len(paths) + len(pending) >= MAX_PATHS:

@@ -1,5 +1,21 @@
 import Combine
 import SwiftUI
+import WebKit
+
+private struct OfflinePreview: NSViewRepresentable {
+    let page: String
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let browser = WKWebView(frame: .zero, configuration: config)
+        browser.loadHTMLString(page, baseURL: nil)
+        return browser
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {}
+}
 
 struct RootView: View {
     @EnvironmentObject var model: Model
@@ -33,6 +49,19 @@ struct RootView: View {
             Button("OK") { model.failure = nil }
         } message: {
             Text(model.failure ?? "")
+        }
+        .sheet(item: $model.exportPreview) { preview in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Review the HTML export").font(.title2.bold())
+                Text("Notes stay private. Review symbols and free text before sharing. Interactive filters are disabled in this preview.")
+                OfflinePreview(page: preview.html)
+                HStack {
+                    Text("Generation " + String(preview.generation.prefix(12))).font(.caption.monospaced())
+                    Spacer()
+                    Button("Cancel") { model.exportPreview = nil }.keyboardShortcut(.cancelAction)
+                    Button("Export and Show in Finder") { model.approveHTML(preview) }
+                }
+            }.padding(20).frame(width: 840, height: 630)
         }
         .sheet(isPresented: $model.handoff) {
             if let folder = model.folder, let report = model.report { Handoff(folder: folder, report: report) }
@@ -72,6 +101,7 @@ struct RootView: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text(text)
+                Button("Cancel") { model.cancelOperation() }
             }.modifier(StatusCapsule())
         } else if let text = model.notice {
             Label(text, systemImage: "checkmark").modifier(StatusCapsule())
@@ -110,7 +140,7 @@ private struct WorkspaceToolbar: ToolbarContent {
             }.help("Return to the shared selection and reload saved reports (⌘R)")
             Button(action: model.exportHTML) {
                 Label("Export HTML", systemImage: "square.and.arrow.up")
-            }.help("Rebuild index.html without notes and show it in Finder (⌘E)")
+            }.help("Preview index.html and review the disclosure before export (⌘E)")
             Menu {
                 Button("Saved Reports…", systemImage: "doc.badge.plus", action: model.addReports)
                     .help("Add toolkit JSON from a build registered in this investigation (⌘I)")

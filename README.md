@@ -8,7 +8,7 @@
 
 **Hopper Reverse Toolkit** helps you answer questions about Apple Silicon binaries. Select a call, branch or memory access in [Hopper](https://www.hopperapp.com/), then follow the instructions behind each possible result. The native **Hopper Investigations** app keeps those reports, evidence and notes together across sessions.
 
-[**Download v2.5.1**](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.5.1) · [**Quick start**](#quick-start) · [**Illustrated guides**](https://hendrikreh.github.io/hopper_reverse_toolkit/) · [**Ask About This with MCP**](docs/hopper_mcp.md)
+[**Download v2.5.1**](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.5.1) · [**Quick start**](#quick-start) · [**Illustrated guides**](https://hendrikreh.github.io/hopper_reverse_toolkit/) · [**Ask About This with MCP**](docs/hopper_mcp.md) · [**hrt command line**](docs/hrt.md)
 
 <a href="docs/hopper_investigations.md">
   <picture>

@@ -51,6 +51,7 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
 
         let app = submenu("Hopper Investigations")
         add("About Hopper Investigations", #selector(about), to: app)
+        add("Record Local Diagnostics", #selector(toggleDiagnostics), to: app)
         app.addItem(.separator())
         app.addItem(
             withTitle: "Hide Hopper Investigations", action: #selector(NSApp.hide(_:)), keyEquivalent: "h")
@@ -127,6 +128,9 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
         let report = model.report != nil
         switch item.action {
         case #selector(about), #selector(openGuide), #selector(openTopic), #selector(openDocumentation): return true
+        case #selector(toggleDiagnostics):
+            item.state = UserDefaults.standard.bool(forKey: "localDiagnostics") ? .on : .off
+            return true
         case #selector(setTheme):
             item.state = item.representedObject as? String == model.theme.rawValue ? .on : .off
             return true
@@ -187,6 +191,12 @@ final class Investigations: NSObject, NSApplicationDelegate, NSWindowDelegate, N
     @objc func verify() { model.verify() }
     @objc func share() { model.share() }
     @objc func toggleReports() { model.sidebar = model.sidebar == .detailOnly ? .all : .detailOnly }
+    @objc func toggleDiagnostics() {
+        let enabled = !UserDefaults.standard.bool(forKey: "localDiagnostics")
+        UserDefaults.standard.set(enabled, forKey: "localDiagnostics")
+        model.notify(enabled ? "Saving operation counts and timings locally" : "Local diagnostics stopped")
+    }
+
     @objc func toggleInspector() { model.inspector.toggle() }
     @objc func showTab(_ item: NSMenuItem) {
         if let tab = (item.representedObject as? String).flatMap(Section.init(rawValue:)) { model.tab = tab }

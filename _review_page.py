@@ -68,6 +68,8 @@ def card(row, steps, index):
         f'<article id="report-{index}"><div class="meta"><b>{safe(row["kind"])}</b><code>{safe(row["site"])}</code><small>{safe(row["arch"])} · {safe(Path(row["file"]).name)}</small></div>',
         f"<h2>{safe(row['title'])}</h2>",
     ]
+    if "coverage" in row:
+        parts.append(f"<p>Coverage · {safe(row['coverage'])} · Binary reproduction unchecked</p>")
     if row["observations"]:
         parts.append(
             "<ul>"

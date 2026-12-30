@@ -34,7 +34,7 @@ from hopper_explain_call import (
 )
 
 import hopper_toolkit as h
-from _workspace import Workspace, image_identity
+from _workspace import Workspace, image_identity, facts, limits
 from src.hopper_core import services
 from src.hopper_core.services import explain_claims
 from src.hopper_core.evidence import citations
@@ -75,60 +75,6 @@ def valid_site(report):
     if not address:
         return report.get("kind") == "crash" and not report["confirmed"]
     return re.fullmatch(r"0x[0-9a-f]{1,16}", address) is not None
-
-
-def facts(report):
-    """Emit one path at a time. Never combine unrelated alternatives."""
-    if report.get("kind") == "crash":
-        for row in report["findings"]:
-            yield row["text"], row
-        return
-    if report.get("kind") == "object":
-        yield report["summary"], {"status": "confirmed"}
-        for row in report["relocations"] + report["symbols"] + report["sections"]:
-            yield row["instruction"], {"status": "confirmed", "evidence": [row]}
-        return
-    flow = report.get("result_flow", {})
-    for row in flow.get("alternatives", []):
-        yield f"{row['class']} → {row['value']}", row
-    for row in [*flow.get("callee_results", []), *report.get("paths", [])]:
-        yield _format_path(row), row
-    for f in report.get("fields", []):
-        yield f"{f['owner']}.{f['name']} = {f['value']}", f
-    if "representation" in report:
-        yield report["representation"]["description"], report["representation"]
-    if "capture" in report:
-        capture = report["capture"]
-        yield (
-            f"Possible capture +{capture['offset']} read by {capture['body']}. Runtime target unknown.",
-            capture,
-        )
-    if "register" in report and "result" in report:
-        value = report["result"]
-        yield f"{report['register']} = {value.get('value', '?')}", value
-    for step in report.get("across_calls", flow.get("uses", [])):
-        yield step["instruction"], {"evidence": [step], "status": "inferred"}
-    if report.get("summary"):
-        yield report["summary"], report
-    if report.get("origin") and report.get("kind") == "authentication":
-        yield (
-            "Unsigned origin " + report["origin"],
-            {"status": "candidate", "evidence": report["evidence"]},
-        )
-    if report.get("condition") and not report.get("paths"):
-        yield str(report["condition"]), report
-
-
-def limits(report):
-    return list(
-        dict.fromkeys(
-            [
-                *report.get("warnings", []),
-                *report.get("result_flow", {}).get("limitations", []),
-                *([report["result"]["reason"]] if report.get("result", {}).get("reason") else []),
-            ]
-        )
-    )
 
 
 def nodes(report):
@@ -638,11 +584,7 @@ def page(inputs, output=None):
     for path, record in records(inputs, preserve=True):
         if output is not None:
             check_outputs(path, output)
-        view, omitted = project(record, "html")
-        row = describe_record(report_digest(record), primary_report(view))
-        if omitted:
-            row["unresolved"].append("Withheld " + ", ".join(omitted))
-        cards.append(card(row, list(evidence(view)), len(cards) + 1))
+        cards.append(Workspace.index_card(report_digest(record), record, len(cards) + 1))
     return render_page(cards)
 
 
