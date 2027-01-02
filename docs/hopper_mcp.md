@@ -22,7 +22,7 @@ PY="$ROOT/.venv-mcp/bin/python"
 
 Choose a new directory. The manifest registers both Apple Silicon slices by identity, including their SHA-256 digests. It stores neither a binary copy nor a path to the executable. To compare builds, include both files with separate `--binary` flags at initialization and when launching the server.
 
-Install the menu scripts from the same checkout. The installer backs up differing versions with `--upgrade`. The ten scripts need no MCP packages inside Hopper.
+Install the menu scripts from the same checkout. The installer backs up differing versions with `--upgrade`. The eleven scripts need no MCP packages inside Hopper.
 
 ```sh
 "$PY" tools/install_hopper.py --upgrade

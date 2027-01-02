@@ -1,6 +1,6 @@
 # Hopper Toolkit
 
-Start with the selected instruction and switch views without leaving it. **Hopper Toolkit** is the tenth menu entry. The nine dedicated scripts still work independently.
+Start with the selected instruction and switch views without leaving it. **Hopper Toolkit** is one of the eleven menu entries. The ten dedicated scripts still work independently.
 
 ## Install and try it
 

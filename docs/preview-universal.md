@@ -25,7 +25,7 @@ In Terminal, open the repository root and run the installer. To check for missin
 python3 tools/install_hopper.py
 ```
 
-**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all ten entries.
+**After copying**, choose **Scripts → Reload Script Folder Content** in Hopper. Reopen **Scripts** and verify all eleven entries.
 
 | Menu item | Source file |
 |---|---|
@@ -35,18 +35,19 @@ python3 tools/install_hopper.py
 | Explain This Branch | `hopper_explain_branch.py` |
 | Explain This Call | `hopper_explain_call.py` |
 | Explain This Value | `hopper_explain_value.py` |
+| Audit Privacy Imports | `hopper_audit_privacy_imports.py` |
 | Apply Annotations | `hopper_apply_annotations.py` |
 | Export Metadata | `hopper_export_metadata.py` |
 | Export Call Graph | `hopper_export_callgraph.py` |
 | Export Rust Analysis | `hopper_export_rust_analysis.py` |
 
-The earlier menu screenshot below predates Explain This Memory and Hopper Toolkit. Look for both additional entries after installing v2.0.
+The earlier menu screenshot below predates Explain This Memory, Hopper Toolkit and Audit Privacy Imports. Look for all three additional entries after installing v2.5.2.
 
 ![Hopper Scripts menu with Reload Script Folder Content, Apply Annotations, four explainers and all three exporters](assets/preview-universal/scripts-menu.png)
 
-**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the ten files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
+**Finder installation.** Choose **Go → Go to Folder…**, enter `~/Library/Application Support/Hopper/Scripts/` and copy the eleven files above. Rename each to its menu name with the `.py` extension. Check that Finder hasn't added a `.txt` extension. Reload the folder in Hopper.
 
-Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the ten installed files out of the folder and reload.
+Keep the remaining Python files together in the checkout for Terminal use. Each menu script runs on its own. Git pulls leave installed copies unchanged. To uninstall, move the eleven installed files out of the folder and reload.
 
 **Seeing `>>>` or a SyntaxError?** That prompt takes Python expressions. `run hopper_explain_call.py` is invalid Python. Return to the disassembly and click **Scripts → Explain This Call**. If the item says `hopper_explain_call`, rename the installed file to `Explain This Call.py` and reload. The [Python console alternative](hopper_explain_call.md#run-from-the-hopper-python-console) is optional.
 
@@ -616,7 +617,7 @@ On a compatible Mac with debugging enabled, open the **arm64** thin sample. Use 
   -l Mach-O -a -o -f -j 0x100001090 -e "$lab/arm64e/Preview"
 ```
 
-- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The ten installed tools also work without opening the editor.
+- **Python.** Under **Scripts → Open Script Editor…**, try `print(hex(Document.getCurrentDocument().getCurrentAddress()))`. Compare it with **Edit → Copy Current Address**. See the [Hopper Python API guide](hopper_6_2_1_python_api.md) for documents, segments, sections, basic blocks, references and scripting examples. The eleven installed tools also work without opening the editor.
 - **MCP.** If using an MCP client, see **Help → Hopper Help** and [Hopper's FAQ](https://www.hopperapp.com/faq.html). For the standard macOS installation the local STDIO command is `/Applications/Hopper Disassembler.app/Contents/MacOS/HopperMCPServer` with an empty argument list. Inspect the client's data sharing and access settings first. Ask for a read-only summary of the branch at `0x100000eb8` and check the returned addresses yourself. The toolkit commands operate independently of MCP.
 - **Other inputs and extensions.** The executable loader, DYLD and DriverKit cache readers, additional binary loading and segment editing solve different layout problems. Preview already supplies a complete Mach-O mapping. Keep one image per document for Explain This Call. Other CPU modes, Thumb, raw data, Windows and ELF loaders require suitable inputs. For custom loader and CPU extensions see the [Hopper SDK](https://www.hopperapp.com/download).
 

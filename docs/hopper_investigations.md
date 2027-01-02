@@ -96,7 +96,7 @@ VoiceOver reads the same explanations. **Online Documentation** in the Help menu
 ## Bring in a selection from Hopper
 
 1. Launch the app once so macOS can find it. Choose **File → New Investigation…**. Select the original Mach-O, or select several builds together, then choose a new workspace folder. This registers each supported slice by identity. The workspace stores no executable copy or executable path.
-2. Install the [ten menu scripts](hopper_toolkit.md) from this checkout. For an existing installation, `--upgrade` backs up differing copies.
+2. Install the [eleven menu scripts](hopper_toolkit.md) from this checkout. For an existing installation, `--upgrade` backs up differing copies.
 
    ```sh
    python3 tools/install_hopper.py --upgrade

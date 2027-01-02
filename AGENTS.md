@@ -22,12 +22,20 @@ bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 
-# Toolkit checks & macOS app build
+# Toolkit checks, tests & macOS app build
 python3 tools/sync_hopper.py
 python3 -m unittest discover -s tests
+python3 -B tools/test_macos_release.py
 python3 tools/install_hopper.py --check
 python3 tools/build_app.py --local   # ad-hoc local app build (omit --local for signed & notarized release)
 ```
+
+## Architecture & Conventions
+
+- **11 standalone Hopper 6 Scripts menu entries**: Every file registered in `tools/install_hopper.py` (`SCRIPTS`) runs standalone inside Hopper 6 without sibling imports. Shared sections are synchronized from canonical source modules (`_apple.py`, `_dispatch.py`, `_expressions.py`, `_investigation.py`, `_result_flow.py`, `_scenarios.py`, `_swift_layout.py`, `_swift_metadata.py`, `hopper_explain_call.py`, `hopper_explain_branch.py`, `hopper_explain_function.py`, `hopper_export_callgraph.py`, `hopper_export_metadata.py`) into standalone scripts (including `hopper_toolkit.py` and `hopper_audit_privacy_imports.py`) via `python3 tools/sync_hopper.py`. Always run `python3 tools/sync_hopper.py` after editing shared modules; unit tests enforce parity.
+- **Native macOS app (`macOS/` + `investigations.py`)**: SwiftUI/AppKit macOS 14+ Apple Silicon app (`Hopper Investigations.app`) backed by local Python workspace tools (`_workspace.py`, `_review_page.py`, `hopper_crash.py`, `hopper_mcp.py`, `hopper_object.py`, `hopper_review.py`). `tools/build_app.py` embeds the current git commit in `Info.plist`, runs `tests/InvestigationChecks.swift`, and signs/notarizes via `tools/macos_release.py` when run without `--local`.
+- **Release packaging**: Commit all changes on a clean working tree before running `python3 tools/build_app.py` so `Info.plist` records the exact release commit with `SourceModified = false`. Release assets are `Hopper-Investigations-<ver>-arm64.zip`, `Hopper-Toolkit-<ver>-Scripts.zip` (all 11 menu scripts under `Scripts/`), universal `Relocation.o`, and `SHA256SUMS.txt`. Keep the `gh-pages` branch (`docs/_config.yml`, `docs/_data/guides.yml`, `docs/index.html`, and synced `docs/*.md`) aligned with each release.
+- **Mirroring**: `AGENTS.md` and `CLAUDE.md` are independent files — keep substantive project guidance aligned in both.
 
 ## Context Pointers
 
@@ -35,6 +43,7 @@ python3 tools/build_app.py --local   # ad-hoc local app build (omit --local for 
 - **Hopper Investigations Mac app & workspace model** → [docs/hopper_investigations.md](docs/hopper_investigations.md)
 - **Read-only MCP companion** → [docs/hopper_mcp.md](docs/hopper_mcp.md)
 - **Crash report explainer** → [docs/hopper_crash.md](docs/hopper_crash.md)
+- **Shared Python helpers & sync rules** → [docs/_hopper_utils.md](docs/_hopper_utils.md)
 
 ## Non-Interactive Shell Commands
 

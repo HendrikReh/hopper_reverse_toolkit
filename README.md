@@ -52,7 +52,7 @@ python3 tools/install_hopper.py --upgrade
 python3 tools/install_hopper.py --check
 ```
 
-Choose **Scripts → Reload Script Folder Content** in Hopper. The [Scripts menu guide](docs/preview-universal.md#install-the-scripts-menu) shows where the files go. The ten scripts work independently of the app and MCP.
+Choose **Scripts → Reload Script Folder Content** in Hopper. The [Scripts menu guide](docs/preview-universal.md#install-the-scripts-menu) shows where the files go. The eleven scripts work independently of the app and MCP.
 
 ### Ask About This
 
@@ -67,6 +67,16 @@ Choose **File → Import Object Files…** and open [Relocation.o](https://githu
 ### Explain a crash report
 
 Choose **File → Explain Crash Report…**, select an `.ips` file or paste the report text, then select the program that crashed. The app shows which of its frames to look at first, with the instruction and bytes behind it, and keeps what macOS recorded apart from what the binary confirms. [Read a crash report in the app](docs/hopper_investigations.md#explain-a-crash-report) or [use the command line](docs/hopper_crash.md). Version 2.4.0 and older cannot open an investigation that contains a crash report.
+
+### Audit privacy and credential imports
+
+Run `hopper_audit_privacy_imports.py` on any Apple Silicon Mach-O executable, `.dylib`, or `.node` N-API addon (or choose **Scripts → Audit Privacy Imports** inside Hopper 6) for a read-only audit of linked privacy frameworks, code signing entitlements, categorized Keychain/fingerprinting/HID/screen-capture/anti-analysis/crypto imports, and direct ARM64 caller addresses. Add `--explain-callers` to attach bounded call-input and guarding-branch evidence.
+
+```sh
+python3 hopper_audit_privacy_imports.py /path/to/binary --arch arm64 --out-json privacy_audit.json --out-md privacy_audit.md
+```
+
+See [Audit Privacy Imports](docs/hopper_audit_privacy_imports.md) for all categories, CLI flags, and Hopper 6 usage.
 
 ## Table of contents
 
@@ -184,6 +194,7 @@ Choose **Scripts → Apply Annotations** in Hopper and open the proposal JSON. R
 
 ### Inside Hopper
 - For one instruction, start with **Scripts → Hopper Toolkit**. Use **Evidence…** to follow a finding or **Save Report…** to preserve it.
+- For privacy, credential, capture, or anti-analysis triage on a Mach-O executable, `.dylib`, or `.node` addon, run **Scripts → Audit Privacy Imports** (or `hopper_audit_privacy_imports.py` from Terminal) to locate sensitive imports and jump directly to their ARM64 callers.
 - For a whole image, start with `hopper_export_metadata.py` and `hopper_export_callgraph.py`.
 - Use `hopper_export_rust_analysis.py` when symbol quality or crate inference matters.
 - Choose **Scripts → Apply Annotations** to preview a proposal. Review the log before you apply changes to the open document.
@@ -286,7 +297,7 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 
 Run `python3 tools/build_app.py --local` on an Apple Silicon Mac to build the app and run its native checks. Run `python3 -m unittest` from the repository root. To include the MCP transport tests, use a virtual environment with `python3 -m pip install -r requirements-mcp.txt`. The portable suite uses simulated Hopper documents. On macOS, the compiled Swift, C and C++ tests require recent Apple Command Line Tools. Run `python3 -m unittest tests.test_hopper_tools tests.test_apple tests.test_value_flow tests.test_install` for the portable suite.
 
-Each Hopper script works as a standalone file. Edit the image reader and Apple tool adapters in `_apple.py`. Edit the shared ARM64 analysis in `hopper_explain_call.py`. Edit branch analysis and shared report controls in `hopper_explain_branch.py`, function summaries in `hopper_explain_function.py`, Swift descriptors in `_swift_metadata.py` and indirect call analysis in `_dispatch.py`. Edit the canonical result readers in `_expressions.py`, `_swift_layout.py` and `_result_flow.py`. The investigation format and checks live in `_investigation.py`. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
+Each Hopper script works as a standalone file. Edit the image reader and Apple tool adapters in `_apple.py`. Edit the shared ARM64 analysis in `hopper_explain_call.py`. Edit branch analysis and shared report controls in `hopper_explain_branch.py`, function summaries in `hopper_explain_function.py`, Swift descriptors in `_swift_metadata.py` and indirect call analysis in `_dispatch.py`. Edit the canonical result readers in `_expressions.py`, `_swift_layout.py` and `_result_flow.py`. The investigation format and checks live in `_investigation.py`. Edit the privacy/credential import auditor in `hopper_audit_privacy_imports.py`. Edit shared exporter helpers and call collection in `hopper_export_callgraph.py` and block bounds in `hopper_export_metadata.py`. Run `python3 tools/sync_hopper.py` to update the standalone copies. The tests check that these sections match. Keep the command-line tools together with the Python modules in the repository root.
 
 ## Notes
 
