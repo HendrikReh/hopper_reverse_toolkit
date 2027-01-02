@@ -230,6 +230,7 @@ The [annotation guide](docs/hopper_apply_annotations.md) covers labels, comments
 | `hopper_explain_branch.py` | 2.5.1 | Explain a branch or conditional selection |
 | `hopper_explain_value.py` | 2.5.1 | Trace a register before or after an instruction and recover possible text |
 | `hopper_explain_call.py` | 2.5.1 | Explain a selected arm64 or arm64e call in Hopper or on the command line |
+| `hopper_audit_privacy_imports.py` | 2.5.1 | Audit Mach-O binaries, `.dylib`, and `.node` addons for privacy, credential, and anti-analysis imports |
 | `hopper_export_metadata.py` | 2.5.1 | Export segments, sections, strings, procedures, locals, tags, and CFG metadata from Hopper |
 | `hopper_export_callgraph.py` | 2.5.1 | Export a procedure call graph with call-site and call-type metadata |
 | `hopper_export_rust_analysis.py` | 2.5.1 | Export Rust-oriented function data with demangling, signatures, and call metadata |
@@ -263,6 +264,7 @@ Start with the [Hopper and toolkit walkthrough](docs/preview-universal.md) for b
 | [`dispatch-universal.md`](docs/dispatch-universal.md) | Caller selection and native dispatch practice |
 | [`hopper_explain_value.md`](docs/hopper_explain_value.md) | Register tracing, caller selection, constructed strings and analysis limits |
 | [`hopper_explain_call.md`](docs/hopper_explain_call.md) | Selected call, CLI, evidence and compiled Swift example |
+| [`hopper_audit_privacy_imports.md`](docs/hopper_audit_privacy_imports.md) | Privacy, credential, fingerprinting, capture, and anti-analysis import auditor (CLI & Hopper 6) |
 | [`hopper_export_metadata.md`](docs/hopper_export_metadata.md) | Structural metadata export -- segments, procedures, locals, basic blocks |
 | [`hopper_export_callgraph.md`](docs/hopper_export_callgraph.md) | Call graph export with call-site and call-type metadata |
 | [`hopper_export_rust_analysis.md`](docs/hopper_export_rust_analysis.md) | Rust-specific export with demangling and crate inference |

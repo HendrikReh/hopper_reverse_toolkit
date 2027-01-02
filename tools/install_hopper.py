@@ -14,6 +14,7 @@ SCRIPTS = {
     "hopper_explain_branch.py": "Explain This Branch.py",
     "hopper_explain_call.py": "Explain This Call.py",
     "hopper_explain_value.py": "Explain This Value.py",
+    "hopper_audit_privacy_imports.py": "Audit Privacy Imports.py",
     "hopper_apply_annotations.py": "Apply Annotations.py",
     "hopper_export_callgraph.py": "Export Call Graph.py",
     "hopper_export_metadata.py": "Export Metadata.py",

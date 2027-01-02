@@ -36,6 +36,7 @@ def updated_scripts():
             {**identity, "JSON output": graph, "ARM64 analysis": call},
         ),
         ("hopper_apply_annotations.py", identity),
+        ("hopper_audit_privacy_imports.py", {**tools, "JSON output": graph}),
         ("hopper_export_metadata.py", {**tools, "exporter helpers": graph}),
         (
             "hopper_export_rust_analysis.py",
