@@ -33,8 +33,27 @@ class BenchmarkTests(unittest.TestCase):
             self.assertNotIn("_example_symbol_1499", row["keywords"])
             self.assertLessEqual(len(row["keywords"]), 32768)
             self.assertIn("_example_symbol_1499", row["completeSearch"])
+            folds = snapshot["searchFolds"]
+            for query in (
+                "ſymbol",
+                "Straße",
+                "İΣς",
+                "ﬃ",
+                "a\x1cb\u00a0c",
+                "  \u00a0a\x1c\tb\u2003 ",
+                "𐐀",
+                "e\u0301",
+            ):
+                native = "".join(folds.get(str(ord(c)), c) for c in query)
+                self.assertEqual([t for t in native.split(" ") if t], query.casefold().split())
+            text_bytes = len(json.dumps({"completeSearch": row["completeSearch"]}))
+            with patch.object(app, "SEARCH_SUPPLEMENT_BYTES", text_bytes):
+                tight = app.execute({"operation": "open", "workspace": root})
+            self.assertNotIn("searchFolds", tight)
+            self.assertEqual(tight["reports"][0]["completeSearch"], row["completeSearch"])
             with patch.object(app, "SEARCH_SUPPLEMENT_BYTES", 0):
                 bounded = app.execute({"operation": "open", "workspace": root})
+            self.assertNotIn("searchFolds", bounded)
             self.assertNotIn("completeSearch", bounded["reports"][0])
             self.assertTrue(bounded["reports"][0]["searchTruncated"])
             rid = row["id"]
@@ -52,7 +71,7 @@ class BenchmarkTests(unittest.TestCase):
                     "completeSearch"
                 ],
             )
-            for term in ("_EXAMPLE_symbol_1499 arm64", last["address"]):
+            for term in ("_EXAMPLE_symbol_1499 arm64", "_example_ſymbol_1499", last["address"]):
                 self.assertEqual(app.execute({**req, "text": term}), [rid])
             for term in ("only_in_note", "arm64e _example_symbol_1499"):
                 self.assertEqual(app.execute({**req, "text": term}), [])
