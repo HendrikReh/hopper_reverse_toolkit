@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 # Shared image identity (edit in _apple.py, then run tools/sync_hopper.py).
-VERSION = "2.5.1"
+VERSION = "2.5.2"
 SCHEMA_VERSION = 1
 MACH64 = b"\xcf\xfa\xed\xfe"
 FAT_FORMATS = {

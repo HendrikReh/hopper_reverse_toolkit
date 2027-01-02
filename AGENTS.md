@@ -21,7 +21,20 @@ bd show <id>          # View issue details
 bd update <id> --claim  # Claim work atomically
 bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
+
+# Toolkit checks & macOS app build
+python3 tools/sync_hopper.py
+python3 -m unittest discover -s tests
+python3 tools/install_hopper.py --check
+python3 tools/build_app.py --local   # ad-hoc local app build (omit --local for signed & notarized release)
 ```
+
+## Context Pointers
+
+- **Privacy / credential Mach-O import auditor (CLI + Hopper 6 menu)** → [docs/hopper_audit_privacy_imports.md](docs/hopper_audit_privacy_imports.md)
+- **Hopper Investigations Mac app & workspace model** → [docs/hopper_investigations.md](docs/hopper_investigations.md)
+- **Read-only MCP companion** → [docs/hopper_mcp.md](docs/hopper_mcp.md)
+- **Crash report explainer** → [docs/hopper_crash.md](docs/hopper_crash.md)
 
 ## Non-Interactive Shell Commands
 

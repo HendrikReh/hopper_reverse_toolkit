@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5.2
+
+[Released 2027-01-02](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.5.2)
+
+- Added [Audit Privacy Imports](docs/hopper_audit_privacy_imports.md) (`hopper_audit_privacy_imports.py`) for standalone CLI and Hopper 6 Scripts menu defensive auditing of Apple Silicon Mach-O executables, `.dylib`, and `.node` N-API addons: inspects 7 privacy-relevant Apple frameworks, code signing entitlements, 5 categorized import groups (Keychain/Credentials, Hardware/OS Fingerprinting, Input/HID/Screen Capture, Process/Environment/Proxy-Evasion, Crypto/Opaque Packing), and direct ARM64 caller xrefs, with optional `--explain-callers` (`hopper_explain_call` + guarding-branch `hopper_explain_branch`) and JSON/Markdown investigation output.
+- Registered `Audit Privacy Imports.py` in `tools/install_hopper.py` and `tools/sync_hopper.py` (11 standalone Hopper 6 scripts).
+
 ## v2.5.1
 
 [Released 2026-12-29](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/tag/v2.5.1)
