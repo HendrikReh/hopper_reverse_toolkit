@@ -1,57 +1,70 @@
----
-title: Hopper Investigations for macOS
----
-
-[Download the Mac app (arm64 ZIP)](https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/Hopper-Investigations-{{ site.release | remove_first: 'v' }}-arm64.zip){: .walkthrough-download }
-
-[Toolkit and examples](https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip) · [Checksums](https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/SHA256SUMS.txt)
-
-**Apple Silicon · macOS 14+ · Python 3.10+**. The app is signed with Developer ID and notarized by Apple. Unzip it and move **Hopper Investigations.app** to `/Applications` before launching it.
+# Hopper Investigations for macOS
 
 Why can `StateUniversal` return `(2, 3)` or `(7, 9)` but never `(2, 9)` on the two recorded paths? Open the six bundled reports, follow the evidence and carry the same question into a new assistant conversation.
 
-[![The StateUniversal decision in Hopper Investigations branches into paths A and B, each with its values, condition and evidence steps](assets/investigations/light.png){: width="1220" height="828" loading="lazy" }](assets/investigations/light.png)
+[![The StateUniversal decision in Hopper Investigations branches into paths A and B, each with its values, condition and evidence steps](assets/investigations/light.png)](assets/investigations/light.png)
+
+## Install the Mac app
+
+[Download Hopper Investigations 2.5.2](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.5.2/Hopper-Investigations-2.5.2-arm64.zip) for Apple Silicon, macOS 14 or later and Python 3.10+. The app is signed with Developer ID and notarized by Apple. [Check the SHA-256 checksum](https://github.com/HendrikReh/hopper_reverse_toolkit/releases/download/v2.5.2/SHA256SUMS.txt), unzip the archive and move **Hopper Investigations.app** to `/Applications`.
 
 ## Build and launch
 
-Use an Apple Silicon Mac with macOS 14 or later, recent Apple Command Line Tools with Swift 5.9 or later and Python 3.10+. The app looks for Python under `/opt/homebrew/bin`, `/usr/local/bin` and the current python.org framework. From the root of the current [master branch](https://github.com/{{ site.repository }}/tree/master), run
+Use an Apple Silicon Mac with macOS 14 or later, recent Apple Command Line Tools with Swift 5.9 or later and Python 3.10+. The app looks for Python under `/opt/homebrew/bin`, `/usr/local/bin` and the current python.org framework. From the repository root, run
 
 ```sh
 python3 tools/build_app.py --local
 open "build/local/Hopper Investigations.app"
 ```
 
-The build generates the sample from [StateUniversal](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. The `--local` build uses an ad hoc signature and skips submission to Apple. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
+The build generates the sample from [StateUniversal](../examples/StateUniversal), compiles a small object, runs the native checks and produces the app and an arm64 ZIP in `build/local/`. The `--local` build uses an ad hoc signature and skips submission to Apple. The app includes the toolkit scripts and uses a separate local Python process. You can review saved reports without Hopper or the MCP SDK.
 
 Click the **moon** to switch to dark mode or the **sun** to switch to light mode. The same button appears on the welcome screen and in the workspace toolbar. The app remembers your choice on this Mac. Choose **View → Appearance → Follow System Appearance** to follow macOS again.
 
-[![A call report in dark mode with possible results, inferred uses and unresolved registers](assets/investigations/dark.png){: width="1220" height="828" loading="lazy" }](assets/investigations/dark.png)
+[![A call report in dark mode with possible results, inferred uses and unresolved registers](assets/investigations/dark.png)](assets/investigations/dark.png)
 
 Choose **Hopper Investigations → About Hopper Investigations** to see the version, the git commit the app was built from, and the macOS and Python versions in use. A build from a checkout with uncommitted changes says so. **Copy Details** copies them with the full commit ID for a bug report.
+
+### Release packaging
+
+Run `python3 tools/build_app.py` without `--local` for the release ZIP in
+`build/`. Run `python3 -B tools/test_macos_release.py` to test the release
+checks without Apple credentials. Compute `SHA256SUMS.txt` only after a
+successful build. Leave the menu scripts and sample object unchanged.
+
+Set up the release Mac once with the
+[shared setup command](https://github.com/HendrikReh/Folio/blob/main/docs/DeveloperGuide.md#configure-developer-id-once)
+or set `MACOS_TEAM_ID` and install the matching Developer ID Application
+identity and `HendrikReh-Notary` Keychain profile. An unconfigured Mac
+can only use `--local`. The release command signs with
+hardened runtime and a timestamp, submits to Apple, staples the accepted
+ticket and checks the extracted app with Gatekeeper. A failure stops the
+build before replacing the output. Use `--local` for development without
+submitting to Apple.
 
 ## Start with the example
 
 1. Choose **Create StateUniversal Example…**. On a first visit the welcome screen suggests it. Enter a new folder name in a writable location. The app copies the reports into that folder. Each copy is independent.
 
-   [![The welcome screen explains how to select, read and check, and suggests the StateUniversal example](assets/investigations/welcome.png){: width="1220" height="828" loading="lazy" }](assets/investigations/welcome.png)
+[![The welcome screen explains how to select, read and check, and suggests the StateUniversal example](assets/investigations/welcome.png)](assets/investigations/welcome.png)
 
 2. Under **arm64e** in the sidebar, select `0x1000014cc`. Reports are grouped by slice in address order, and each row shows the selected instruction and its possible values. An icon tells decisions, calls and memory accesses apart. **Shared** marks the report that Hopper and connected assistants start from. Browsing another report leaves that selection intact.
 3. Read **Possible results** row by row. The lines lead from the selected instruction to one row per path, with its values, condition and evidence. In this example the condition is signed greater than 31. Both conditional selects consume the same flags.
 
-   | Path | Subtotal from the call at `0x1000014c0` | Greater than 31 | x0 | x1 |
-   |:---:|---:|:---:|---:|---:|
-   | A | 27 | False | 2 | 3 |
-   | B | 43 | True | 7 | 9 |
+| Path | Subtotal from the call at `0x1000014c0` | Greater than 31 | x0 | x1 |
+|:---:|---:|:---:|---:|---:|
+| A | 27 | False | 2 | 3 |
+| B | 43 | True | 7 | 9 |
 
-   The two rows are static candidates. Neither supports `(2, 9)`. Stored values can change through aliases and calls whose effects are unknown. See the [StateUniversal walkthrough](state-universal.md) for the corresponding source.
+The two rows are static candidates. Neither supports `(2, 9)`. Stored values can change through aliases and calls whose effects are unknown. See the [StateUniversal walkthrough](state-universal.md) for the corresponding source.
 
-   Under **When**, `0x100000c10 bit 0 = 1` means that bit 0 of the value produced at that address is 1. Click it to inspect the instruction. The buttons above the findings count the results, unresolved values and limits of a report and scroll to them.
+Under **When**, `0x100000c10 bit 0 = 1` means that bit 0 of the value produced at that address is 1. Click it to inspect the instruction. The buttons above the findings count the results, unresolved values and limits of a report and scroll to them.
 
 4. Click **#2** in a row to inspect the first `csel` at `0x1000014d0` beside the findings. Click **#1** for the comparison and **#3** for the second select at `0x1000014dc`. Choose **Show in Evidence** to see the step in the full trace. There, filter by instruction, address or bytes, or select **Cited only** to keep the steps that support a finding. The letters beside a step name the paths that cite it.
 5. Choose **Copy Citation** (⇧⌘C) to copy the full report ID, architecture, report site, step number, address, instruction and bytes. The local MCP server uses the same step numbers.
 6. Select step **#4** at `0x1000014c0`. In the inspector, open the related call report to see the candidate subtotals 27 and 43. The sidebar also contains the caller at `0x100000f28` and the stores at `0x100000f30` and `0x100000f38`.
 
-[![Evidence step two selected at 0x1000014d0 with its instruction bytes and Copy Citation control](assets/investigations/evidence.png){: width="1220" height="828" loading="lazy" }](assets/investigations/evidence.png)
+[![Evidence step two selected at 0x1000014d0 with its instruction bytes and Copy Citation control](assets/investigations/evidence.png)](assets/investigations/evidence.png)
 
 Search the sidebar (⌘F) for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID prefix. Search includes supporting addresses, so an address may match several reports. **Match in evidence** marks a report found only through its supporting steps. Use **File → Reload Shared Selection** (⌘R) to return to the shared report. On the next launch, use **Resume** or **Open Investigation…** and select the folder or its `manifest.json`.
 
@@ -61,9 +74,9 @@ Search the sidebar (⌘F) for `arm64e 14cc`, `x1 = 9`, a mnemonic or a report ID
 - **Click** the question mark to see the terms used in that part of the window, such as *candidate*, *opaque call* or *slice*.
 - Choose **Help → Hopper Investigations Guide** (⌘?) or the question mark in the toolbar to read every topic in one window. Keep it open beside a report.
 
-[![The help for Possible results explains paths, conditions, hints and evidence steps next to the table](assets/investigations/help.png){: width="1220" height="828" loading="lazy" }](assets/investigations/help.png)
+[![The help for Possible results explains paths, conditions, hints and evidence steps next to the table](assets/investigations/help.png)](assets/investigations/help.png)
 
-[![The guide window lists thirteen topics from Getting started to Keyboard shortcuts](assets/investigations/guide.png){: width="720" height="572" loading="lazy" }](assets/investigations/guide.png)
+[![The guide window lists thirteen topics from Getting started to Keyboard shortcuts](assets/investigations/guide.png)](assets/investigations/guide.png)
 
 VoiceOver reads the same explanations. **Online Documentation** in the Help menu opens this guide in your browser.
 
@@ -83,7 +96,7 @@ VoiceOver reads the same explanations. **Online Documentation** in the Help menu
 ## Bring in a selection from Hopper
 
 1. Launch the app once so macOS can find it. Choose **File → New Investigation…**. Select the original Mach-O, or select several builds together, then choose a new workspace folder. This registers each supported slice by identity. The workspace stores no executable copy or executable path.
-2. Install the [ten menu scripts](hopper_toolkit.md) from this checkout. For an existing installation, `--upgrade` backs up differing copies.
+2. Install the [eleven menu scripts](hopper_toolkit.md) from this checkout. For an existing installation, `--upgrade` backs up differing copies.
 
    ```sh
    python3 tools/install_hopper.py --upgrade
@@ -100,7 +113,7 @@ Use **Import → Saved Reports…** for saved toolkit JSON from a registered bui
 
 Return to the arm64e decision and select **Compare**. Choose the arm64 decision at `0x10000138c`. The addresses differ and the reported observations match. When two reports disagree, each difference is listed under the report it belongs to. **Save Comparison** writes the comparison under `comparisons/`. Review ambiguous matches before interpreting a difference.
 
-[![Comparison of the same reported outcomes at two different slice addresses](assets/investigations/compare.png){: width="1220" height="828" loading="lazy" }](assets/investigations/compare.png)
+[![Comparison of the same reported outcomes at two different slice addresses](assets/investigations/compare.png)](assets/investigations/compare.png)
 
 **Not verified · Verify…** in the report header means the app has checked the stored report against its ID and manifest, but not against the original binary. Click it or choose **Verify Binary…** (⇧⌘B) and select `examples/StateUniversal` to check slice identity, bytes and reproduced findings. A different build or missing slice is stale. An edited report fails its content check. Verification never replaces the stored evidence. Recheck after reopening or switching reports.
 
@@ -127,7 +140,7 @@ investigation/
 
 Choose **Ask About This…** in the app to set the current report as the workspace selection. This changes local state only.
 
-[![Ask About This sheet with the report ID, continuation prompt and optional client setup](assets/investigations/ask.png){: width="1220" height="828" loading="lazy" }](assets/investigations/ask.png)
+[![Ask About This sheet with the report ID, continuation prompt and optional client setup](assets/investigations/ask.png)](assets/investigations/ask.png)
 
 - **Already connected to this workspace** — Start a new conversation and ask the question below. **Copy Prompt** is optional. It pins the report ID if the shared selection changes later.
 - **First connection** — Keep the app in a stable location. Expand **Not connected yet?**, choose Codex or Claude Code and review the commands. **Copy Setup Commands** puts them on the clipboard. Running them in Terminal creates a separate Python environment, installs the optional SDK and registers `hopper-rt`. For Claude Code run them in the project where you want the registration. See the [MCP guide](hopper_mcp.md) for connection checks, removal and explicit binary access.
@@ -145,11 +158,11 @@ Find where a program was when it crashed and which of its instructions led there
 3. Select the app or the Mach-O file that crashed.
 4. Save the result in the open investigation if it contains this program, or in a new one.
 
-[![A crash report leads with the function to look at first, its call instruction, the exception message and a note that the crash address only shows where the process was stopped](assets/investigations/crash.png){: width="1220" height="828" loading="lazy" }](assets/investigations/crash.png)
+[![A crash report leads with the function to look at first, its call instruction, the exception message and a note that the crash address only shows where the process was stopped](assets/investigations/crash.png)](assets/investigations/crash.png)
 
 **Where to look first** names the frame of your program that is closest to the crash, with its instruction and bytes. After an uncaught exception, that is the call that led to the throw. The crash address then only shows where macOS ended the process, and the app says so. This is a place to start. A backtrace does not prove the cause.
 
-[![The exception backtrace marks the frame that threw, the frame to look at first and the frames confirmed in the binary, and folds five system frames into one row](assets/investigations/backtrace.png){: width="1220" height="828" loading="lazy" }](assets/investigations/backtrace.png)
+[![The exception backtrace marks the frame that threw, the frame to look at first and the frames confirmed in the binary, and folds five system frames into one row](assets/investigations/backtrace.png)](assets/investigations/backtrace.png)
 
 The icon beside each frame says how much is known about it.
 
@@ -165,24 +178,23 @@ Switch between **Exception** and **Crashed thread** when the report has both. Lo
 
 **Verify Binary…** checks the cited instructions again. It cannot check what macOS recorded.
 
-**Before you share a report.** The saved report leaves out dates, full paths and identifiers for you and your Mac. Exception messages, symbol names and register values stay and can contain data from the app. Read the report before you export it or share it with an assistant.
+> [!IMPORTANT]
+> The saved report leaves out dates, full paths and identifiers for you and your Mac. Exception messages, symbol names and register values stay and can contain data from the app. Read the report before you export it or share it with an assistant.
 
 See [Explain an Apple crash report](hopper_crash.md) for the command line, the rules behind each frame and the limits.
 
 ## Import object files
 
-[Download Relocation.o](https://github.com/{{ site.repository }}/releases/download/{{ site.release }}/Relocation.o) to try the arm64 and arm64e slices.
-
-Choose **File → Import Object Files…**, select one or more Apple Silicon Mach-O `.o` files and choose a new investigation folder. Each supported slice gets its own report. The toolbar also offers **Import → Object Files in New Investigation…**. To try it from the checkout, build [Relocation.c](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/Relocation.c) without linking.
+Choose **File → Import Object Files…**, select one or more Apple Silicon Mach-O `.o` files and choose a new investigation folder. Each supported slice gets its own report. The toolbar also offers **Import → Object Files in New Investigation…**. To try it from the checkout, build [Relocation.c](../examples/Relocation.c) without linking.
 
 ```sh
 mkdir -p build
 xcrun clang -arch arm64 -O1 -c examples/Relocation.c -o build/Relocation.o
 ```
 
-[![Object inventory with an unresolved BRANCH26 relocation for the external symbol _add](assets/investigations/object.png){: width="1220" height="828" loading="lazy" }](assets/investigations/object.png)
+[![Object inventory with an unresolved BRANCH26 relocation for the external symbol _add](assets/investigations/object.png)](assets/investigations/object.png)
 
-Select **Evidence** and search for `_add`. In the downloadable object, the branch to the undefined symbol `_add` has a `BRANCH26` relocation at `__TEXT,__text+0x8` in arm64 and `__TEXT,__text+0xc` in arm64e. The branch’s immediate alone cannot establish its final destination. **File +0x190** in the screenshot is a byte offset within the arm64 slice. The arm64e record is at **File +0x194**. Compiler flags can change both offsets. Symbol citations identify symbol-table records, and section citations identify section headers.
+Select **Evidence** and search for `_add`. In this build, the relocation at `__TEXT,__text+0x8` associates the branch with the undefined symbol `_add`. The branch’s immediate alone cannot establish its final destination. **File +0x190** in the screenshot is a byte offset within this object slice. Compiler flags can change both offsets. Symbol citations identify symbol-table records, and section citations identify section headers.
 
 You can also create the same workspace and verify its saved inventory from Terminal. Choose a fresh folder each time.
 
