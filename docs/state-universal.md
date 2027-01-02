@@ -2,7 +2,7 @@
 
 How can three calls in different Swift functions share one decision? Follow a shipping quote through [StateUniversal](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/StateUniversal) in Hopper. The price, courier charge and closure result all depend on the same input. A coupon changes a separate calculation.
 
-[Install the ten scripts](preview-universal.md#install-the-scripts-menu) · [Source, checksums and both address columns](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/state/README.md)
+[Install the eleven scripts](preview-universal.md#install-the-scripts-menu) · [Source, checksums and both address columns](https://github.com/{{ site.repository }}/blob/{{ site.release }}/examples/state/README.md)
 
 Open the stripped executable as **AArch64e** and wait for analysis to finish. The first ten screenshots use Hopper 6.7.0 and toolkit v1.11.0. Use **Navigate → Go To Address or Symbol…** for each address below. All investigation steps work without executing the sample.
 

@@ -130,7 +130,7 @@ layout: default
   </div>
   <div class="install">
     <div>
-      <h3>Install the ten scripts</h3>
+      <h3>Install the eleven scripts</h3>
       <p>Unzip the full toolkit and run the installer from its folder in Terminal. It backs up any script it replaces. <a href="preview-universal.html#install-the-scripts-menu">Read the install guide</a> to copy the files yourself or check an existing installation.</p>
       <p>Then choose <strong>Scripts → Reload Script Folder Content</strong> in Hopper.</p>
     </div>
@@ -169,6 +169,7 @@ layout: default
   <div>
     <h2 id="diagrams-title">Map a whole binary</h2>
     <p>Run <a href="hopper_export_metadata.html">Export Metadata</a> and <a href="hopper_export_callgraph.html">Export Call Graph</a> from the Scripts menu. In Terminal, open the toolkit folder and run the commands for your format, replacing <code>/path/to/App</code> with your binary’s path.</p>
+    <p>Use <a href="hopper_audit_privacy_imports.html">Audit Privacy Imports</a> from Terminal or Hopper to inspect linked privacy frameworks, entitlements, sensitive imports and direct ARM64 callers across Mach-O executables, <code>.dylib</code> libraries and <code>.node</code> addons.</p>
     <p>Use <a href="hopper_review.html">the review tool</a> to search saved reports, compare two slices or build a verified offline collection. You can also <a href="hopper_apply_annotations.html">apply reviewed proposals</a> to the original Hopper document.</p>
     <p>The <a href="{{ repo }}/tree/{{ site.release }}/prompt_pack">prompt pack</a> has six templates for analyzing the exports with a language model.</p>
   </div>

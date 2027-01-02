@@ -4,7 +4,7 @@ title: Hopper Toolkit
 
 [Download {{ site.release }} scripts and samples (ZIP)](https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip){: .walkthrough-download }
 
-Start with the selected instruction and switch views without leaving it. **Hopper Toolkit** is the tenth menu entry. The nine dedicated scripts still work independently.
+Start with the selected instruction and switch views without leaving it. **Hopper Toolkit** is one of the eleven menu entries. The ten dedicated scripts still work independently.
 
 ## Install and try it
 

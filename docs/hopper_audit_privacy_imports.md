@@ -1,4 +1,8 @@
-# Audit Privacy Imports
+---
+title: Audit Privacy Imports
+---
+
+[Download {{ site.release }} scripts and samples (ZIP)](https://github.com/{{ site.repository }}/archive/refs/tags/{{ site.release }}.zip){: .walkthrough-download }
 
 [Install the Scripts menu](preview-universal.md#install-the-scripts-menu) · [Explain This Call](hopper_explain_call.md) · [Explain This Branch](hopper_explain_branch.md)
 
