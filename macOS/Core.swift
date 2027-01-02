@@ -7,28 +7,44 @@ struct Snapshot: Decodable, Sendable {
     var warning: String?
     var generation: String?
     var disclosure: String?
+    let searchFolds: [Int: String]?
+
+    // Python indexes casefolded text without normalization. Apply the same
+    // scalar expansions and whitespace rules once per query, even on Macs
+    // whose system Unicode tables differ from the selected interpreter.
+    private func searchTerms(_ query: String) -> [Data]? {
+        guard query.unicodeScalars.count <= 256 else { return nil }
+        // Old snapshots and full supplements can lack the fold table.
+        guard let searchFolds else {
+            guard query.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+            return Data(query.lowercased().utf8).split { byte in
+                (9...13).contains(byte) || (28...32).contains(byte)
+            }
+        }
+        var folded = Data()
+        for scalar in query.unicodeScalars {
+            folded.append(contentsOf: (searchFolds[Int(scalar.value)] ?? String(scalar)).utf8)
+        }
+        return folded.split(separator: 0x20)
+    }
 
     /// Search only the extra evidence from this local generation, off the UI actor.
     func searchEvidence(_ query: String) async throws -> (hits: Set<String>, missing: [String]) {
         var hits = Set<String>()
         var missing: [String] = []
-        let terms = query.lowercased().split(whereSeparator: \.isWhitespace).map {
-            (term: String($0), bytes: Data($0.utf8))
-        }
-        // Python casefolding agrees with lowercasing for ASCII. Keep the helper
-        // authoritative for other queries and for text outside the byte budget.
-        let local = query.utf8.count <= 256 && query.utf8.allSatisfy { $0 < 128 }
+        let terms = searchTerms(query)
+        let arm64 = Data("arm64".utf8), arm64e = Data("arm64e".utf8)
         for row in reports where row.searchTruncated == true {
             try Task.checkCancellation()
-            if local, let text = row.completeSearch {
+            if let terms, let text = row.completeSearch {
                 // Literal UTF-8 search preserves the helper's substring semantics
                 // without a localized Unicode comparison over each long inventory.
                 let bytes = Data(text.utf8)
                 if terms.allSatisfy({ needle in
-                    if needle.term == "arm64" || needle.term == "arm64e" {
-                        return row.arch == needle.term
+                    if needle == arm64 || needle == arm64e {
+                        return needle.elementsEqual(row.arch.utf8)
                     }
-                    return bytes.range(of: needle.bytes) != nil
+                    return bytes.range(of: needle) != nil
                 }) { hits.insert(row.id) }
             } else if !row.matches(query) {
                 missing.append(row.id)

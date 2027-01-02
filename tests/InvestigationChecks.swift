@@ -402,13 +402,30 @@ struct InvestigationChecks {
         precondition(complete.hits == [imported.id] && complete.missing.isEmpty)
         let otherSlice = try await objects.searchEvidence("_example_symbol_1499 arm64e")
         precondition(otherSlice.hits.isEmpty && otherSlice.missing.isEmpty)
-        let unicode = try await objects.searchEvidence("_example_symbol_1499 ß")
-        precondition(unicode.missing == [imported.id])
+        let unicode = "_example_ſymbol_1499"
+        for term in [unicode, "\(unicode)\u{a0}ARM64", "\(unicode)\u{1c}arm64",
+                     "\(unicode) arm64e", "\(unicode) ß", "é_no_such_symbol"] {
+            let plan = try await objects.searchEvidence(term)
+            let expected: [String] = try await engine.run(
+                Request("search", objectFolder, text: term, searchIDs: [imported.id],
+                        generation: objects.generation))
+            precondition(plan.missing.isEmpty && plan.hits == Set(expected))
+        }
+        let folded = try await objects.searchEvidence(unicode)
+        precondition(folded.hits == [imported.id] && folded.missing.isEmpty)
+        let legacy = Snapshot(reports: [imported], imageCount: 1, searchFolds: nil)
+        let fallback = try await legacy.searchEvidence(unicode)
+        let ascii = try await legacy.searchEvidence("_example_symbol_1499\tARM64")
+        precondition(fallback.missing == [imported.id] && ascii.hits == [imported.id])
+        let limit = String(repeating: "ſ", count: 256)
+        let within = try await objects.searchEvidence(limit)
+        let over = try await objects.searchEvidence(limit + "ſ")
+        precondition(within.missing.isEmpty && over.missing == [imported.id])
         search.query = "unknown_stale_query"
         search.query = "_example_symbol_1499"
         while search.searchingEvidence { try await Task.sleep(for: .milliseconds(10)) }
         precondition(search.searchHits == [imported.id] && search.searchWarning == nil)
-        for term in ["_example_symbol_1499", late.address] {
+        for term in ["_example_symbol_1499", unicode, late.address] {
             search.query = term
             search.filter = term
             while search.searchingEvidence { try await Task.sleep(for: .milliseconds(10)) }

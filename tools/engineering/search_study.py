@@ -75,14 +75,17 @@ def trial(ws, snapshot, rows, folder):
     path = folder / "snapshot.json"
     path.write_text(json.dumps({**snapshot, "reports": selection}))
     native = json.loads(subprocess.check_output([folder / "search", path, TERM], timeout=90))
+    unicode_native = json.loads(
+        subprocess.check_output([folder / "search", path, "_example_ſymbol_1499"], timeout=90)
+    )
     return {
         "reports": len(selection),
         "truncated": len(rows),
         "payload_bytes": path.stat().st_size,
-        "supplement_bytes": sum(
-            len(json.dumps({"completeSearch": r["completeSearch"]})) for r in rows
-        ),
+        "supplement_bytes": len(json.dumps({"searchFolds": snapshot["searchFolds"]}))
+        + sum(len(json.dumps({"completeSearch": r["completeSearch"]})) for r in rows),
         "native": summarize(native),
+        "unicode_native": summarize(unicode_native),
         "helper": summarize(fallback) if rows else None,
         "sqlite": summarize(sql),
         "sqlite_build_ms": build,

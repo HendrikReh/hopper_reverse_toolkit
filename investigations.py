@@ -4,6 +4,7 @@ Run in isolated mode. The only import directory added here is the signed app's
 own engine directory (or this source checkout), never a workspace.
 """
 
+import functools
 import json
 import sys
 import time
@@ -184,6 +185,16 @@ def search_fields(rid, info, title, summary, full):
                      info["arch"], title, summary, full]).casefold()
 
 
+@functools.lru_cache(maxsize=1)
+def search_folds():
+    """Only scalars changed by this interpreter's casefold and whitespace split."""
+    return {
+        str(ord(char)): folded
+        for char in map(chr, range(sys.maxunicode + 1))
+        if (folded := " " if char.isspace() else char.casefold()) != char
+    }
+
+
 def search_reports(ws, ids, query):
     """Scan only truncated previews. Return at most one ID per report, never notes."""
     if not isinstance(ids, list) or len(ids) > 256 or not isinstance(query, str) or len(query) > 256:
@@ -212,6 +223,7 @@ def snapshot(ws, refresh=False):
 def _snapshot(ws, refresh):
     rows, cards = [], []
     remaining = SEARCH_SUPPLEMENT_BYTES
+    has_supplement = False
     generation = ws.generation
     issues = []
     warnings = [ws.warning] if ws.warning else []
@@ -267,6 +279,7 @@ def _snapshot(ws, refresh):
             if size <= remaining:
                 row["completeSearch"] = content
                 remaining -= size
+                has_supplement = True
     if selected and not any(r["id"] == selected for r in rows):
         selected = None
     if issues:
@@ -276,11 +289,19 @@ def _snapshot(ws, refresh):
             ws.refresh_index(cards, generation)
         except (ValueError, OSError):
             warnings.append("HTML may be stale. Rebuild the workspace index before sharing.")
+    # Preserve ASCII coverage. Only add the shared fold table if it fits
+    # alongside the existing search text within the same byte budget.
+    search = {}
+    if has_supplement:
+        folds = {"searchFolds": search_folds()}
+        if len(json.dumps(folds)) <= remaining:
+            search = folds
     return {
         "generation": generation,
         "disclosure": "local-v1",
         "warning": " ".join(warnings) or None,
         "selected": selected,
+        **search,
         "reports": sorted(rows, key=lambda r: (r["id"] != selected, -r["modified"])),
         "imageCount": len(ws.images),
     }
